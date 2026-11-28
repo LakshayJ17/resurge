@@ -291,14 +291,20 @@ ol.feed-list li.fresh { animation: enter .6s cubic-bezier(.2, .8, .2, 1) both, f
 .pdf-pages { position: relative; aspect-ratio: 10 / 7.6; }
 .pdf-pages .pg { position: absolute; top: 6%; width: 44%; height: auto; border-radius: 3px; background: #fff;
   border: 1px solid rgba(0, 0, 0, .08); box-shadow: 0 1px 2px rgba(0, 0, 0, .06), 0 18px 36px -18px rgba(0, 0, 0, .4);
-  transition: transform .5s cubic-bezier(.2, .8, .2, 1); }
+  transition: transform .5s cubic-bezier(.2, .8, .2, 1), opacity .5s ease; }
 .pdf-pages .pg-1 { left: 2%; z-index: 3; transform: rotate(-5deg); }
 .pdf-pages .pg-2 { left: 28%; top: 0; z-index: 2; }
 .pdf-pages .pg-3 { left: 54%; z-index: 1; transform: rotate(5deg); }
 .pdf-pages:hover .pg-1 { transform: rotate(-7deg) translate(-8px, 4px); }
 .pdf-pages:hover .pg-2 { transform: translateY(-8px); }
 .pdf-pages:hover .pg-3 { transform: rotate(7deg) translate(8px, 4px); }
-@media (prefers-reduced-motion: reduce) { .pdf-pages .pg { transition: none; } }
+/* pictures fade in once they have fully arrived instead of showing strip by strip; only when scripts run (FadeImage
+   reveals them), so they can never stay hidden */
+@media (scripting: enabled) {
+  .fade-img { opacity: 0; transition: opacity .5s ease; }
+  .fade-img.shown { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) { .pdf-pages .pg, .fade-img { transition: none; } }
 @media (prefers-color-scheme: dark) { .pdf-pages .pg, .preview img { filter: brightness(.88); } }
 
 /* flowchart */

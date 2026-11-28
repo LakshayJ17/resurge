@@ -53,6 +53,7 @@ def fake_website(root: Path) -> Path:
     (root / "dashboard.html").write_text(page.format(t="Which company should we research?"))
     (root / "404.html").write_text(page.format(t="Page not found"))
     (root / "_next" / "static" / "a.js").write_text("console.log(1)")
+    (root / "preview.webp").write_bytes(b"RIFF\0\0\0\0WEBP")
     return root
 
 
@@ -135,6 +136,9 @@ def test_website_pages_get_a_strict_csp_with_their_own_script_hashes(make_client
         assert "Which company" in client.get("/dashboard").text  # /dashboard -> dashboard.html
         asset = client.get("/_next/static/a.js")
         assert asset.status_code == 200 and "immutable" in asset.headers["cache-control"]
+        picture = client.get("/preview.webp")  # pictures are cached for a day; pages never are
+        assert picture.status_code == 200 and picture.headers["cache-control"] == "public, max-age=86400"
+        assert r.headers["cache-control"] == "private, no-store"
         missing = client.get("/no-such-page")
         assert missing.status_code == 404 and "Page not found" in missing.text
         assert client.get("/api/no-such-thing").json() == {"detail": "Not found."}

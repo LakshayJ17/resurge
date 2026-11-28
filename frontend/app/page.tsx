@@ -1,3 +1,4 @@
+import { FadeImage } from "@/components/FadeImage";
 import { Flowchart } from "@/components/Flowchart";
 import { HeroActions } from "@/components/HeroActions";
 
@@ -47,7 +48,7 @@ export default function Landing() {
           <p className="meta">Free to use. A quick analysis takes about 10 to 20 minutes.</p>
         </div>
         <figure className="preview">
-          <img src="/report-preview.png" width={1280} height={1000}
+          <FadeImage src="/report-preview.webp" width={1280} height={1000} fetchPriority="high"
             alt="A Resurge report: the action plan page with competitors, pricing and risks in the sidebar" />
           <figcaption>Every report opens on an action plan, with competitors, pricing and risks a click away.</figcaption>
         </figure>
@@ -76,11 +77,11 @@ export default function Landing() {
           </ul>
         </div>
         <div className="pdf-pages">
-          <img className="pg pg-3" src="/pdf-evidence.webp" width={600} height={849} loading="lazy"
+          <FadeImage className="pg pg-3" src="/pdf-evidence.webp" width={600} height={849} loading="lazy"
             alt="Evidence appendix: each fact with its exact quote, source and confidence" />
-          <img className="pg pg-2" src="/pdf-summary.webp" width={600} height={849} loading="lazy"
+          <FadeImage className="pg pg-2" src="/pdf-summary.webp" width={600} height={849} loading="lazy"
             alt="Executive summary page with key findings, threats and opportunities" />
-          <img className="pg pg-1" src="/pdf-cover.webp" width={600} height={849} loading="lazy"
+          <FadeImage className="pg pg-1" src="/pdf-cover.webp" width={600} height={849} loading="lazy"
             alt="PDF cover with the headline and the number of competitors, facts and sources" />
         </div>
       </section>

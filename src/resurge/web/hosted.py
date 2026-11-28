@@ -82,6 +82,7 @@ DOWNLOADS = {"report.pdf": "Full report (PDF)", "report.pptx": "Slide deck"}
 # the Ask page). No Markdown: nobody downloads it from the web app.
 HOSTED_FORMATS = {"charts", "html", "pdf", "pptx", "json", "site"}
 NO_STORE = {"Cache-Control": "no-store"}
+PICTURES = {".png", ".webp", ".avif", ".jpg", ".jpeg", ".gif", ".svg", ".ico"}
 SECURITY_HEADERS = {"X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin", "X-Frame-Options": "DENY",
                     "Cross-Origin-Opener-Policy": "same-origin",
                     # other sites may not embed this site's files (report images, PDFs, API answers)
@@ -333,6 +334,8 @@ class Frontend:
             resp.headers["Content-Security-Policy"] = self.csp(page)
         if "/_next/static/" in page.as_posix():
             resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"  # content-hashed file names
+        elif page.suffix.lower() in PICTURES:
+            resp.headers["Cache-Control"] = "public, max-age=86400"  # landing-page pictures: repeat visits load at once
         else:
             resp.headers["Cache-Control"] = "private, no-store"  # a new deploy shows up at once
         return resp
