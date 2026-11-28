@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, post } from "@/lib/api";
 import { DEPTH_TEXT, when } from "@/lib/format";
 import type { Job, SiteConfig, User } from "@/lib/types";
+import { Loading } from "../Loading";
 import { Problem, RequireUser } from "../RequireUser";
 
 export function DashboardView() {
@@ -61,7 +62,7 @@ function Dashboard({ user, config }: { user: User; config: SiteConfig }) {
 
   const out = remaining === 0;
   return (
-    <div className="wrap page">
+    <div className="wrap page reveal">
       <header className="page-head">
         <h1>Which company should we research?</h1>
         <p className="meta">
@@ -110,10 +111,10 @@ function Dashboard({ user, config }: { user: User; config: SiteConfig }) {
 
       <section aria-labelledby="yours">
         <h2 id="yours">Your analyses</h2>
-        {jobs === null ? <p className="muted">Loading...</p> : jobs.length === 0 ? (
-          <p className="muted">Nothing yet. Your reports will be listed here.</p>
+        {jobs === null ? <Loading label="Loading your analyses" /> : jobs.length === 0 ? (
+          <p className="muted reveal">Nothing yet. Your reports will be listed here.</p>
         ) : (
-          <div className="table-wrap">
+          <div className="table-wrap reveal">
             <table className="t">
               <thead><tr><th>Company</th><th>Started</th><th>Status</th><th><span className="sr-only">Link</span></th></tr></thead>
               <tbody>

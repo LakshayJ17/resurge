@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { DEPTH_NAME, duration, ordinal, when } from "@/lib/format";
 import type { AnalysisDetail } from "@/lib/types";
+import { Loading } from "../Loading";
 import { Problem, RequireUser } from "../RequireUser";
 import { Count, Feed, Meter, PhaseList, useServerNow } from "../RunProgress";
 
@@ -64,7 +65,7 @@ function Analysis() {
       </div>
     );
   }
-  if (!data) return <div className="wrap page"><Problem message={error} />{!error && <p className="muted">Loading...</p>}</div>;
+  if (!data) return <div className="wrap page"><Problem message={error} />{!error && <Loading label="Loading the analysis" screen />}</div>;
 
   const depth = data.depth ? DEPTH_NAME[data.depth] : "";
   const phases = data.progress?.phases ?? [];
@@ -79,7 +80,7 @@ function Analysis() {
     const slow = !waiting && elapsed > (data.slow_after_s ?? 1500);
     const active = phases.findIndex((p) => p.state === "active");
     return (
-      <div className="wrap page run">
+      <div className="wrap page run reveal">
         <header className="page-head">
           <p className="eyebrow">Competitor analysis{depth && ` (${depth})`}</p>
           <h1>{data.target}</h1>
@@ -113,7 +114,7 @@ function Analysis() {
   }
 
   return (
-    <div className="wrap page run">
+    <div className="wrap page run reveal">
       <header className="page-head">
         <p className="eyebrow">Competitor analysis{depth && ` (${depth})`}</p>
         <h1>{data.target}</h1>

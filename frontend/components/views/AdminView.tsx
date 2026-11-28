@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, ApiError, post } from "@/lib/api";
 import { when } from "@/lib/format";
 import type { AdminData } from "@/lib/types";
+import { Loading } from "../Loading";
 import { Problem, RequireUser } from "../RequireUser";
 
 export function AdminView() {
@@ -42,10 +43,10 @@ function Admin() {
     }
   }
 
-  if (!data) return <div className="wrap page"><Problem message={error} />{!error && <p className="muted">Loading...</p>}</div>;
+  if (!data) return <div className="wrap page"><Problem message={error} />{!error && <Loading label="Loading usage" screen />}</div>;
   const { stats } = data;
   return (
-    <div className="wrap page">
+    <div className="wrap page reveal">
       <header className="page-head">
         <h1>Usage</h1>
         <p className="meta">

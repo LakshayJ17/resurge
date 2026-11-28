@@ -73,7 +73,7 @@ function Account({ user, onDeleted }: { user: User; onDeleted: (message: string)
   };
 
   return (
-    <div className="wrap page">
+    <div className="wrap page reveal">
       <header className="page-head">
         <h1>Your account</h1>
         <p className="meta">{user.email}</p>

@@ -230,10 +230,25 @@ ol.feed-list li.fresh { animation: enter .6s cubic-bezier(.2, .8, .2, 1) both, f
 .pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: pulse 1.6s ease-in-out infinite; }
 @keyframes pulse { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
 
+/* loading: three dots in a slow wave, faded in late so quick answers never flash it; content then rises in */
+.loader { display: flex; align-items: center; gap: 12px; margin: 0; font-size: 15px; color: var(--muted);
+  animation: appear .4s ease .18s backwards; }
+.loader.instant { animation: none; }
+.loader.screen { min-height: 42vh; justify-content: center; }
+.loader-dots { display: inline-flex; gap: 5px; }
+.loader-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: wave 1.2s ease-in-out infinite; }
+.loader-dots i:nth-child(2) { animation-delay: .15s; }
+.loader-dots i:nth-child(3) { animation-delay: .3s; }
+@keyframes wave { 0%, 70%, 100% { opacity: .25; transform: translateY(0); } 35% { opacity: 1; transform: translateY(-3px); } }
+@keyframes appear { from { opacity: 0; } }
+.reveal { animation: rise .35s cubic-bezier(.2, .8, .2, 1); }
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   .pulse, .live-dot::after, .bar > span::after, .bar.waiting > span, .phase.active .dot::after, .phase.done .dot svg,
-  .phase .step, ol.feed-list li.fresh { animation: none; }
+  .phase .step, ol.feed-list li.fresh, .loader, .reveal { animation: none; }
+  .loader-dots i { animation: none; opacity: .6; }
   .phase .step { -webkit-text-fill-color: currentColor; background: none; }
   .bar > span, .phase::after, .dot { transition: none; }
 }
