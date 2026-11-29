@@ -229,11 +229,30 @@ class ResearchStrategist(Agent):
                     id=f"Q-{short_hash(subj.name, cq.question)}", competitor=subj.name, dimension=d,
                     question=cq.question.replace("{c}", subj.name), queries=qtexts, source_hints=["web"], priority=1,
                     specialist=DIMENSIONS[d].specialist))
+        questions += self.results_questions()
         plan = ResearchPlan(competitors=ctx.subjects(), dimensions=chosen, questions=questions,
                             rationale=out.rationale or "Template plan weighted by depth and focus areas.")
         self.ctx.reviews.append(self.validate_plan(plan))
         self.emit("done", f"Plan: {len(questions)} questions, {sum(len(q.queries) for q in questions)} queries", model=model)
         return plan
+
+    def results_questions(self) -> list[ResearchQuestion]:
+        """Listed companies without figures from SEC filings (e.g. listed only in India): one fixed question about
+        their latest annual results, answered from results announcements and news like any other fact. Fixed text:
+        nothing from the listing data (community-edited Wikidata) reaches a model."""
+        view = self.ctx.investors
+        names = {s.name for s in self.ctx.subjects()}
+        out = []
+        for c in (view.listed if view else []):
+            if c.financials or c.company not in names:
+                continue
+            out.append(ResearchQuestion(
+                id=f"Q-{short_hash(c.company, 'annual-results')}", competitor=c.company, dimension="funding_financials",
+                question=f"What were {c.company}'s latest annual results (revenue and net profit) as announced to its "
+                         "stock exchange, and for which financial year?",
+                queries=[f"{c.company} annual results revenue net profit", f"{c.company} quarterly results revenue profit"],
+                source_hints=["news", "official"], priority=1, specialist=DIMENSIONS["funding_financials"].specialist))
+        return out
 
     def validate_plan(self, plan: ResearchPlan) -> StageReview:
         issues = []

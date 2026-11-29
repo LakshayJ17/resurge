@@ -72,6 +72,7 @@ from resurge.outputs.stats import (
     voice_of_customer,
 )
 from resurge.schemas import ResearchReport, best_battlecards
+from resurge.outputs.investors import investor_table
 
 TEMPLATE_DIR = Path(__file__).parent / "templates"
 TEMPLATE_NAME = "report.html.j2"
@@ -122,6 +123,7 @@ SECTION_LABELS: dict[str, str] = {
     "recommendations": "Action plan",
     "risks": "Risks",
     "battlecards": "Battlecards",
+    "investors": "For investors",
     "changes": "Changes",
     "quality": "How it was made",
     "sources": "Sources",
@@ -266,6 +268,7 @@ def _context(report: ResearchReport, charts: Mapping[str, Path | str] | None) ->
 
     es = report.executive_summary
     market = report.market
+    inv = investor_table(report)
     sections = {
         "summary": True,
         "numbers": bool(numbers),
@@ -280,6 +283,7 @@ def _context(report: ResearchReport, charts: Mapping[str, Path | str] | None) ->
         "recommendations": bool(report.recommendations or market.white_space),
         "risks": bool(report.risks),
         "battlecards": bool(report.battlecards),
+        "investors": inv is not None,
         "changes": bool(report.changes_since_last_run),
         "quality": True,
         "sources": bool(report.sources),
@@ -314,6 +318,7 @@ def _context(report: ResearchReport, charts: Mapping[str, Path | str] | None) ->
         "battlecards": best_battlecards(report.battlecards),
         **graphics,
         "risks": risks,
+        "inv": inv,
         "model_usage": sorted(report.metrics.model_usage, key=lambda u: -u.calls),
         "departments": departments(report),
         "sources": [{"s": s, "url": safe_url(s.url)} for s in sorted_sources(report)],

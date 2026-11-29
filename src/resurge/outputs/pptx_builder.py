@@ -1288,6 +1288,35 @@ class _Deck:
                           paras)
             self.notes(slide, card.fact_ids)
 
+    def investors(self) -> None:
+        from .investors import investor_table
+
+        inv = investor_table(self.r)
+        if inv is None:
+            return
+        n = len(inv.rows)
+        slide = self.new(f"For investors: {n} listed compan{'y' if n == 1 else 'ies'}", "Investors")
+        headers = ["Company and listing"] + (["Share price"] if inv.has_prices else []) + (
+            ["Revenue", "Growth", "Net income", "Year ended"] if inv.has_figures else [])
+        rows = []
+        for r in inv.rows:
+            cells = [TCell(self.name(r.company) + (" (you)" if r.is_target else ""), bold=True,
+                           sub=r.listings + (f", through its parent {r.parent}" if r.parent else ""))]
+            if inv.has_prices:
+                cells.append(TCell(r.price, align="r"))
+            if inv.has_figures:
+                cells += [TCell(v, align="r") for v in (r.revenue, r.growth, r.net_income)] + [TCell(r.year_end, align="c")]
+            rows.append(cells)
+        style = TableStyle(headers, _auto_widths(rows, headers, CONTENT_W, minimum=1.0), size=11, sub_size=9.5)
+        pages = _paginate(rows, style, CONTENT_H - 1.1)
+        _draw_table(slide, MARGIN, TOP, style, pages[0])
+        note = " ".join(x for x in (
+            "Revenue and net income: latest fiscal year in the company's annual report to the SEC." if inv.has_figures
+            else "", inv.prices_note, "Sources: " + ", ".join(name for name, _ in inv.sources) + ".") if x)
+        self.text(slide, MARGIN, BOTTOM - 0.95, CONTENT_W, 0.95,
+                  [para(note, size=9, color=SLATE[500], max_lines=2, space_after=3),
+                   para(inv.disclaimer, size=8.5, color=SLATE[600], max_lines=3, space_after=0)])
+
     def changes(self) -> None:
         items = [c for c in self.r.changes_since_last_run if one_line(c)]
         if not items:
@@ -1597,6 +1626,7 @@ class _Deck:
             self.recommendations,
             self.risks,
             self.battlecards,
+            self.investors,
             lambda: self.section("Appendix", "What changed since the last run, how the research was done, and "
                                              "the sources."),
             self.changes,

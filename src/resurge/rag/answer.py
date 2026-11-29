@@ -94,6 +94,9 @@ blocks that are shown. "citations" lists every number you cited.
 - Prefer "fact" blocks and higher confidence. Other kinds (battlecard, recommendation, finding, risk, profile ...) \
 are analyst judgement built on facts. If blocks disagree, say so.
 - Prices, funding, headcount and news change: always state the block's "as of" date (e.g. "as of 2026-11-05").
+- Never give investment advice: no buy, sell or hold views, no price targets, no predictions about a share price \
+or which stock is better to own. For listed companies give only the facts in the blocks (listing, share price, \
+results, filings) with their dates; asked what to invest in, say you cannot give investment advice.
 - Simple arithmetic on cited numbers is fine (e.g. 50 seats x $13.49 = $674.50 per month, billed annually): show it \
 and state assumptions (billing period, list price, no discounts).
 - At most 180 words. Plain language with concrete numbers, names and dates. Short "- " bullet lists are fine. \

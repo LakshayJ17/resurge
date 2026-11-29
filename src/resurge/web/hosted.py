@@ -18,11 +18,11 @@ Pages (static, rendered in the browser)       API (same origin, session cookie, 
 Open sign-up shares one set of free API keys between everyone, so the app enforces daily analysis limits per
 account, per IP and site-wide, a bounded queue with a fixed number of concurrent runs, and a daily chat limit.
 
-Log-in security: scrypt hashes, per-account lockout with growing delays (persisted), per-IP and per-email throttling,
+Log-in security: scrypt hashes, lockouts with growing delays (persisted), per-network throttling,
 identical responses and timing for unknown accounts, optional breached-password check (k-anonymity, the password
 never leaves the server), session rotation on log-in, 3-day idle and 14-day absolute session expiry, ``__Host-``
 cookies over HTTPS, "log out everywhere", password change revoking every session, Origin checks on every POST,
-honeypot and optional Cloudflare Turnstile on sign-up, and an audit log.
+a honeypot and a proof-of-work bot check on sign-up, and an audit log.
 
 Prompt-injection safety for user input: company names, competitors and questions are length- and shape-checked and
 scanned (resurge.security) before they reach any model, and questions are passed to agents as a fenced DATA block.
@@ -99,7 +99,7 @@ LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 # files a run folder may serve: the report page, its site, charts and the downloads (never report.json or anything
 # else a run might leave there)
 SERVABLE_SUFFIXES = frozenset({".html", ".pdf", ".pptx", ".png", ".md"})
-_TRUSTED_PROXY_VALUES = ("1", "true", "yes", "caddy", "cloudflare")
+_TRUSTED_PROXY_VALUES = ("1", "true", "yes", "caddy")
 
 
 def _network(ip: str) -> str:
@@ -209,14 +209,10 @@ class HostedConfig:
     # general request limit per network on everything but static files: a burst, then a steady rate per second
     request_burst: int = field(default_factory=lambda: _env_int("RESURGE_REQUEST_BURST", 120))
     request_rate: float = field(default_factory=lambda: float(os.getenv("RESURGE_REQUEST_RATE", "2") or 2))
-    turnstile_site_key: str = field(default_factory=lambda: os.getenv("TURNSTILE_SITE_KEY", "").strip())
-    turnstile_secret: str = field(default_factory=lambda: os.getenv("TURNSTILE_SECRET_KEY", "").strip())
     public_url: str = field(default_factory=lambda: os.getenv("RESURGE_PUBLIC_URL", "").strip().rstrip("/"))
-    # behind Caddy (or any proxy that sets X-Forwarded-For): "1"; behind a Cloudflare Tunnel: "cloudflare"
+    # behind Caddy (or any proxy that appends the visitor's address to X-Forwarded-For): "1"
     trust_proxy: bool = field(default_factory=lambda: os.getenv("RESURGE_TRUST_PROXY", "0").strip().lower()
                               in _TRUSTED_PROXY_VALUES)
-    proxy_kind: str = field(default_factory=lambda: "cloudflare" if os.getenv("RESURGE_TRUST_PROXY", "").strip()
-                            .lower() == "cloudflare" else "forwarded")
     # extra Host names the server answers to (besides localhost and the RESURGE_PUBLIC_URL host), e.g. a LAN address
     allowed_hosts: set[str] = field(default_factory=lambda: _env_set("RESURGE_ALLOWED_HOSTS"))
     private_mode: bool = field(default_factory=lambda: os.getenv("RESURGE_PRIVATE", "0") == "1")
@@ -226,10 +222,6 @@ class HostedConfig:
     frontend_dir: str = field(default_factory=lambda: os.getenv("RESURGE_FRONTEND_DIR", "").strip())
     # extra origins allowed to POST, for the Next.js dev server only (e.g. http://localhost:3000)
     extra_origins: set[str] = field(default_factory=lambda: _env_set("RESURGE_ALLOWED_ORIGINS"))
-
-    @property
-    def turnstile(self) -> bool:
-        return bool(self.turnstile_site_key and self.turnstile_secret)
 
 
 def _sha(script: str | bytes) -> str:
@@ -264,7 +256,6 @@ class SignupBody(BaseModel):
     email: str = Field("", max_length=320)
     password: str = Field("", max_length=1000)
     website: str = Field("", max_length=500)  # honeypot: the field is invisible to people
-    turnstile: str = Field("", max_length=4096)
     captcha: str = Field("", max_length=2000)  # the solved proof-of-work puzzle (JSON)
 
 
@@ -303,9 +294,8 @@ class Frontend:
     """Serves the Next.js static export. Each HTML page gets a CSP that allows exactly its own inline scripts (by
     SHA-256 hash) and same-origin files, so the strict policy of the old server-rendered pages still holds."""
 
-    def __init__(self, root: Path, turnstile: bool):
+    def __init__(self, root: Path):
         self.root = root.resolve()
-        self.turnstile = turnstile
         self._csp: dict[Path, tuple[float, str]] = {}
 
     @property
@@ -335,9 +325,6 @@ class Frontend:
         policy = ["default-src 'self'", "img-src 'self' data:", "style-src 'self' 'unsafe-inline'", "font-src 'self'",
                   "connect-src 'self'", "form-action 'self'", "frame-ancestors 'none'", "base-uri 'none'",
                   "object-src 'none'"]
-        if self.turnstile:
-            script.append("https://challenges.cloudflare.com")
-            policy.append("frame-src https://challenges.cloudflare.com")
         policy.append("script-src " + " ".join(script))
         value = "; ".join(policy)
         self._csp[page] = (mtime, value)
@@ -378,14 +365,18 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
     settings = settings or load_settings()
     if not os.getenv("RESURGE_GUARDRAILS"):
         settings.guardrails = "strict"  # strangers' requests: refuse when the policy check cannot run
+    # free price feeds are licensed for personal use: on a public site (RESURGE_PUBLIC_URL set), prices only with
+    # RESURGE_SHOW_PRICES=1 (a data plan that allows showing them to others); on your own computer they are on.
+    # Listings, filings and financials are open data either way.
+    shown = os.getenv("RESURGE_SHOW_PRICES", "").strip().lower()
+    settings.show_prices = shown in ("1", "true", "yes", "on") if shown else not cfg.public_url
     settings.ensure_dirs()
     storage = Storage(settings.db_path)
     accounts = Accounts(settings.data_dir / "accounts.db", cfg.admin_emails)
     limiter = RateLimiter()
     pow_check = ProofOfWork(cfg.captcha_max_number)
     requests_bucket = TokenBucket(cfg.request_burst, cfg.request_rate) if cfg.request_burst > 0 else None
-    frontend = Frontend(Path(cfg.frontend_dir).expanduser() if cfg.frontend_dir else default_frontend_dir(),
-                        cfg.turnstile)
+    frontend = Frontend(Path(cfg.frontend_dir).expanduser() if cfg.frontend_dir else default_frontend_dir())
     queue: asyncio.Queue[str] = asyncio.Queue()
     workers: list[asyncio.Task] = []
     guard_state: dict = {"llm": None, "tried": 0.0}
@@ -507,14 +498,10 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
 
     # --------------------------------------------------------------- helpers
     def client_ip(request: Request) -> str:
-        """The visitor's address. Behind a trusted proxy, only the header that proxy itself sets is read: Cloudflare
-        overwrites CF-Connecting-IP, while Caddy appends the address it saw to X-Forwarded-For (so the last entry is
-        the real one; anything before it came from the visitor and could be made up)."""
+        """The visitor's address. Behind the trusted proxy (Caddy), only the address it appended to X-Forwarded-For
+        is read: the last entry is the real one; anything before it came from the visitor and could be made up."""
         if cfg.trust_proxy:
-            if cfg.proxy_kind == "cloudflare":
-                ip = request.headers.get("cf-connecting-ip", "")
-            else:
-                ip = request.headers.get("x-forwarded-for", "").split(",")[-1]
+            ip = request.headers.get("x-forwarded-for", "").split(",")[-1]
             if ip.strip():
                 return _network(ip.strip())
         return _network(request.client.host if request.client else "unknown")
@@ -606,8 +593,7 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
         return max(0, cfg.runs_per_user_day - accounts.jobs_since(start_of_day(), email=user.email))
 
     def session_view(user: User | None) -> dict:
-        conf = {"signup_open": cfg.signup_open, "turnstile_site_key": cfg.turnstile_site_key if cfg.turnstile else "",
-                "captcha": cfg.captcha,
+        conf = {"signup_open": cfg.signup_open, "captcha": cfg.captcha,
                 "depths": cfg.allowed_depths, "runs_per_user_day": cfg.runs_per_user_day,
                 "chat_per_user_day": cfg.chat_per_user_day, "private_mode": cfg.private_mode}
         me = None
@@ -709,17 +695,6 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
 
     CAPTCHA_MSG = "The automatic check that you are not a bot did not finish. Please try again."
 
-    async def verify_turnstile(token: str, ip: str) -> bool:
-        if not cfg.turnstile:
-            return True
-        try:
-            async with httpx.AsyncClient(timeout=10) as client:
-                r = await client.post("https://challenges.cloudflare.com/turnstile/v0/siteverify",
-                                      data={"secret": cfg.turnstile_secret, "response": token, "remoteip": ip})
-            return bool(r.json().get("success"))
-        except Exception:  # noqa: BLE001
-            return False
-
     @app.post("/api/signup")
     async def signup(request: Request, body: SignupBody):
         same_origin(request)
@@ -734,8 +709,6 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
             return fail("Too many sign-ups from your network. Try tomorrow.", 429)
         if not captcha_ok(body.captcha, body.email, ip):
             return fail(CAPTCHA_MSG)
-        if not await verify_turnstile(body.turnstile, ip):
-            return fail("Please complete the check that you are human.")
         if cfg.pwned_check and len(body.password) >= 10 and await pwned_count(body.password) > 0:
             return fail("That password has appeared in a known data breach. Please choose another.")
         try:

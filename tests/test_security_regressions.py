@@ -314,19 +314,15 @@ def test_a_planted_plain_cookie_is_ignored_over_https(make_client):
         assert me(client) is None
 
 
-def test_client_ip_reads_only_the_header_the_trusted_proxy_sets(make_client):
-    for kind, headers, expected in (
-        ("forwarded", {"CF-Connecting-IP": "6.6.6.6", "X-Forwarded-For": "6.6.6.6, 203.0.113.5"}, "203.0.113.5"),
-        ("cloudflare", {"CF-Connecting-IP": "203.0.113.7", "X-Forwarded-For": "6.6.6.6"}, "203.0.113.7"),
-    ):
-        client, app = make_client(trust_proxy=True, proxy_kind=kind)
-        email = f"{kind}@example.com"  # both clients share one temporary database
-        with client:
-            assert signup(client, email).status_code == 201
-            client.post("/api/logout", headers=ORIGIN)
-            client.post("/api/login", json={"email": email, "password": PW}, headers={**ORIGIN, **headers})
-            ips = [e["ip"] for e in app.state.accounts.recent_audit() if e["event"] == "login"]
-            assert ips[0] == expected, kind
+def test_client_ip_reads_only_the_address_the_trusted_proxy_appended(make_client):
+    client, app = make_client(trust_proxy=True)
+    headers = {"CF-Connecting-IP": "6.6.6.6", "X-Forwarded-For": "6.6.6.6, 203.0.113.5"}  # the first two are made up
+    with client:
+        assert signup(client).status_code == 201
+        client.post("/api/logout", headers=ORIGIN)
+        client.post("/api/login", json={"email": "ana@example.com", "password": PW}, headers={**ORIGIN, **headers})
+        ips = [e["ip"] for e in app.state.accounts.recent_audit() if e["event"] == "login"]
+        assert ips[0] == "203.0.113.5"
 
 
 def test_run_folders_serve_only_report_file_types(make_client):

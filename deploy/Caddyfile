@@ -5,10 +5,6 @@
 	request_body {
 		max_size 64KB
 	}
-	reverse_proxy resurge:8000 {
-		# the app reads the visitor's address from X-Forwarded-For, which Caddy sets itself; drop a CF-Connecting-IP
-		# a visitor might send, so it can never be mistaken for a real one
-		header_up -CF-Connecting-IP
-	}
+	reverse_proxy resurge:8000
 	header -Server
 }

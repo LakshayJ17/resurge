@@ -660,6 +660,40 @@ footer.page { padding: 28px 0 48px; border-top: 1px solid var(--rule); font-size
 </section>
 {% endif %}
 
+{% if show.investors %}
+<section id="investors">
+  <p class="eyebrow">Investors</p>
+  <h2>For investors</h2>
+  <p class="measure">Stock listings, official filings and yearly results of the listed companies, collected from open data on {{ inv.retrieved }}. Revenue and net income are for the latest full fiscal year in the company's annual report to the SEC; growth is against the year before.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Company</th><th>Listed on</th>{% if inv.has_prices %}<th>Share price</th>{% endif %}{% if inv.has_figures %}<th>Revenue</th><th>Growth</th><th>Net income</th><th>Year ended</th>{% endif %}</tr></thead>
+    <tbody>
+    {% for row in inv.rows %}
+      <tr><td><strong>{{ display(row.company) }}</strong>{% if row.is_target %} (you){% endif %}{% if row.parent %}<span class="sub">through its parent {{ row.parent }}</span>{% endif %}</td>
+      <td>{% for x in row.profile.listings %}{{ ext_link(x.quote_url, x.exchange ~ ": " ~ x.ticker) }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
+      {% if inv.has_prices %}<td class="nowrap">{{ row.price }}</td>{% endif %}
+      {% if inv.has_figures %}<td class="nowrap">{{ row.revenue }}</td><td class="nowrap">{{ row.growth }}</td><td class="nowrap">{{ row.net_income }}</td><td class="nowrap">{{ row.year_end }}</td>{% endif %}</tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% if inv.prices_note %}<p class="small muted measure">{{ inv.prices_note }}</p>{% endif %}
+  {% for row in inv.rows if row.profile.filings %}
+  <h3>Recent filings: {{ display(row.company) }}</h3>
+  <ul>{% for f in row.profile.filings %}<li>{{ f.date }}: {{ ext_link(f.url, f.form) }}, {{ f.title }}</li>{% endfor %}
+  {% if row.profile.insider_filings_90d is not none %}<li>{{ row.profile.insider_filings_90d }} insider trading reports (Form 4) in the last 90 days</li>{% endif %}</ul>
+  {% endfor %}
+  {% if inv.research %}
+  <h3>Finances from the research</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Company</th><th>Funding and finances</th></tr></thead>
+    <tbody>{% for p in inv.research %}<tr><td><strong>{{ display(p.company) }}</strong>{% if p.is_target %} (you){% endif %}<span class="sub">{{ p.listings or "Not listed" }}</span></td><td>{% if p.funding %}{{ p.funding }}{{ cite(p.fact_ids) }}{% else %}-{% endif %}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% endif %}
+  <p class="small muted measure">Sources: {% for name, url in inv.sources %}{{ ext_link(url, name) }}{% if not loop.last %}, {% endif %}{% endfor %}. Listings come from Wikidata, matched to each company by its official website.</p>
+  <p class="small measure"><strong>{{ inv.disclaimer }}</strong></p>
+</section>
+{% endif %}
+
 {% if show.changes %}
 <section id="changes">
   <p class="eyebrow">Since the last run</p>

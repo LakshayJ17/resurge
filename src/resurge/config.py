@@ -61,6 +61,11 @@ class Settings:
     max_wait_s: float = field(default_factory=lambda: float(os.getenv("RESURGE_MAX_RATE_WAIT_S", "25")))
     llm_timeout_s: float = field(default_factory=lambda: float(os.getenv("RESURGE_LLM_TIMEOUT_S", "180")))
     ollama_url: str = field(default_factory=lambda: os.getenv("OLLAMA_BASE_URL", "http://localhost:11434"))
+    # investor view (resurge.tools.markets): listings, SEC filings and financials of listed companies
+    market_data: bool = field(default_factory=lambda: _env_bool("RESURGE_MARKET_DATA", True))
+    # share price at report time, with a free Alpha Vantage key; the hosted app turns it off (personal-use licence)
+    show_prices: bool = field(default_factory=lambda: _env_bool("RESURGE_SHOW_PRICES", True))
+    alphavantage_key: str = field(default_factory=lambda: os.getenv("ALPHAVANTAGE_API_KEY", "").strip(), repr=False)
 
     def __post_init__(self) -> None:
         self.data_dir = Path(self.data_dir or os.getenv("RESURGE_DATA_DIR", self.home / "data")).expanduser()
@@ -84,7 +89,7 @@ class Settings:
         self.reports_dir.mkdir(parents=True, exist_ok=True)
 
 
-_OUR_PREFIXES = ("RESURGE_", "TURNSTILE_", "QDRANT_", "OLLAMA_", "GOOGLE_", "CLOUDFLARE_", "SLACK_", "DISCORD_")
+_OUR_PREFIXES = ("RESURGE_", "QDRANT_", "OLLAMA_", "GOOGLE_", "CLOUDFLARE_", "SLACK_", "DISCORD_")
 
 
 def _drop_comment_values() -> None:

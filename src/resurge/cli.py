@@ -662,7 +662,7 @@ def serve(host: str = typer.Option("0.0.0.0", help="Interface to listen on"),
     if not (site / "index.html").is_file():
         console.print(f"[yellow]The website is not built yet ({site}). Build it once: "
                       "cd frontend && npm install && npm run build[/yellow]")
-    trust_proxy = os.getenv("RESURGE_TRUST_PROXY", "0").strip().lower() in ("1", "true", "yes", "caddy", "cloudflare")
+    trust_proxy = os.getenv("RESURGE_TRUST_PROXY", "0").strip().lower() in ("1", "true", "yes", "caddy")
     console.print(f"[magenta]Resurge web app[/magenta]: http://{host}:{port}"
                   + (" (trusting proxy headers)" if trust_proxy else ""))
     public = os.getenv("RESURGE_PUBLIC_URL", "").strip()

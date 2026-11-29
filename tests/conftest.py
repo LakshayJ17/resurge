@@ -41,3 +41,9 @@ def _no_model_downloads(monkeypatch):
 def _guardrail_models_off(monkeypatch):
     """Model guardrails make network calls; tests that need them install a fake gateway (tests/test_guardrails.py)."""
     monkeypatch.setenv("RESURGE_GUARDRAILS", "off")
+
+
+@pytest.fixture(autouse=True)
+def _market_data_off(monkeypatch):
+    """The investor view calls Wikidata and SEC EDGAR; tests of it use a fake transport (tests/test_markets.py)."""
+    monkeypatch.setenv("RESURGE_MARKET_DATA", "off")

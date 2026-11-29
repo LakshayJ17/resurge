@@ -7,7 +7,7 @@ form. The server checks the hash, its own HMAC signature, the expiry and that th
 This is the scheme ALTCHA uses. People never see a puzzle; scripts have to spend CPU time on every attempt, which
 together with the per-network limits makes mass sign-ups and password guessing slow and expensive. It is not proof
 of a human: a determined attacker can still pay that cost, so it complements the rate limits rather than replacing
-them. Cloudflare Turnstile remains available as an extra layer (TURNSTILE_* settings).
+them.
 """
 
 from __future__ import annotations

@@ -67,7 +67,7 @@ def make_client(tmp_path, monkeypatch):
     def build(**overrides):
         cfg = HostedConfig(signup_open=True, admin_emails={"boss@example.com"}, runs_per_user_day=2, runs_per_ip_day=50,
                            runs_total_day=50, max_concurrent=1, max_queue=10, chat_per_user_day=2,
-                           allowed_depths=["quick", "standard"], turnstile_site_key="", turnstile_secret="",
+                           allowed_depths=["quick", "standard"],
                            public_url="", trust_proxy=False, private_mode=False, pwned_check=False,
                            frontend_dir=str(site), extra_origins=set(), allowed_hosts={"testserver"},
                            # on in production; tests that check them turn them on

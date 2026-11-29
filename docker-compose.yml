@@ -2,7 +2,6 @@
 #
 #   docker compose up -d                        app only, on http://127.0.0.1:8000 (put HTTPS in front)
 #   docker compose --profile caddy up -d        + automatic HTTPS for DOMAIN (opens ports 80 and 443)
-#   docker compose --profile tunnel up -d       + Cloudflare Tunnel (HTTPS without opening any port)
 #
 # The image is built by GitHub Actions (.github/workflows/docker-image.yml) and pulled with `docker compose pull`,
 # so a small server never has to build it. `--build` builds it on the server instead.
@@ -19,8 +18,7 @@ services:
     logging: *logs
     env_file: .env
     environment:
-      # the app is only reachable through Caddy or the tunnel, which set the client-IP header. Caddy: 1 (reads
-      # X-Forwarded-For); Cloudflare Tunnel: set RESURGE_TRUST_PROXY=cloudflare in .env (reads CF-Connecting-IP)
+      # the app is only reachable through Caddy, which appends the visitor's address to X-Forwarded-For
       RESURGE_TRUST_PROXY: ${RESURGE_TRUST_PROXY:-1}
     volumes:
       - resurge-data:/data
@@ -46,15 +44,6 @@ services:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - caddy-config:/config
-
-  tunnel:
-    image: cloudflare/cloudflared:latest
-    profiles: ["tunnel"]
-    restart: unless-stopped
-    depends_on: [resurge]
-    command: tunnel --no-autoupdate run
-    environment:
-      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}   # set in .env
 
 volumes:
   resurge-data:

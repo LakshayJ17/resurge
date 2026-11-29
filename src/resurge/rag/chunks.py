@@ -342,6 +342,23 @@ class _Builder:
                 inferred=True)
 
 
+def _investor_text(c) -> str:
+    from ..outputs.investors import growth_text, money, price_text
+
+    parts = [f"Investor data for {c.company}" + (f" (listed through its parent {c.parent})" if c.parent else "")
+             + ": listed on " + ", ".join(f"{x.exchange}: {x.ticker}" for x in c.listings) + "."]
+    if c.price:
+        parts.append(f"Share price when the report was made: {price_text(c.price)} ({c.price.source}).")
+    for fig in c.financials:
+        parts.append(f"{fig.label} for the fiscal year ended {fig.period_end} ({fig.form} filed with the SEC): "
+                     f"{money(fig.value, fig.currency)}" + (f", {growth_text(fig)} on the year before" if fig.growth is not None else "") + ".")
+    if c.filings:
+        parts.append("Recent SEC filings: " + "; ".join(f"{f.form} on {f.date} ({f.title})" for f in c.filings[:5]) + ".")
+    if c.insider_filings_90d:
+        parts.append(f"{c.insider_filings_90d} insider trading reports (Form 4) in the 90 days before the report.")
+    return " ".join(parts)
+
+
 def build_chunks(report) -> list[Chunk]:
     """All retrievable chunks for one run (deterministic: same report -> same chunks and IDs)."""
     b = _Builder(report)
@@ -354,4 +371,9 @@ def build_chunks(report) -> list[Chunk]:
     b.features()
     b.matchups()
     b.market()
+    view = getattr(report, "investors", None)
+    for c in (view.listed if view else []):  # facts from open data (SEC EDGAR, Wikidata), not model-written
+        b.add(f"investor:{c.company}", "investor", _investor_text(c), f"Stock listing and results of {c.company}",
+              competitor=c.company, confidence=0.9, url=c.filer_url or c.listings[0].quote_url,
+              title="SEC EDGAR" if c.filer_url else "Wikidata", as_of=view.retrieved_at.date().isoformat())
     return b.chunks

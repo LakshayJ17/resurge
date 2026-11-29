@@ -9,7 +9,6 @@ export type User = {
 
 export type SiteConfig = {
   signup_open: boolean;
-  turnstile_site_key: string;
   /** the sign-up and log-in forms must send a solved proof-of-work puzzle (lib/pow.ts) */
   captcha?: boolean;
   depths: Depth[];

@@ -613,6 +613,48 @@ def _build(report: ResearchReport, path: Path, charts: Mapping[str, Path], cite:
                      ("Watch for", esc("; ".join(r.signals))), ("Related", esc(", ".join(r.related_competitors)))]
             story.append(KeepTogether([Paragraph(esc(r.title), S["H3"]), kv_table(pairs)]))
 
+    # ---------------------------------------------------------------- investors
+    from .investors import investor_table
+
+    inv = investor_table(report)
+    if inv:
+        story += h1("For investors")
+        story.append(P(f"Stock listings, official filings and yearly results of the listed companies, collected from "
+                       f"open data on {esc(inv.retrieved)}. Revenue and net income are for the latest full fiscal year "
+                       "in the company's annual report to the SEC; growth is against the year before.", "body"))
+        figs = inv.has_figures
+        head = ["Company", "Listed on"] + (["Price"] if inv.has_prices else []) + (
+            ["Revenue", "Growth", "Net income", "Year ended"] if figs else [])
+        rows = [[P(h, "cell_h") for h in head]]
+        for r in inv.rows:
+            name = esc(r.company) + (" (you)" if r.is_target else "") + (
+                f'<br/><font color="{MUTED}">through its parent {esc(r.parent)}</font>' if r.parent else "")
+            listed = "<br/>".join(link(x.quote_url, f"{x.exchange}: {x.ticker}") for x in r.profile.listings)
+            rows.append([P(name, "cell_b"), P(listed, "cell")] + ([P(esc(r.price), "cell")] if inv.has_prices else [])
+                        + ([P(esc(v), "cell") for v in (r.revenue, r.growth, r.net_income, r.year_end)] if figs else []))
+        widths = [42 * mm, 42 * mm] + ([32 * mm] if inv.has_prices else [])
+        if figs:
+            widths = [34 * mm, 34 * mm] + ([30 * mm] if inv.has_prices else [])
+            widths += [(frame_w - sum(widths)) / 4] * 4
+        story.append(rule_table(rows, widths))
+        if inv.prices_note:
+            story.append(P(esc(inv.prices_note), "small"))
+        for r in inv.rows:
+            if r.profile.filings:
+                items = [f"{esc(f.date)}: {link(f.url, f.form)}, {esc(f.title)}" for f in r.profile.filings]
+                if r.profile.insider_filings_90d is not None:
+                    items.append(f"{r.profile.insider_filings_90d} insider trading reports (Form 4) in the last 90 days")
+                story += [h3(f"Recent filings: {r.company}")] + bullets(items)
+        if inv.research:
+            story.append(h3("Finances from the research"))
+            rows = [[P("Company", "cell_h"), P("Funding and finances", "cell_h")]]
+            rows += [[P(esc(p.company) + (" (you)" if p.is_target else "")
+                        + f'<br/><font color="{MUTED}">{esc(p.listings or "Not listed")}</font>', "cell_b"),
+                      P(cite.prose(p.funding, p.fact_ids, 2) if p.funding else "-", "cell")] for p in inv.research]
+            story.append(rule_table(rows, [42 * mm, frame_w - 42 * mm]))
+        story.append(P("Sources: " + ", ".join(link(u, n) for n, u in inv.sources) + ".", "small"))
+        story.append(callout(f"<b>{esc(inv.disclaimer)}</b>", style="small"))
+
     # ---------------------------------------------------------------- method & quality
     story += h1("How this research was done")
     if report.methodology:

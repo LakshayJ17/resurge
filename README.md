@@ -93,9 +93,15 @@ covered in **[docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md)**.
 | `report.pptx` | A slide deck whose titles state the finding; citations in the speaker notes. Opens in PowerPoint, Keynote and Google Slides |
 | `report.md`, `report.json` | A Markdown copy, and the full report as data |
 | `charts/*.png` | Pricing, cost by team size, feature heatmap, positioning map, risk heatmap and more |
+| For investors | When the company or a competitor is listed: its exchanges and tickers with live-price links, yearly revenue, profit and growth from SEC annual reports, recent filings and insider trading reports, and the results the research found for companies outside the US. Facts with dates and sources, never buy or sell advice |
 | Google Sheets, Slack, Discord | Optional, with `--sheets` and `--notify` |
 
 Prices on charts come only from cited facts; a price no fact contains is left off.
+
+The investor page uses open data only: listings from Wikidata (matched by the company's official website) and filings
+and results from SEC EDGAR, with no key. With a free `ALPHAVANTAGE_API_KEY` it also records each listed company's
+share price when the report is made. Free price data is licensed for personal use, so the hosted site leaves prices
+out unless `RESURGE_SHOW_PRICES=1` says your data plan allows showing them to others.
 
 <p>
   <img src="docs/images/demo-pricing.png" alt="Pricing ladder: cheapest and most expensive paid tier per competitor" width="56%">
@@ -168,6 +174,8 @@ Full policy: [docs/COMPLIANCE.md](docs/COMPLIANCE.md).
 - **Verification is strong, not perfect.** Two models can still agree on a misreading. Confirm decision-critical
   numbers, such as prices and funding, on the linked official page.
 - **Local models extract less.** A 7B local model works, but finds fewer facts than the free cloud tiers.
+- **Investor data is not advice, and not complete.** Wikidata can lag behind renames and new listings, and SEC
+  figures cover only companies that file with the SEC. Check a ticker on the exchange before you trade.
 
 ## Project layout
 

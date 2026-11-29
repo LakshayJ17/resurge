@@ -477,6 +477,84 @@ def best_battlecards(cards: list["Battlecard"]) -> list["Battlecard"]:
 
 
 # --------------------------------------------------------------------------- #
+# Investor view: listings, official filings and financials (resurge.tools.markets)
+# --------------------------------------------------------------------------- #
+# Built by code from official or open data (SEC EDGAR, Wikidata, an optional price feed), never written by a model
+# and never shown to one: facts only, no buy/sell/hold views (see resurge.tools.markets.DISCLAIMER).
+class Listing(BaseModel):
+    exchange: str  # short name, e.g. "NSE", "Nasdaq"
+    ticker: str
+    currency: str | None = None
+    quote_url: str | None = None  # where to see the live price
+
+
+class Filing(BaseModel):
+    date: str  # YYYY-MM-DD
+    form: str  # 10-K, 10-Q, 8-K ...
+    title: str = ""  # what the form is, in plain words
+    url: str
+
+
+class PriceSnapshot(BaseModel):
+    symbol: str
+    exchange: str
+    price: float
+    currency: str | None = None
+    change_pct: float | None = None  # against the previous close
+    trading_day: str | None = None  # the trading day the price is from
+    retrieved_at: datetime = Field(default_factory=utcnow)
+    source: str = ""
+    delay: str = ""  # e.g. "end of day"
+
+
+class Financial(BaseModel):
+    label: str  # Revenue, Net income
+    value: float
+    currency: str = "USD"
+    period_end: str  # last day of the fiscal year, YYYY-MM-DD
+    prior: float | None = None  # the same figure one fiscal year earlier
+    form: str = ""  # the filing it comes from (10-K, 20-F)
+    source_url: str = ""
+
+    @property
+    def growth(self) -> float | None:
+        if not self.prior or self.prior < 0 or self.value < 0:
+            return None  # growth from or into a loss is not meaningful as a percentage
+        return self.value / self.prior - 1
+
+
+class InvestorProfile(BaseModel):
+    company: str
+    is_target: bool = False
+    listings: list[Listing] = Field(default_factory=list)
+    parent: str | None = None  # listed through this parent company (the company itself is a product or unit)
+    cik: str | None = None  # SEC Central Index Key (US filers)
+    filer_url: str | None = None  # the company's page on SEC EDGAR
+    price: PriceSnapshot | None = None
+    financials: list[Financial] = Field(default_factory=list)
+    filings: list[Filing] = Field(default_factory=list)
+    insider_filings_90d: int | None = None  # SEC Form 4 filings in the 90 days before the report
+
+    @property
+    def listed(self) -> bool:
+        return bool(self.listings)
+
+    def figure(self, label: str) -> Financial | None:
+        return next((f for f in self.financials if f.label == label), None)
+
+
+class InvestorView(BaseModel):
+    companies: list[InvestorProfile] = Field(default_factory=list)
+    retrieved_at: datetime = Field(default_factory=utcnow)
+    prices_note: str = ""  # why prices are or are not shown
+    sources: list[str] = Field(default_factory=list)  # data providers used, e.g. "SEC EDGAR"
+
+    @property
+    def listed(self) -> list[InvestorProfile]:
+        return [c for c in self.companies if c.listed]
+
+
+# --------------------------------------------------------------------------- #
 # Final deliverable
 # --------------------------------------------------------------------------- #
 class ResearchReport(BaseModel):
@@ -504,6 +582,7 @@ class ResearchReport(BaseModel):
     lessons_applied: list[Lesson] = Field(default_factory=list)
     methodology: str = ""
     changes_since_last_run: list[str] = Field(default_factory=list)  # watch-mode diff
+    investors: InvestorView | None = None  # stock listings, filings and financials of listed companies
 
     # convenience lookups -------------------------------------------------- #
     def fact(self, fact_id: str) -> Fact | None:

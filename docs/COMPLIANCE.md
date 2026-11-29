@@ -44,6 +44,25 @@ methodology reports how many pages were skipped for robots.txt, site terms, acce
 Reports contain short verbatim quotes (5 to 40 words) used as evidence for analysis, always with a link to the source,
 plus Resurge's own analysis. Full pages are never republished; the local page cache is private and expires.
 
+### Investor data
+
+The investor page is built by code from open data, never by a model, and gives no opinion on any stock.
+
+| Source | Used for | Terms |
+|---|---|---|
+| Wikidata | Which exchanges a company trades on, and its tickers | CC0. Requests follow Wikimedia's API etiquette: a contact in the User-Agent and one request at a time |
+| SEC EDGAR | CIK, recent filings, yearly figures from annual reports (XBRL) | US public data. SEC's fair-access rules: a User-Agent with a contact, well under 10 requests a second |
+| Alpha Vantage (optional) | Share price at report time | Free keys are for personal use. The hosted site leaves prices out unless `RESURGE_SHOW_PRICES=1` says the operator holds a plan that allows showing them to others |
+
+Prices are not scraped from any website. Finance sites and stock exchanges (Yahoo Finance, NSE, BSE and others)
+forbid automated collection or require a licence to show prices, so their pages are only linked. Indian companies'
+results come from the research, as cited facts from public pages.
+
+**Not investment advice.** No buy, sell or hold views, ratings, price targets or predictions, nothing tailored to a
+person's holdings, and the chat is told to refuse such questions. This keeps the reports outside what SEBI's Research
+Analysts Regulations (India) and the US Investment Advisers Act regulate: factual, dated, sourced data for everyone
+alike. Every investor section carries a disclaimer. Before charging for reports, have a lawyer review this.
+
 ## 4. LLM provider terms
 
 Each provider is used with **one** account and kept **inside** its published free-tier limits. The router reads

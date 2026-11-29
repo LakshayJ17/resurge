@@ -2,13 +2,12 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { post, safeNext } from "@/lib/api";
 import { PuzzleCache } from "@/lib/pow";
 import type { Session } from "@/lib/types";
 import { Problem } from "../RequireUser";
 import { useSession } from "../SessionProvider";
-import { Turnstile } from "../Turnstile";
 
 export function AuthView({ mode }: { mode: "signup" | "login" }) {
   const { session, setSession } = useSession();
@@ -16,10 +15,8 @@ export function AuthView({ mode }: { mode: "signup" | "login" }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [website, setWebsite] = useState(""); // honeypot
-  const [token, setToken] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const onToken = useCallback((t: string) => setToken(t), []);
   const config = session?.config;
   const signup = mode === "signup";
   const botCheck = !!config?.captcha;
@@ -40,7 +37,7 @@ export function AuthView({ mode }: { mode: "signup" | "login" }) {
     setError("");
     try {
       const captcha = botCheck ? await puzzles.current.take() : "";
-      const body = signup ? { email, password, website, turnstile: token, captcha } : { email, password, captcha };
+      const body = signup ? { email, password, website, captcha } : { email, password, captcha };
       const s = await post<Session>(signup ? "/api/signup" : "/api/login", body);
       setSession(s);
       router.replace(safeNext(new URLSearchParams(window.location.search).get("next")));
@@ -85,7 +82,6 @@ export function AuthView({ mode }: { mode: "signup" | "login" }) {
                   onChange={(e) => setWebsite(e.target.value)} />
               </div>
             )}
-            {signup && config?.turnstile_site_key && <Turnstile siteKey={config.turnstile_site_key} onToken={onToken} />}
             <button className="btn" type="submit" disabled={busy}>
               {busy ? "Please wait..." : signup ? "Create account" : "Log in"}
             </button>

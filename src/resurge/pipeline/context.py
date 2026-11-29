@@ -47,6 +47,7 @@ class RunContext:
     alt_domains: dict[str, set[str]] = field(default_factory=dict)  # official redirects (notion.so <-> notion.com)
     identities: dict[str, str] = field(default_factory=dict)  # subject -> official homepage title (disambiguation)
     fetched_urls: set[str] = field(default_factory=set)
+    investors: Any = None  # resurge.schemas.InvestorView: listings, filings and financials (open data, by code)
 
     # attribution / learning -------------------------------------------------
     fact_producers: dict[str, tuple[str, str, str]] = field(default_factory=dict)  # fact_id -> (role, model, family)

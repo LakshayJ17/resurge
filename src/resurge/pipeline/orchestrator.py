@@ -214,6 +214,11 @@ class ResurgeCompany:
             if s.website:
                 ctx.official_domains[s.name] = domain_of(s.website)
 
+        # Investor view: listings, official filings and financials, by code from open data (no model involved).
+        # Before planning, so listed companies without SEC figures get a research question about their results.
+        if self.settings.market_data:
+            ctx.investors = await self._stage(ctx, "Investor data", ANALYSIS, lambda: self._investor_view(ctx))
+
         # 3 Knowledge reuse (incremental research) -----------------------------------
         if reuse_days and reuse_days > 0:
             for s in ctx.subjects():
@@ -380,6 +385,7 @@ class ResurgeCompany:
         # 11 Assemble ----------------------------------------------------------------------
         report = self._assemble(ctx, ordered, matrix, h2h, positioning, market, recs, risks, battlecards,
                                 exec_summary, t_start)
+        report.investors = ctx.investors
         from ..guardrails import guard_report
 
         fixed = guard_report(report)  # output guardrails: secrets, personal data, instruction residue, script links
@@ -404,6 +410,18 @@ class ResurgeCompany:
         return report, new_lessons, artifacts, final_dir
 
     # --------------------------------------------------------------- helpers
+    async def _investor_view(self, ctx: RunContext):
+        from ..tools.markets import investor_view
+
+        subjects = ([ctx.target_subject] if ctx.target_subject else []) + ctx.competitors
+        view = await investor_view([(s.name, s.website, ctx.is_target(s.name)) for s in subjects],
+                                   cache=ctx.storage if self.settings.use_cache else None,
+                                   alphavantage_key=self.settings.alphavantage_key, show_prices=self.settings.show_prices)
+        listed = [f"{c.company} ({c.listings[0].exchange}: {c.listings[0].ticker})" for c in view.listed]
+        ctx.events.emit(ANALYSIS, "Market Data Desk", "info",
+                        f"Listed companies: {', '.join(listed)}" if listed else "No stock listings found for these companies")
+        return view
+
     def _research_review(self, ctx: RunContext, stage: str) -> StageReview:
         facts = list(ctx.facts.values())
         if not facts:

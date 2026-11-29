@@ -420,6 +420,46 @@ class _Writer:
                 self.add(f"Evidence:{self.cite(b.fact_ids)}")
         return True
 
+    def investors(self) -> bool:
+        from .investors import investor_table
+
+        inv = investor_table(self.r)
+        if inv is None:
+            return False
+        figs = inv.has_figures
+        head = ["Company", "Listed on"] + (["Share price"] if inv.has_prices else []) + (
+            ["Revenue", "Growth", "Net income", "Year ended"] if figs else [])
+        rows = []
+        for r in inv.rows:
+            name = md_text(r.company) + (" (you)" if r.is_target else "") + (
+                f"<br>*through its parent {md_text(r.parent)}*" if r.parent else "")
+            listed = "<br>".join(md_link(md_text(f"{x.exchange}: {x.ticker}"), x.quote_url) for x in r.profile.listings)
+            rows.append([name, listed] + ([md_text(r.price)] if inv.has_prices else []) + ([
+                md_text(r.revenue), md_text(r.growth), md_text(r.net_income), md_text(r.year_end)] if figs else []))
+        align = ["l", "l"] + (["r"] if inv.has_prices else []) + (["r", "r", "r", "l"] if figs else [])
+        self.add("## For investors",
+                 f"*Stock listings, official filings and yearly results of the listed companies, collected from open "
+                 f"data on {md_text(inv.retrieved)}. Revenue and net income are for the latest full fiscal year in "
+                 f"the company's annual report to the SEC; growth is against the year before.*",
+                 md_table(head, rows, align))
+        if inv.prices_note:
+            self.add(f"*{md_text(inv.prices_note)}*")
+        for r in inv.rows:
+            if r.profile.filings:
+                lines = [f"- {md_text(f.date)}: {md_link(md_text(f.form), f.url)}, {md_text(f.title)}"
+                         for f in r.profile.filings]
+                if r.profile.insider_filings_90d is not None:
+                    lines.append(f"- {r.profile.insider_filings_90d} insider trading reports (Form 4) in the last 90 days")
+                self.add(f"### Recent filings: {md_text(r.company)}", "\n".join(lines))
+        if inv.research:
+            self.add("### Finances from the research",
+                     md_table(["Company", "Listed on", "Funding and finances"],
+                              [[md_text(p.company) + (" (you)" if p.is_target else ""), md_text(p.listings or "Not listed"),
+                                (md_text(p.funding) + self.cite(p.fact_ids)) if p.funding else "-"] for p in inv.research]))
+        self.add("Sources: " + ", ".join(md_link(md_text(n), u) for n, u in inv.sources) + ".",
+                 f"**{md_text(inv.disclaimer)}**")
+        return True
+
     def changes(self) -> bool:
         if not self.r.changes_since_last_run:
             return False
@@ -515,6 +555,7 @@ class _Writer:
             ("White space & action plan", self.recommendations),
             ("Risk register", self.risks),
             ("Battlecards", self.battlecards),
+            ("For investors", self.investors),
             ("Changes since last run", self.changes),
         ):
             if step():

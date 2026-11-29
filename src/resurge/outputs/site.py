@@ -39,6 +39,7 @@ from resurge.outputs.charts import color_for, entity_colors
 from resurge.outputs.tables import (
     axis_name, clip, domain_of, fmt_date, fmt_usd, one_line, pct, pretty_dimension, risk_band, safe_url, slugify, threat_label,
 )
+from resurge.outputs.investors import investor_table
 from resurge.outputs.stats import by_the_numbers, voice_of_customer
 from resurge.schemas import CompetitorProfile, Fact, PricingTier, ResearchReport, best_battlecards
 
@@ -488,6 +489,9 @@ def build_site(report: ResearchReport, out_dir: Path, charts: Mapping[str, Path 
     m = report.metrics
     pages = [("index", "Overview"), ("actions", "Action plan"), ("pricing", "Pricing"), ("features", "Features"),
              ("market", "Market and news"), ("risks", "Risks to watch")]
+    inv = investor_table(report)
+    if inv:
+        pages.append(("investors", "For investors"))
     tail = [("sources", "Evidence"), ("about", "About this research"), ("ask", "Ask the research")]
     comp_pages = [(p.name, f"competitors/{slugify(p.name)}.html", p.threat_level)
                   for p in sorted(comps, key=lambda p: -(p.threat_level or 0))]
@@ -506,7 +510,7 @@ def build_site(report: ResearchReport, out_dir: Path, charts: Mapping[str, Path 
         matrix=matrix_view(report, target), moves=(moves := timeline(report, facts)),
         latest_move={m.competitor: m for m in reversed(moves)},
         battlecard=lambda n: next((b for b in best_battlecards(report.battlecards) if b.competitor == n), None),
-        suggestions=suggested_questions(report, [p.name for p in comps]),
+        suggestions=suggested_questions(report, [p.name for p in comps]), inv=inv,
     )
     common["charts"] = build_charts(report, target, summaries, common["business_risks"], moves, facts)
     common["numbers"] = by_the_numbers(report)

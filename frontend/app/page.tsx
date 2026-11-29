@@ -25,6 +25,16 @@ const PDF = [
   { title: "Easy to check", text: "Clickable contents and bookmarks; each citation jumps to the exact quote and its source." },
 ];
 
+const INVESTORS = [
+  { title: "Listings and live prices",
+    text: "Each listed company's exchanges and tickers, such as NSE, BSE, Nasdaq or NYSE, linked to its live share price." },
+  { title: "Official results",
+    text: "Yearly revenue, profit and growth from annual reports filed with the US SEC, the latest filings and insider "
+      + "trading reports. For other companies, the results the research found, with sources." },
+  { title: "Facts, not tips",
+    text: "Every figure has a date and a source. Resurge gives no buy, sell or hold advice and no price targets." },
+];
+
 const UNDER_THE_HOOD = [
   { title: "Polite, lawful crawling",
     text: "Follows robots.txt and each site's terms, waits between requests, and never logs in or gets around a block." },
@@ -64,6 +74,19 @@ export default function Landing() {
         <p className="note" style={{ marginTop: 20 }}>
           Also as a PDF to share and a slide deck that opens in PowerPoint, Keynote and Google Slides.
         </p>
+      </section>
+
+      <section aria-labelledby="investors">
+        <h2 id="investors">For investors who follow companies</h2>
+        <p className="lede measure" style={{ marginBottom: 28 }}>
+          When a company or its competitors are listed on a stock exchange, the report adds an investor page: where
+          each one trades, its latest official results and filings, and how it compares with its rivals.
+        </p>
+        <div className="grid-3">
+          {INVESTORS.map((x) => (
+            <div className="item" key={x.title}><h3>{x.title}</h3><p>{x.text}</p></div>
+          ))}
+        </div>
       </section>
 
       <section aria-labelledby="pdf" className="pdf-feature">

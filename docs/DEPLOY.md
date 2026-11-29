@@ -4,7 +4,7 @@ People open a link, read what Resurge is on the landing page, create an account,
 get the report. Nothing to install on their side.
 
 ```
-Browser --HTTPS--> Caddy (or a Cloudflare Tunnel) --> resurge serve (Docker: website + API) --> free LLM APIs, public web
+Browser --HTTPS--> Caddy --> resurge serve (Docker: website + API) --> free LLM APIs, public web
                                                        |
                                                        +-- /data volume: accounts, research database, reports, chat index
 ```
@@ -24,10 +24,12 @@ Browser --HTTPS--> Caddy (or a Cloudflare Tunnel) --> resurge serve (Docker: web
 | `RESURGE_CAPTCHA` | `on` | Self-hosted proof-of-work bot check on sign-up and log-in (no third party); `off` disables it |
 | `RESURGE_CAPTCHA_MAX` | 100000 | Puzzle size: the browser tries about half this many hashes (well under a second) |
 | `RESURGE_REQUEST_BURST`, `RESURGE_REQUEST_RATE` | 120, 2 | Requests per network: a burst of 120, then 2 a second (static files and `/healthz` are exempt); `RESURGE_REQUEST_BURST=0` turns the limit off |
-| `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | off | Cloudflare's free bot check on sign-up, on top of the proof of work |
 | `RESURGE_PUBLIC_URL` | none | Your full https address (with `https://`); turns on secure cookies, and only this origin may post and only its host name is answered |
 | `RESURGE_ALLOWED_HOSTS` | none | Extra host names the server answers to (besides localhost and the public URL), e.g. a LAN address for testing; other Host headers get 421 |
-| `RESURGE_TRUST_PROXY` | `0` | `1` behind Caddy (reads the last `X-Forwarded-For` entry), `cloudflare` behind a Cloudflare Tunnel (reads `CF-Connecting-IP`); docker-compose sets `1` |
+| `RESURGE_TRUST_PROXY` | `0` | `1` behind Caddy (reads the last `X-Forwarded-For` entry); docker-compose sets it |
+| `ALPHAVANTAGE_API_KEY` | none | Records each listed company's share price at report time (free key, 25 requests a day); used on the hosted site only with `RESURGE_SHOW_PRICES=1` |
+| `RESURGE_SHOW_PRICES` | off when `RESURGE_PUBLIC_URL` is set | `1` only if your price-data plan allows showing prices to other people: free price feeds are licensed for personal use |
+| `RESURGE_MARKET_DATA` | `on` | The investor page (listings from Wikidata, filings and results from SEC EDGAR); `off` leaves it out |
 | `RESURGE_GUARDRAILS` | `strict` | `strict` refuses a request when the policy check can't run; `on` lets the rule layer decide alone; `off` skips the model checks |
 | `RESURGE_GUARD_STRIKES` | 5 | Blocked requests in 24 hours before an account is paused for the rest of the day |
 | `RESURGE_FRONTEND_DIR` | `frontend/out` | The built website; the Docker image sets it for you |
@@ -52,7 +54,7 @@ Security built in:
 - **Sessions:** random tokens stored only as hashes, rotated at log-in, 3-day idle and 14-day absolute expiry,
   `__Host-` HttpOnly SameSite cookies over HTTPS, password change and "log out everywhere" revoke every session.
 - **Abuse:** one account per inbox (plus-aliases and Gmail dots count as the same address), throwaway email domains
-  refused (`RESURGE_BLOCKED_EMAIL_DOMAINS` adds more), honeypot field, optional Turnstile, a 64 KB request limit that
+  refused (`RESURGE_BLOCKED_EMAIL_DOMAINS` adds more), honeypot field, a 64 KB request limit that
   also holds for chunked uploads, daily caps checked and reserved in one step (parallel requests can't slip past them)
   and counted against the hashed address and network, so deleting an account and signing up again doesn't reset them.
 - **Requests:** Origin check on every form and API call (no CORS headers, so other sites can't read the API), a
@@ -164,11 +166,6 @@ visit, which can take a minute.
 
 **On a 1 GB server** keep `RESURGE_MAX_CONCURRENT_RUNS=1` (the default). Building a report and building its chat
 index each peak at about 400 MB; the swap absorbs the rest.
-
-**HTTPS without opening ports:** with a domain on Cloudflare, a Cloudflare Tunnel works instead of Caddy: create a
-tunnel whose public hostname points at `http://resurge:8000`, set `CLOUDFLARE_TUNNEL_TOKEN=`, `RESURGE_PUBLIC_URL`
-and `RESURGE_TRUST_PROXY=cloudflare`, then use `--profile tunnel`. Its free Turnstile bot check
-(`TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`) can then protect sign-up.
 
 ## Running it
 

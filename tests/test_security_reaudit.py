@@ -30,7 +30,7 @@ def solved(client) -> str:
 
 # --------------------------------------------------------------------------- log-in lockouts
 def test_a_stranger_without_the_bot_check_cannot_lock_the_owner_out(make_client):
-    client, _ = make_client(captcha=True, captcha_max_number=2_000, trust_proxy=True, proxy_kind="forwarded")
+    client, _ = make_client(captcha=True, captcha_max_number=2_000, trust_proxy=True)
     with client:
         r = client.post("/api/signup", json={"email": "ana@example.com", "password": PW, "captcha": solved(client)},
                         headers=xff("198.51.100.10"))
@@ -60,7 +60,7 @@ def test_the_account_wide_lock_reads_the_same_for_unknown_addresses(tmp_path):
 
 
 def test_parallel_wrong_passwords_all_count(make_client):
-    _, app = make_client(trust_proxy=True, proxy_kind="forwarded")
+    _, app = make_client(trust_proxy=True)
 
     async def go():
         transport = httpx.ASGITransport(app=app)
@@ -119,12 +119,12 @@ def test_an_ipv6_visitor_is_counted_per_slash64():
 
 
 def test_limits_hold_across_one_ipv6_slash64(make_client):
-    client, _ = make_client(trust_proxy=True, proxy_kind="forwarded", request_burst=3, request_rate=0.001)
+    client, _ = make_client(trust_proxy=True, request_burst=3, request_rate=0.001)
     with client:
         codes = [client.get("/api/session", headers=xff("2001:db8:1:2::1")).status_code for _ in range(4)]
         assert codes == [200, 200, 200, 429]
         assert client.get("/api/session", headers=xff("2001:db8:1:2::2")).status_code == 429  # same /64
-    client, _ = make_client(trust_proxy=True, proxy_kind="forwarded")
+    client, _ = make_client(trust_proxy=True)
     with client:
         made = [client.post("/api/signup", json={"email": f"u{i}@example.com", "password": PW},
                             headers=xff(f"2001:db8:1:2::{i + 10:x}")).status_code for i in range(6)]
