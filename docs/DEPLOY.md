@@ -186,12 +186,16 @@ The app serves `/robots.txt`, `/sitemap.xml` and `/llms.txt` (a short summary wr
 `RESURGE_PUBLIC_URL` into each page's canonical link, link preview and structured data, so set it to your real
 address. Reports, the API and the pages behind the log-in carry `noindex` and are kept out of search results.
 
-Once the site is live, tell the search engines about it (free):
+**Bing and other IndexNow engines are told automatically:** a minute after the app starts with a new website build
+it submits the public pages to IndexNow (Bing, which also feeds Copilot and DuckDuckGo, plus Yandex, Naver, Seznam
+and others), proving it owns the site with a key it serves at `/indexnow-key.txt`. No account is needed;
+`RESURGE_INDEXNOW=off` turns it off.
+
+Google has no such route. Once the site is live (free, a few minutes):
 
 1. **Google Search Console** (search.google.com/search-console): add the site, verify it with the DNS TXT record it
    gives you, then submit `https://YOUR-ADDRESS/sitemap.xml` under Sitemaps.
-2. **Bing Webmaster Tools** (bing.com/webmasters): choose "Import from Google Search Console". Bing's index also
-   feeds Copilot, DuckDuckGo and the web search in several AI assistants.
+2. Optional, for Bing's reports: **Bing Webmaster Tools** (bing.com/webmasters), "Import from Google Search Console".
 
 ## Trying it locally first
 

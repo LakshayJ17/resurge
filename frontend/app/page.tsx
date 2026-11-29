@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { FadeImage } from "@/components/FadeImage";
 import { Flowchart } from "@/components/Flowchart";
 import { HeroActions } from "@/components/HeroActions";
-import { DESCRIPTION, SITE } from "@/lib/site";
+import { DESCRIPTION } from "@/lib/site";
 
 export const metadata: Metadata = { alternates: { canonical: "/" } };
 
@@ -72,17 +72,19 @@ const FAQ = [
       + "don't enter confidential information." },
 ];
 
-// structured data for search engines and AI assistants: what the app is, and the questions above
+// Structured data for search engines and AI assistants: what the app is, and the questions above. It describes the
+// page it is on, so it needs no address: it must not contain the SITE stand-in, because React sends a long string
+// like this one as a length-counted block that the server's address swap would break (tests/test_discovery.py).
 const JSON_LD = {
   "@context": "https://schema.org",
   "@graph": [
-    { "@type": "WebApplication", "@id": `${SITE}/#app`, name: "Resurge", url: `${SITE}/`, description: DESCRIPTION,
+    { "@type": "WebApplication", name: "Resurge", description: DESCRIPTION,
       applicationCategory: "BusinessApplication", operatingSystem: "Any (web browser)", isAccessibleForFree: true,
-      offers: { "@type": "Offer", price: "0", priceCurrency: "USD" }, image: `${SITE}/og.png`,
+      offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
       featureList: ["Competitor discovery", "Pricing comparison", "Feature comparison", "Action plan",
         "Risk register", "Sales battlecards", "PDF and slide deck", "Chat with citations",
         "Investor page for listed companies"] },
-    { "@type": "FAQPage", "@id": `${SITE}/#faq`, mainEntity: FAQ.map((f) => ({
+    { "@type": "FAQPage", mainEntity: FAQ.map((f) => ({
       "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })) },
   ],
 };

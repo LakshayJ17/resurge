@@ -7,12 +7,28 @@ plus an ``X-Robots-Tag: noindex`` header on those paths in resurge.web.hosted).
 
 llms.txt follows the llmstxt.org proposal: a short Markdown summary an AI assistant can read in one request. It
 states only what the product really does, with the site's own limits filled in.
+
+IndexNow (indexnow.org) tells Bing, and through it Yandex, Naver, Seznam and others, about the public pages without
+any account: the site proves it is the sender with a key file it serves itself. Done once per website build.
 """
 
 from __future__ import annotations
 
+import json
+import logging
+import re
+import secrets
+from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 from xml.sax.saxutils import escape
+
+import httpx
+
+log = logging.getLogger(__name__)
+
+INDEXNOW_API = "https://api.indexnow.org/indexnow"
+INDEXNOW_KEY_PATH = "/indexnow-key.txt"
 
 # public pages worth a search result (the log-in page is reachable but not worth listing)
 PUBLIC_PAGES = ("/", "/signup", "/privacy")
@@ -81,4 +97,41 @@ checkable view of a company's competitors.
 """
 
 
-__all__ = ["PUBLIC_PAGES", "llms_txt", "robots_txt", "sitemap_xml"]
+def indexnow_key(data_dir: Path) -> str:
+    """This site's IndexNow key: random, made once and kept with the data (it is public by design)."""
+    path = Path(data_dir) / "indexnow.key"
+    try:
+        key = path.read_text().strip()
+    except OSError:
+        key = ""
+    if not re.fullmatch(r"[0-9a-f]{32}", key):
+        key = secrets.token_hex(16)
+        path.write_text(key)
+    return key
+
+
+async def announce(origin: str, key: str, version: str, state_file: Path,
+                   transport: httpx.AsyncBaseTransport | None = None) -> bool:
+    """Submit the public pages to IndexNow once per website build (``version``); True when it was accepted."""
+    from ..tools.http import make_client
+
+    state_file = Path(state_file)
+    try:
+        done = json.loads(state_file.read_text())
+    except (OSError, ValueError):
+        done = {}
+    if done == {"origin": origin, "version": version}:
+        return False
+    body = {"host": urlparse(origin).hostname, "key": key, "keyLocation": origin + INDEXNOW_KEY_PATH,
+            "urlList": [origin + p for p in PUBLIC_PAGES]}
+    async with make_client(profile="api", timeout=20, transport=transport, follow_redirects=False) as client:
+        r = await client.post(INDEXNOW_API, json=body)
+    if r.status_code not in (200, 202):  # 403: key not found yet, 422: URLs not on this host, 429: too often
+        log.info("IndexNow did not accept the pages (HTTP %s)", r.status_code)
+        return False
+    state_file.write_text(json.dumps({"origin": origin, "version": version}))
+    log.info("IndexNow: %d public pages submitted", len(body["urlList"]))
+    return True
+
+
+__all__ = ["INDEXNOW_KEY_PATH", "PUBLIC_PAGES", "announce", "indexnow_key", "llms_txt", "robots_txt", "sitemap_xml"]

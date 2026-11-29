@@ -47,3 +47,9 @@ def _guardrail_models_off(monkeypatch):
 def _market_data_off(monkeypatch):
     """The investor view calls Wikidata and SEC EDGAR; tests of it use a fake transport (tests/test_markets.py)."""
     monkeypatch.setenv("RESURGE_MARKET_DATA", "off")
+
+
+@pytest.fixture(autouse=True)
+def _indexnow_off(monkeypatch):
+    """Telling IndexNow about the site is a network call; tests/test_discovery.py checks it with a fake transport."""
+    monkeypatch.setenv("RESURGE_INDEXNOW", "off")

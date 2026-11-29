@@ -67,7 +67,7 @@ from ..storage import Storage
 from .accounts import AccountError, Accounts, RateLimiter, TokenBucket, User, canonical_email, start_of_day
 from .app import ChatRequest
 from .captcha import DEFAULT_MAX_NUMBER, ProofOfWork
-from .discovery import llms_txt, robots_txt, sitemap_xml
+from .discovery import INDEXNOW_KEY_PATH, announce, indexnow_key, llms_txt, robots_txt, sitemap_xml
 from .progress import PHASES, depth_of, summarize
 
 log = logging.getLogger(__name__)
@@ -487,6 +487,22 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
             finally:
                 queue.task_done()
 
+    # IndexNow: only for a real public https address, and off with RESURGE_INDEXNOW=off
+    indexnow = (cfg.public_url.startswith("https://")
+                and os.getenv("RESURGE_INDEXNOW", "on").strip().lower() not in ("0", "off", "false", "no"))
+    index_key = indexnow_key(settings.data_dir) if indexnow else ""
+
+    async def announce_pages() -> None:
+        """A minute after start (the site is reachable by then), tell IndexNow about a new website build."""
+        await asyncio.sleep(60)
+        home = frontend.resolve("")
+        if not home:
+            return
+        try:
+            await announce(cfg.public_url, index_key, str(int(home.stat().st_mtime)), settings.data_dir / "indexnow.json")
+        except Exception as e:  # noqa: BLE001 - search engines can always find the site later
+            log.info("IndexNow failed: %s", type(e).__name__)
+
     async def housekeeping() -> None:
         """Once a day: drop expired sessions, old security-log rows and stale failure counters."""
         while True:
@@ -504,6 +520,8 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
         for _ in range(cfg.max_concurrent):
             workers.append(asyncio.create_task(worker()))
         workers.append(asyncio.create_task(housekeeping()))
+        if indexnow:
+            workers.append(asyncio.create_task(announce_pages()))
         if not frontend.built:
             log.warning("website not built: run `npm install && npm run build` in frontend/ (looked in %s)",
                         frontend.root)
@@ -1052,6 +1070,12 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
         home = frontend.resolve("")
         day = time.strftime("%Y-%m-%d", time.gmtime(home.stat().st_mtime)) if home else None
         return plain(sitemap_xml(site_origin(request), day), "application/xml; charset=utf-8")
+
+    @app.api_route(INDEXNOW_KEY_PATH, methods=["GET", "HEAD"], include_in_schema=False)
+    def indexnow_key_file():
+        if not indexnow:
+            raise HTTPException(404, "Not found.")
+        return plain(index_key)
 
     @app.api_route("/llms.txt", methods=["GET", "HEAD"], include_in_schema=False)
     def llms(request: Request):
