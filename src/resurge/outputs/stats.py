@@ -27,6 +27,7 @@ from resurge.outputs.tables import (
     target_name,
     threat_label,
 )
+from resurge.outputs.views import matrix_view, price_summary, timeline
 from resurge.schemas import Recommendation, ResearchReport
 
 SOURCE_TYPE_LABELS = {"official": "Official site", "news": "News", "review": "Reviews", "community": "Community",
@@ -96,7 +97,6 @@ def voice_of_customer(report: ResearchReport) -> list[tuple[str, int, int, float
 
 def by_the_numbers(report: ResearchReport) -> list[Stat]:
     """The headline numbers, most telling first (at most 12)."""
-    from resurge.outputs.site import matrix_view, price_summary, timeline  # site imports this module's users
 
     out: list[Stat] = []
     target = target_name(report)

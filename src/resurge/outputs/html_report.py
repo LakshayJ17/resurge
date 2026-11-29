@@ -71,8 +71,9 @@ from resurge.outputs.stats import (
     quadrant,
     voice_of_customer,
 )
-from resurge.schemas import ResearchReport, best_battlecards
 from resurge.outputs.investors import investor_table
+from resurge.outputs.views import price_summary, timeline
+from resurge.schemas import ResearchReport, best_battlecards
 
 TEMPLATE_DIR = Path(__file__).parent / "templates"
 TEMPLATE_NAME = "report.html.j2"
@@ -339,7 +340,6 @@ def _share(part: float, whole: float) -> float:
 
 def _graphics(report: ResearchReport, facts: Mapping[str, Any], color: Any) -> dict[str, Any]:
     """Numbers for the page's drawn graphics: scorecards, the roadmap, the pipeline and the split bars."""
-    from resurge.outputs.site import price_summary, timeline  # site imports the chart module this one shares
 
     caps = {name.casefold(): c for name, c in feature_counts(report)}
     n_caps = len(report.feature_matrix.features)

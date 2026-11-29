@@ -108,3 +108,23 @@ def test_one_battlecard_per_competitor_keeps_the_complete_one():
 ])
 def test_reference_codes_are_removed_from_prose(text, expected):
     assert strip_refs(text) == expected
+
+
+def test_one_broken_chapter_is_left_out_not_the_whole_pdf(tmp_path, monkeypatch, caplog):
+    """A chapter that fails to build is dropped (and logged); the other chapters and the PDF itself still ship."""
+    from resurge.outputs import pdf_report
+
+    report = make_sample_report()
+    whole = pdf_text(build_pdf(report, tmp_path / "whole.pdf").read_bytes())
+    assert "(Risks)" in whole and "How this research was done" in whole  # the bookmark this test looks for
+
+    def broken(*a, **k):
+        raise ValueError("bad risk data")
+    monkeypatch.setattr(pdf_report, "sorted_risks", broken)
+    with caplog.at_level("WARNING", logger="resurge.outputs.pdf_report"):
+        data = build_pdf(report, tmp_path / "partial.pdf").read_bytes()
+    text = pdf_text(data)
+    assert data.startswith(b"%PDF") and pages(data) >= 10
+    assert "How this research was done" in text and "Executive summary" in text  # chapters after and before
+    assert "(Risks)" not in text  # the risk chapter's heading is gone, nothing half-built is left behind
+    assert any("PDF chapter 'risks' left out: ValueError" in r.getMessage() for r in caplog.records)

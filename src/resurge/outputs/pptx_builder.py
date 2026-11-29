@@ -81,6 +81,7 @@ from resurge.outputs.tables import (
     wrap_lines,
 )
 from resurge.outputs.stats import by_the_numbers, feature_counts, numbered_recommendations, quadrant, voice_of_customer
+from resurge.outputs.views import matrix_view, price_summary, timeline
 from resurge.schemas import Insight, ResearchReport
 
 log = logging.getLogger(__name__)
@@ -1457,7 +1458,6 @@ class _Deck:
                     space_after=7)
 
     def capability_chart(self) -> None:
-        from resurge.outputs.site import matrix_view
 
         counts = feature_counts(self.r)
         if not counts:
@@ -1480,7 +1480,6 @@ class _Deck:
         self.chart_slide("feature_breadth", title, "Features", points)
 
     def cost_chart(self) -> None:
-        from resurge.outputs.site import price_summary
 
         seats = 50
         costs = []
@@ -1522,7 +1521,6 @@ class _Deck:
     def moves_chart(self) -> None:
         from collections import Counter
 
-        from resurge.outputs.site import timeline
 
         moves = timeline(self.r, self.facts)
         if not moves:

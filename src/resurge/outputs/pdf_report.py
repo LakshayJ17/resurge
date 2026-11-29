@@ -11,8 +11,10 @@ from __future__ import annotations
 
 import logging
 import re
+from contextlib import contextmanager
 from contextvars import ContextVar
 from collections.abc import Iterable, Mapping
+from typing import Any
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -318,415 +320,441 @@ def _build(report: ResearchReport, path: Path, charts: Mapping[str, Path], cite:
                  ("Best for", esc(p.best_for or ""))]
         return kv_table((extra or []) + pairs)
 
+    created = fmt_date(report.created_at)
     story: list = []
 
+    @contextmanager
+    def section(name: str):
+        """One chapter of the PDF. If building it fails, it is left out and the rest of the PDF is still made (the
+        slide deck does the same per slide); the error goes to the server log."""
+        mark = len(story)
+        try:
+            yield
+        except Exception as e:  # noqa: BLE001 - one broken chapter must not cost the whole PDF
+            del story[mark:]
+            log.warning("PDF chapter %r left out: %s: %s", name, type(e).__name__, str(e)[:200])
+
     # ---------------------------------------------------------------- cover
-    created = fmt_date(report.created_at)
-    m = report.metrics
-    usable = [f for f in report.facts if f.status in USABLE_STATUSES]
-    story += [Spacer(1, 38 * mm), P("COMPETITOR REPORT", "cover_label"), Spacer(1, 4), P(esc(target), "cover_title")]
-    if comps:
-        story.append(P("Compared with " + esc(", ".join(comps)), "cover_sub"))
-    story.append(P(f"Prepared {esc(created)}, {esc(report.brief.depth.value.title())} research", "small"))
-    story.append(Spacer(1, 14 * mm))
-    if es.headline:
-        story.append(callout(esc(es.headline), style="cover_headline"))
-        story.append(Spacer(1, 10 * mm))
-    tiles = [(fmt_int(len(comps)), "Competitors"), (fmt_int(len(usable) or m.facts_usable), "Verified facts"),
-             (fmt_int(len(report.sources)), "Public sources"), (f"{m.quality_score:.0f}/100" if m.quality_score else "-",
-                                                                 "Quality score")]
-    tw = frame_w / 4
-    tt = Table([[[P(esc(v), "metric_v"), P(esc(l), "metric_l")] for v, l in tiles]], colWidths=[tw] * 4, hAlign="LEFT")
-    tt.setStyle(TableStyle([("LINEABOVE", (0, 0), (-1, 0), 0.8, HexColor(RULE2)), ("LEFTPADDING", (0, 0), (-1, -1), 0),
-                            ("TOPPADDING", (0, 0), (-1, -1), 8), ("VALIGN", (0, 0), (-1, -1), "TOP")]))
-    story += [tt, Spacer(1, 30 * mm),
-              P("Researched by Resurge's AI agents from public web pages. Every fact was matched to the sentence it "
-                "came from and checked by a second AI model; numbers in brackets link to that evidence in the "
-                "appendix. AI research can still contain mistakes: confirm important figures before you rely on "
-                "them. Resurge is not affiliated with the companies named.", "small")]
+    with section("cover"):
+        m = report.metrics
+        usable = [f for f in report.facts if f.status in USABLE_STATUSES]
+        story += [Spacer(1, 38 * mm), P("COMPETITOR REPORT", "cover_label"), Spacer(1, 4), P(esc(target), "cover_title")]
+        if comps:
+            story.append(P("Compared with " + esc(", ".join(comps)), "cover_sub"))
+        story.append(P(f"Prepared {esc(created)}, {esc(report.brief.depth.value.title())} research", "small"))
+        story.append(Spacer(1, 14 * mm))
+        if es.headline:
+            story.append(callout(esc(es.headline), style="cover_headline"))
+            story.append(Spacer(1, 10 * mm))
+        tiles = [(fmt_int(len(comps)), "Competitors"), (fmt_int(len(usable) or m.facts_usable), "Verified facts"),
+                 (fmt_int(len(report.sources)), "Public sources"), (f"{m.quality_score:.0f}/100" if m.quality_score else "-",
+                                                                     "Quality score")]
+        tw = frame_w / 4
+        tt = Table([[[P(esc(v), "metric_v"), P(esc(l), "metric_l")] for v, l in tiles]], colWidths=[tw] * 4, hAlign="LEFT")
+        tt.setStyle(TableStyle([("LINEABOVE", (0, 0), (-1, 0), 0.8, HexColor(RULE2)), ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                                ("TOPPADDING", (0, 0), (-1, -1), 8), ("VALIGN", (0, 0), (-1, -1), "TOP")]))
+        story += [tt, Spacer(1, 30 * mm),
+                  P("Researched by Resurge's AI agents from public web pages. Every fact was matched to the sentence it "
+                    "came from and checked by a second AI model; numbers in brackets link to that evidence in the "
+                    "appendix. AI research can still contain mistakes: confirm important figures before you rely on "
+                    "them. Resurge is not affiliated with the companies named.", "small")]
 
     # ---------------------------------------------------------------- contents
-    toc = TableOfContents(dotsMinLevel=0)
-    toc.levelStyles = [S["toc0"], S["toc1"]]
-    story += [NextPageTemplate("body"), PageBreak(), Paragraph("Contents", S["H1"]), toc]
+    with section("contents"):
+        toc = TableOfContents(dotsMinLevel=0)
+        toc.levelStyles = [S["toc0"], S["toc1"]]
+        story += [NextPageTemplate("body"), PageBreak(), Paragraph("Contents", S["H1"]), toc]
 
     # ---------------------------------------------------------------- about the client
-    story += h1(f"About {target}")
-    intro = (tprof.summary if tprof and tprof.summary and "Insufficient" not in tprof.summary else "") \
-        or report.brief.target_description or ""
-    for para in paragraphs(intro):
-        story.append(P(esc(para), "lede"))
-    kv = company_facts(tprof, [("Industry", esc(report.brief.industry or ""))]) if tprof else kv_table(
-        [("Website", link(report.brief.target_url) if report.brief.target_url else ""),
-         ("Industry", esc(report.brief.industry or ""))])
-    if kv:
-        story += [Spacer(1, 4), kv]
-    if tprof and tprof.products:
-        story += [h3("Main businesses and products")] + bullets(_product_line(x) for x in tprof.products)
-    if tprof and tprof.key_features:
-        story += [h3("Key capabilities")] + bullets(esc(x) for x in tprof.key_features[:10])
-    if tprof and (tprof.strengths or tprof.weaknesses):
-        t = two_col("Strengths", [cite.insight(i) for i in tprof.strengths], "Weaknesses",
-                    [cite.insight(i) for i in tprof.weaknesses])
-        if t:
-            story += [Spacer(1, 4), t]
-    if es.scope:
-        story += [Spacer(1, 8), callout(f"<b>What this report covers.</b> {esc(es.scope)}")]
-    if report.competitors:
-        story.append(h3("Companies compared"))
-        rows = [[P("Company", "cell_h"), P("Type", "cell_h"), P("Why it is in the set", "cell_h")]]
-        for c in report.competitors:
-            if is_target(c.name, report):
-                continue
-            why = c.rationale or c.description or ""
-            rows.append([P(f"<b>{esc(c.name)}</b><br/>{link(c.website) if c.website else ''}", "cell"),
-                         P(esc(c.category.title()), "cell"), P(esc(why), "cell")])
-        story.append(rule_table(rows, [42 * mm, 24 * mm, frame_w - 66 * mm]))
+    with section("about the client"):
+        story += h1(f"About {target}")
+        intro = (tprof.summary if tprof and tprof.summary and "Insufficient" not in tprof.summary else "") \
+            or report.brief.target_description or ""
+        for para in paragraphs(intro):
+            story.append(P(esc(para), "lede"))
+        kv = company_facts(tprof, [("Industry", esc(report.brief.industry or ""))]) if tprof else kv_table(
+            [("Website", link(report.brief.target_url) if report.brief.target_url else ""),
+             ("Industry", esc(report.brief.industry or ""))])
+        if kv:
+            story += [Spacer(1, 4), kv]
+        if tprof and tprof.products:
+            story += [h3("Main businesses and products")] + bullets(_product_line(x) for x in tprof.products)
+        if tprof and tprof.key_features:
+            story += [h3("Key capabilities")] + bullets(esc(x) for x in tprof.key_features[:10])
+        if tprof and (tprof.strengths or tprof.weaknesses):
+            t = two_col("Strengths", [cite.insight(i) for i in tprof.strengths], "Weaknesses",
+                        [cite.insight(i) for i in tprof.weaknesses])
+            if t:
+                story += [Spacer(1, 4), t]
+        if es.scope:
+            story += [Spacer(1, 8), callout(f"<b>What this report covers.</b> {esc(es.scope)}")]
+        if report.competitors:
+            story.append(h3("Companies compared"))
+            rows = [[P("Company", "cell_h"), P("Type", "cell_h"), P("Why it is in the set", "cell_h")]]
+            for c in report.competitors:
+                if is_target(c.name, report):
+                    continue
+                why = c.rationale or c.description or ""
+                rows.append([P(f"<b>{esc(c.name)}</b><br/>{link(c.website) if c.website else ''}", "cell"),
+                             P(esc(c.category.title()), "cell"), P(esc(why), "cell")])
+            story.append(rule_table(rows, [42 * mm, 24 * mm, frame_w - 66 * mm]))
 
     # ---------------------------------------------------------------- executive summary
-    story += h1("Executive summary")
-    if es.headline:
-        story.append(P(f"<b>{esc(es.headline)}</b>", "lede"))
-    for para in paragraphs(es.summary):
-        story.append(P(esc(para), "body"))
-    if es.key_findings:
-        for n, k in enumerate(es.key_findings, 1):
-            block = [h3("Key findings")] if n == 1 else []
-            block.append(Paragraph(cite.insight(k), S["bullet"], bulletText=f"{n}."))
-            if k.so_what:
-                block.append(P(f'<font color="{ACCENT}"><b>So what:</b></font> {esc(k.so_what)}', "bullet"))
-            story.append(KeepTogether(block))
-    t = two_col("Top threats", [esc(x) for x in es.top_threats], "Top opportunities",
-                [esc(x) for x in es.top_opportunities])
-    if t:
-        story += [Spacer(1, 4), t]
-    if es.answers:
-        for n, a in enumerate(es.answers):
-            flag = "" if a.answered else f' <font color="{DANGER}" size="7.5">(not answered by the research)</font>'
-            story.append(KeepTogether(([h3("Answers to your questions")] if n == 0 else [])
-                                      + [P(f"<b>{esc(a.question)}</b>", "body"),
-                                         P(f"{cite.prose(a.answer, a.fact_ids)}{flag}", "bullet")]))
-    if report.changes_since_last_run:
-        story.append(h3("What changed since the last run"))
-        changes = report.changes_since_last_run
-        story += bullets(esc(_CHANGE_DIM.sub(lambda m: pretty_dimension(m.group(1) or m.group(2)), x))
-                         for x in changes[:15])
-        if len(changes) > 15:
-            story.append(P(f"Plus {len(changes) - 15} more.", "small"))
+    with section("executive summary"):
+        story += h1("Executive summary")
+        if es.headline:
+            story.append(P(f"<b>{esc(es.headline)}</b>", "lede"))
+        for para in paragraphs(es.summary):
+            story.append(P(esc(para), "body"))
+        if es.key_findings:
+            for n, k in enumerate(es.key_findings, 1):
+                block = [h3("Key findings")] if n == 1 else []
+                block.append(Paragraph(cite.insight(k), S["bullet"], bulletText=f"{n}."))
+                if k.so_what:
+                    block.append(P(f'<font color="{ACCENT}"><b>So what:</b></font> {esc(k.so_what)}', "bullet"))
+                story.append(KeepTogether(block))
+        t = two_col("Top threats", [esc(x) for x in es.top_threats], "Top opportunities",
+                    [esc(x) for x in es.top_opportunities])
+        if t:
+            story += [Spacer(1, 4), t]
+        if es.answers:
+            for n, a in enumerate(es.answers):
+                flag = "" if a.answered else f' <font color="{DANGER}" size="7.5">(not answered by the research)</font>'
+                story.append(KeepTogether(([h3("Answers to your questions")] if n == 0 else [])
+                                          + [P(f"<b>{esc(a.question)}</b>", "body"),
+                                             P(f"{cite.prose(a.answer, a.fact_ids)}{flag}", "bullet")]))
+        if report.changes_since_last_run:
+            story.append(h3("What changed since the last run"))
+            changes = report.changes_since_last_run
+            story += bullets(esc(_CHANGE_DIM.sub(lambda m: pretty_dimension(m.group(1) or m.group(2)), x))
+                             for x in changes[:15])
+            if len(changes) > 15:
+                story.append(P(f"Plus {len(changes) - 15} more.", "small"))
 
     # ---------------------------------------------------------------- by the numbers
-    stats = by_the_numbers(report)
-    if stats:
-        story += h1("By the numbers")
-        story.append(P("The headline figures from the verified research. Each one is worked out from the facts, "
-                       "prices and ratings in this report; nothing is estimated beyond them.", "body"))
-        cols, gap = 3, 5 * mm
-        tile_w = (frame_w - gap * (cols - 1)) / cols
-        cells = [[P(esc(st.value), "stat_v" if len(st.value) <= 12 else "stat_v_s"), P(esc(st.label), "stat_l"),
-                  P(esc(st.detail), "stat_d")] for st in stats]
-        cells += [""] * (-len(cells) % cols)
-        grid = [cells[i:i + cols] for i in range(0, len(cells), cols)]
-        widths = [w for i in range(cols) for w in ([tile_w] if i == cols - 1 else [tile_w, gap])]
-        rows = [[c for j, cell in enumerate(row) for c in ([cell] if j == cols - 1 else [cell, ""])] for row in grid]
-        t = Table(rows, colWidths=widths, hAlign="LEFT")
-        style = [("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0),
-                 ("RIGHTPADDING", (0, 0), (-1, -1), 0), ("TOPPADDING", (0, 0), (-1, -1), 7),
-                 ("BOTTOMPADDING", (0, 0), (-1, -1), 9)]
-        for r, row in enumerate(grid):
-            for j, cell in enumerate(row):
-                if cell:
-                    style.append(("LINEABOVE", (2 * j, r), (2 * j, r), 1.4 if r == 0 else 0.6,
-                                  HexColor(ACCENT if r == 0 else RULE2)))
-        t.setStyle(TableStyle(style))
-        story += [Spacer(1, 4), t, Spacer(1, 6)]
-        story += chart("threat_levels", "", max_h=80 * mm)
+    with section("by the numbers"):
+        stats = by_the_numbers(report)
+        if stats:
+            story += h1("By the numbers")
+            story.append(P("The headline figures from the verified research. Each one is worked out from the facts, "
+                           "prices and ratings in this report; nothing is estimated beyond them.", "body"))
+            cols, gap = 3, 5 * mm
+            tile_w = (frame_w - gap * (cols - 1)) / cols
+            cells = [[P(esc(st.value), "stat_v" if len(st.value) <= 12 else "stat_v_s"), P(esc(st.label), "stat_l"),
+                      P(esc(st.detail), "stat_d")] for st in stats]
+            cells += [""] * (-len(cells) % cols)
+            grid = [cells[i:i + cols] for i in range(0, len(cells), cols)]
+            widths = [w for i in range(cols) for w in ([tile_w] if i == cols - 1 else [tile_w, gap])]
+            rows = [[c for j, cell in enumerate(row) for c in ([cell] if j == cols - 1 else [cell, ""])] for row in grid]
+            t = Table(rows, colWidths=widths, hAlign="LEFT")
+            style = [("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                     ("RIGHTPADDING", (0, 0), (-1, -1), 0), ("TOPPADDING", (0, 0), (-1, -1), 7),
+                     ("BOTTOMPADDING", (0, 0), (-1, -1), 9)]
+            for r, row in enumerate(grid):
+                for j, cell in enumerate(row):
+                    if cell:
+                        style.append(("LINEABOVE", (2 * j, r), (2 * j, r), 1.4 if r == 0 else 0.6,
+                                      HexColor(ACCENT if r == 0 else RULE2)))
+            t.setStyle(TableStyle(style))
+            story += [Spacer(1, 4), t, Spacer(1, 6)]
+            story += chart("threat_levels", "", max_h=80 * mm)
 
     # ---------------------------------------------------------------- action plan
-    recs = sorted_recommendations(report)
-    if recs:
-        story += h1("Action plan")
-        story.append(P("What to do, in order: each move with its evidence, a first step a team can start this week, "
-                       "an owner and a way to measure it.", "body"))
-        story += chart("impact_effort", "", max_h=105 * mm)
-        for n, r in enumerate(recs, 1):
-            pairs = [("Why", cite.prose(r.rationale, r.fact_ids)), ("First step", esc(r.first_step)),
-                     ("Owner", esc(r.owner)), ("When", esc(TIMEFRAME.get(r.timeframe, r.timeframe))),
-                     ("Measure", esc(r.metric)), ("Aimed at", esc(", ".join(r.competitors))),
-                     ("Priority", esc(f"{r.priority.title()}, impact {r.impact}/5, effort {r.effort}/5"))]
-            story.append(KeepTogether([Paragraph(f"{n}. {esc(r.title)}", S["H3"]), kv_table(pairs)]))
+    with section("action plan"):
+        recs = sorted_recommendations(report)
+        if recs:
+            story += h1("Action plan")
+            story.append(P("What to do, in order: each move with its evidence, a first step a team can start this week, "
+                           "an owner and a way to measure it.", "body"))
+            story += chart("impact_effort", "", max_h=105 * mm)
+            for n, r in enumerate(recs, 1):
+                pairs = [("Why", cite.prose(r.rationale, r.fact_ids)), ("First step", esc(r.first_step)),
+                         ("Owner", esc(r.owner)), ("When", esc(TIMEFRAME.get(r.timeframe, r.timeframe))),
+                         ("Measure", esc(r.metric)), ("Aimed at", esc(", ".join(r.competitors))),
+                         ("Priority", esc(f"{r.priority.title()}, impact {r.impact}/5, effort {r.effort}/5"))]
+                story.append(KeepTogether([Paragraph(f"{n}. {esc(r.title)}", S["H3"]), kv_table(pairs)]))
 
     # ---------------------------------------------------------------- market
-    mk = report.market
-    moves = _timeline(report)
-    if mk.summary or mk.trends or mk.white_space or report.positioning.points or moves:
-        story += h1("Market")
-        for para in paragraphs(mk.summary):
-            story.append(P(esc(para), "body"))
-        if mk.trends:
-            story += [h3("Trends")] + bullets(cite.insight(i) for i in mk.trends)
-        if mk.white_space:
-            story += [h3("Gaps no competitor serves well")] + bullets(cite.insight(i) for i in mk.white_space)
-        if report.positioning.points:
-            pos = report.positioning
-            story += [h3("Positioning")] + chart("positioning", f"{pos.x_axis} (horizontal) vs {pos.y_axis} (vertical)")
-            rows = [[P("Company", "cell_h"), P(esc(pos.x_axis), "cell_h"), P(esc(pos.y_axis), "cell_h"),
-                     P("Why", "cell_h")]]
-            rows += [[P(f"<b>{esc(pt.competitor)}</b>", "cell"), P(f"{pt.x:.0f}/10", "cell"), P(f"{pt.y:.0f}/10", "cell"),
-                      P(esc(pt.rationale), "cell")] for pt in pos.points]
-            story.append(rule_table(rows, [38 * mm, 24 * mm, 24 * mm, frame_w - 86 * mm]))
-        if mk.five_forces:
-            story.append(h3("Competitive forces"))
-            rows = [[P("Force", "cell_h"), P("Strength", "cell_h"), P("Why", "cell_h")]]
-            rows += [[P(esc(f.force), "cell_b"), P(f"{f.rating}/5", "cell"), P(esc(f.rationale), "cell")]
-                     for f in mk.five_forces]
-            story.append(rule_table(rows, [48 * mm, 20 * mm, frame_w - 68 * mm]))
-        if moves:
-            story.append(h3("Recent moves"))
-            story += chart("timeline", "", max_h=75 * mm)
-            rows = [[P("When", "cell_h"), P("Company", "cell_h"), P("Move", "cell_h")]]
-            rows += [[P(esc(when), "cell"), P(f"<b>{esc(who)}</b>", "cell"), P(cite.prose(text, ids), "cell")]
-                     for when, who, text, ids in moves]
-            story.append(rule_table(rows, [22 * mm, 34 * mm, frame_w - 56 * mm]))
+    with section("market"):
+        mk = report.market
+        moves = _timeline(report)
+        if mk.summary or mk.trends or mk.white_space or report.positioning.points or moves:
+            story += h1("Market")
+            for para in paragraphs(mk.summary):
+                story.append(P(esc(para), "body"))
+            if mk.trends:
+                story += [h3("Trends")] + bullets(cite.insight(i) for i in mk.trends)
+            if mk.white_space:
+                story += [h3("Gaps no competitor serves well")] + bullets(cite.insight(i) for i in mk.white_space)
+            if report.positioning.points:
+                pos = report.positioning
+                story += [h3("Positioning")] + chart("positioning", f"{pos.x_axis} (horizontal) vs {pos.y_axis} (vertical)")
+                rows = [[P("Company", "cell_h"), P(esc(pos.x_axis), "cell_h"), P(esc(pos.y_axis), "cell_h"),
+                         P("Why", "cell_h")]]
+                rows += [[P(f"<b>{esc(pt.competitor)}</b>", "cell"), P(f"{pt.x:.0f}/10", "cell"), P(f"{pt.y:.0f}/10", "cell"),
+                          P(esc(pt.rationale), "cell")] for pt in pos.points]
+                story.append(rule_table(rows, [38 * mm, 24 * mm, 24 * mm, frame_w - 86 * mm]))
+            if mk.five_forces:
+                story.append(h3("Competitive forces"))
+                rows = [[P("Force", "cell_h"), P("Strength", "cell_h"), P("Why", "cell_h")]]
+                rows += [[P(esc(f.force), "cell_b"), P(f"{f.rating}/5", "cell"), P(esc(f.rationale), "cell")]
+                         for f in mk.five_forces]
+                story.append(rule_table(rows, [48 * mm, 20 * mm, frame_w - 68 * mm]))
+            if moves:
+                story.append(h3("Recent moves"))
+                story += chart("timeline", "", max_h=75 * mm)
+                rows = [[P("When", "cell_h"), P("Company", "cell_h"), P("Move", "cell_h")]]
+                rows += [[P(esc(when), "cell"), P(f"<b>{esc(who)}</b>", "cell"), P(cite.prose(text, ids), "cell")]
+                         for when, who, text, ids in moves]
+                story.append(rule_table(rows, [22 * mm, 34 * mm, frame_w - 56 * mm]))
 
     # ---------------------------------------------------------------- pricing
-    priced = [p for p in report.profiles if p.pricing]
-    if priced:
-        story += h1("Pricing")
-        story.append(P("Published plans for each company, as stated on their own pages or in cited sources. Prices "
-                       "in other currencies are shown as written and left out of the charts.", "body"))
-        story += chart("pricing", "Monthly list price per seat for each paid plan (USD)")
-        rows = [[P("Company", "cell_h"), P("Plan", "cell_h"), P("Price", "cell_h"), P("Billing", "cell_h"),
-                 P("What it includes", "cell_h")]]
-        for p in priced:
-            for i, t in enumerate(p.pricing):
-                rows.append([P(f"<b>{esc(p.name)}</b>" if i == 0 else "", "cell"), P(esc(t.name), "cell_b"),
-                             P(f"{esc(_price(t.price))}{cite(t.fact_ids, 2)}", "cell"),
-                             P(esc(_billing(t)), "cell"), P(esc("; ".join(t.highlights)), "cell")])
-        story.append(rule_table(rows, [30 * mm, 26 * mm, 32 * mm, 22 * mm, frame_w - 110 * mm]))
-        cost_rows = _team_costs(priced)
-        if cost_rows:
-            story.append(h3("What a team would pay per year (cheapest paid plan, list price)"))
-            rows = [[P("Company", "cell_h"), P("Plan", "cell_h")] + [P(f"{s} seats", "cell_h") for s in SEATS]]
-            rows += [[P(f"<b>{esc(c)}</b>", "cell"), P(esc(plan), "cell")] + [P(esc(v), "cell") for v in vals]
-                     for c, plan, vals in cost_rows]
-            story.append(rule_table(rows, [34 * mm, 34 * mm] + [(frame_w - 68 * mm) / 3] * 3))
-            story += chart("cost_curve", "", max_h=90 * mm)
+    with section("pricing"):
+        priced = [p for p in report.profiles if p.pricing]
+        if priced:
+            story += h1("Pricing")
+            story.append(P("Published plans for each company, as stated on their own pages or in cited sources. Prices "
+                           "in other currencies are shown as written and left out of the charts.", "body"))
+            story += chart("pricing", "Monthly list price per seat for each paid plan (USD)")
+            rows = [[P("Company", "cell_h"), P("Plan", "cell_h"), P("Price", "cell_h"), P("Billing", "cell_h"),
+                     P("What it includes", "cell_h")]]
+            for p in priced:
+                for i, t in enumerate(p.pricing):
+                    rows.append([P(f"<b>{esc(p.name)}</b>" if i == 0 else "", "cell"), P(esc(t.name), "cell_b"),
+                                 P(f"{esc(_price(t.price))}{cite(t.fact_ids, 2)}", "cell"),
+                                 P(esc(_billing(t)), "cell"), P(esc("; ".join(t.highlights)), "cell")])
+            story.append(rule_table(rows, [30 * mm, 26 * mm, 32 * mm, 22 * mm, frame_w - 110 * mm]))
+            cost_rows = _team_costs(priced)
+            if cost_rows:
+                story.append(h3("What a team would pay per year (cheapest paid plan, list price)"))
+                rows = [[P("Company", "cell_h"), P("Plan", "cell_h")] + [P(f"{s} seats", "cell_h") for s in SEATS]]
+                rows += [[P(f"<b>{esc(c)}</b>", "cell"), P(esc(plan), "cell")] + [P(esc(v), "cell") for v in vals]
+                         for c, plan, vals in cost_rows]
+                story.append(rule_table(rows, [34 * mm, 34 * mm] + [(frame_w - 68 * mm) / 3] * 3))
+                story += chart("cost_curve", "", max_h=90 * mm)
 
     # ---------------------------------------------------------------- features
-    features, subjects, cells = matrix_axes(report)
-    if features and subjects:
-        story += h1("Features")
-        story.append(P('Which capabilities each company offers, from the verified facts. "Unknown" means the '
-                       'research found no evidence either way; it is never counted as a "no".', "body"))
-        story += chart("feature_breadth", "", max_h=75 * mm)
-        subjects = sorted(subjects, key=lambda s: not is_target(s, report))
-        col_w = min(30 * mm, (frame_w - 46 * mm) / max(1, len(subjects)))
-        rows = [[P("Capability", "cell_h")] + [P(esc(s), "cell_h") for s in subjects]]
-        for feat in features:
-            row = [P(f"<b>{esc(feat)}</b>", "cell")]
-            for s in subjects:
-                c = cells.get((feat, s))
-                glyph, word = STATUS_GLYPH.get(getattr(c, "status", "unknown"), ("?", "Unknown"))
-                note = f'<br/><font size="7" color="{MUTED}">{esc(c.note)}</font>' if c and c.note else ""
-                row.append(P(f"{glyph} {word}{cite(c.fact_ids, 2) if c else ''}{note}", "cell"))
-            rows.append(row)
-        story.append(rule_table(rows, [frame_w - col_w * len(subjects)] + [col_w] * len(subjects), zebra=True))
+    with section("features"):
+        features, subjects, cells = matrix_axes(report)
+        if features and subjects:
+            story += h1("Features")
+            story.append(P('Which capabilities each company offers, from the verified facts. "Unknown" means the '
+                           'research found no evidence either way; it is never counted as a "no".', "body"))
+            story += chart("feature_breadth", "", max_h=75 * mm)
+            subjects = sorted(subjects, key=lambda s: not is_target(s, report))
+            col_w = min(30 * mm, (frame_w - 46 * mm) / max(1, len(subjects)))
+            rows = [[P("Capability", "cell_h")] + [P(esc(s), "cell_h") for s in subjects]]
+            for feat in features:
+                row = [P(f"<b>{esc(feat)}</b>", "cell")]
+                for s in subjects:
+                    c = cells.get((feat, s))
+                    glyph, word = STATUS_GLYPH.get(getattr(c, "status", "unknown"), ("?", "Unknown"))
+                    note = f'<br/><font size="7" color="{MUTED}">{esc(c.note)}</font>' if c and c.note else ""
+                    row.append(P(f"{glyph} {word}{cite(c.fact_ids, 2) if c else ''}{note}", "cell"))
+                rows.append(row)
+            story.append(rule_table(rows, [frame_w - col_w * len(subjects)] + [col_w] * len(subjects), zebra=True))
 
     # ---------------------------------------------------------------- competitors
-    if comps:
-        story += h1("Competitors")
-        story.append(P(f"One section per competitor: who they are, what they sell, what customers say, how they "
-                       f"compare with {esc(target)} and how to win against them.", "body"))
-        story += chart("voice", "", max_h=80 * mm)
-        cards = {b.competitor.lower(): b for b in best_battlecards(report.battlecards)}
-        for i, name in enumerate(comps):
-            p = profiles.get(name.lower())
-            story += h2(name, new_page=i > 0)
-            if p and p.threat_level:
-                story.append(P(f'<font color="{DANGER}"><b>Threat to {esc(target)}: {esc(threat_label(p.threat_level))} '
-                               f'({p.threat_level}/5).</b></font> {esc(p.threat_rationale or "")}', "body"))
-            if p and p.summary:
-                for para in paragraphs(p.summary):
-                    story.append(P(esc(para), "body"))
-            kv = company_facts(p)
-            if kv:
-                story += [Spacer(1, 2), kv]
-            if p and p.products:
-                story += [h3("Products")] + bullets(_product_line(x) for x in p.products)
-            if p and p.key_features:
-                story += [h3("Key features")] + bullets(esc(x) for x in p.key_features[:10])
-            if p and (p.strengths or p.weaknesses):
-                t = two_col("Strengths", [cite.insight(x) for x in p.strengths], "Weaknesses",
-                            [cite.insight(x) for x in p.weaknesses])
-                story += [Spacer(1, 2), t] if t else []
-            if p and (p.customer_praise or p.customer_complaints or p.sentiment_summary):
-                story.append(h3("What customers say"))
-                if p.sentiment_summary:
-                    story.append(P(esc(p.sentiment_summary), "body"))
-                t = two_col("Praise", [cite.insight(x) for x in p.customer_praise], "Complaints",
-                            [cite.insight(x) for x in p.customer_complaints])
-                if t:
-                    story.append(t)
-            if p and p.recent_moves:
-                story += [h3("Recent moves")] + bullets(cite.insight(x) for x in p.recent_moves)
-            h = next((x for x in report.head_to_head if x.competitor.lower() == name.lower()), None)
-            if h and (h.they_win or h.we_win or h.verdict):
-                story.append(h3(f"{name} vs {target}"))
-                t = two_col(f"Why buyers pick {name}", [cite.insight(x) for x in h.they_win],
-                            f"Why buyers pick {target}", [cite.insight(x) for x in h.we_win])
-                if t:
-                    story.append(t)
-                if h.verdict:
-                    story.append(P(f"<b>Verdict:</b> {esc(h.verdict)}", "body"))
-            bc = cards.get(name.lower())
-            if bc:
-                story.append(h3("Battlecard for sales"))
-                if bc.one_liner:
-                    story.append(callout(f"<b>Position:</b> {esc(bc.one_liner)}"))
-                if bc.why_we_win:
-                    story += [P("<b>Why we win</b>", "body")] + bullets(esc(x) for x in bc.why_we_win)
-                if bc.landmines:
-                    story += [P("<b>Questions to ask the buyer</b>", "body")] + bullets(esc(x) for x in bc.landmines)
-                if bc.objections:
-                    rows = [[P("When they say", "cell_h"), P("Answer", "cell_h")]]
-                    rows += [[P(f'"{esc(o.objection)}"', "cell"), P(esc(o.response), "cell")] for o in bc.objections]
-                    story += [Spacer(1, 3), rule_table(rows, [frame_w * 0.4, frame_w * 0.6])]
-                if bc.pricing_talk_track:
-                    story.append(P(f"<b>Pricing talk track:</b> {esc(bc.pricing_talk_track)}", "body"))
-            if p and p.coverage:
-                cov = ", ".join(f"{pretty_dimension(d)} {n}" for d, n in sorted(p.coverage.items(), key=lambda x: -x[1]))
-                story.append(P(f"Verified facts by topic: {esc(cov)}.", "small"))
+    with section("competitors"):
+        if comps:
+            story += h1("Competitors")
+            story.append(P(f"One section per competitor: who they are, what they sell, what customers say, how they "
+                           f"compare with {esc(target)} and how to win against them.", "body"))
+            story += chart("voice", "", max_h=80 * mm)
+            cards = {b.competitor.lower(): b for b in best_battlecards(report.battlecards)}
+            for i, name in enumerate(comps):
+                p = profiles.get(name.lower())
+                story += h2(name, new_page=i > 0)
+                if p and p.threat_level:
+                    story.append(P(f'<font color="{DANGER}"><b>Threat to {esc(target)}: {esc(threat_label(p.threat_level))} '
+                                   f'({p.threat_level}/5).</b></font> {esc(p.threat_rationale or "")}', "body"))
+                if p and p.summary:
+                    for para in paragraphs(p.summary):
+                        story.append(P(esc(para), "body"))
+                kv = company_facts(p)
+                if kv:
+                    story += [Spacer(1, 2), kv]
+                if p and p.products:
+                    story += [h3("Products")] + bullets(_product_line(x) for x in p.products)
+                if p and p.key_features:
+                    story += [h3("Key features")] + bullets(esc(x) for x in p.key_features[:10])
+                if p and (p.strengths or p.weaknesses):
+                    t = two_col("Strengths", [cite.insight(x) for x in p.strengths], "Weaknesses",
+                                [cite.insight(x) for x in p.weaknesses])
+                    story += [Spacer(1, 2), t] if t else []
+                if p and (p.customer_praise or p.customer_complaints or p.sentiment_summary):
+                    story.append(h3("What customers say"))
+                    if p.sentiment_summary:
+                        story.append(P(esc(p.sentiment_summary), "body"))
+                    t = two_col("Praise", [cite.insight(x) for x in p.customer_praise], "Complaints",
+                                [cite.insight(x) for x in p.customer_complaints])
+                    if t:
+                        story.append(t)
+                if p and p.recent_moves:
+                    story += [h3("Recent moves")] + bullets(cite.insight(x) for x in p.recent_moves)
+                h = next((x for x in report.head_to_head if x.competitor.lower() == name.lower()), None)
+                if h and (h.they_win or h.we_win or h.verdict):
+                    story.append(h3(f"{name} vs {target}"))
+                    t = two_col(f"Why buyers pick {name}", [cite.insight(x) for x in h.they_win],
+                                f"Why buyers pick {target}", [cite.insight(x) for x in h.we_win])
+                    if t:
+                        story.append(t)
+                    if h.verdict:
+                        story.append(P(f"<b>Verdict:</b> {esc(h.verdict)}", "body"))
+                bc = cards.get(name.lower())
+                if bc:
+                    story.append(h3("Battlecard for sales"))
+                    if bc.one_liner:
+                        story.append(callout(f"<b>Position:</b> {esc(bc.one_liner)}"))
+                    if bc.why_we_win:
+                        story += [P("<b>Why we win</b>", "body")] + bullets(esc(x) for x in bc.why_we_win)
+                    if bc.landmines:
+                        story += [P("<b>Questions to ask the buyer</b>", "body")] + bullets(esc(x) for x in bc.landmines)
+                    if bc.objections:
+                        rows = [[P("When they say", "cell_h"), P("Answer", "cell_h")]]
+                        rows += [[P(f'"{esc(o.objection)}"', "cell"), P(esc(o.response), "cell")] for o in bc.objections]
+                        story += [Spacer(1, 3), rule_table(rows, [frame_w * 0.4, frame_w * 0.6])]
+                    if bc.pricing_talk_track:
+                        story.append(P(f"<b>Pricing talk track:</b> {esc(bc.pricing_talk_track)}", "body"))
+                if p and p.coverage:
+                    cov = ", ".join(f"{pretty_dimension(d)} {n}" for d, n in sorted(p.coverage.items(), key=lambda x: -x[1]))
+                    story.append(P(f"Verified facts by topic: {esc(cov)}.", "small"))
 
     # ---------------------------------------------------------------- risks
-    risks = sorted_risks(report)
-    if risks:
-        story += h1("Risks")
-        story.append(P("Market and research risks, scored by likelihood and impact (1 to 5 each), with what to do and "
-                       "the early-warning signs to watch.", "body"))
-        story += chart("risk_heatmap", "", max_h=85 * mm)
-        for r in risks:
-            band = risk_band(risk_score(r))
-            pairs = [("What could happen", cite.prose(r.description, r.fact_ids)),
-                     ("Score", esc(f"{band}, likelihood {r.likelihood}/5, impact {r.impact}/5, "
-                                   f"{str(r.category).replace('_', ' ')}")),
-                     ("Mitigation", esc(r.mitigation)), ("Owner", esc(r.owner)),
-                     ("Watch for", esc("; ".join(r.signals))), ("Related", esc(", ".join(r.related_competitors)))]
-            story.append(KeepTogether([Paragraph(esc(r.title), S["H3"]), kv_table(pairs)]))
+    with section("risks"):
+        risks = sorted_risks(report)
+        if risks:
+            story += h1("Risks")
+            story.append(P("Market and research risks, scored by likelihood and impact (1 to 5 each), with what to do and "
+                           "the early-warning signs to watch.", "body"))
+            story += chart("risk_heatmap", "", max_h=85 * mm)
+            for r in risks:
+                band = risk_band(risk_score(r))
+                pairs = [("What could happen", cite.prose(r.description, r.fact_ids)),
+                         ("Score", esc(f"{band}, likelihood {r.likelihood}/5, impact {r.impact}/5, "
+                                       f"{str(r.category).replace('_', ' ')}")),
+                         ("Mitigation", esc(r.mitigation)), ("Owner", esc(r.owner)),
+                         ("Watch for", esc("; ".join(r.signals))), ("Related", esc(", ".join(r.related_competitors)))]
+                story.append(KeepTogether([Paragraph(esc(r.title), S["H3"]), kv_table(pairs)]))
 
     # ---------------------------------------------------------------- investors
-    from .investors import investor_table
+    with section("investors"):
+        from .investors import investor_table
 
-    inv = investor_table(report)
-    if inv:
-        story += h1("For investors")
-        story.append(P(f"Stock listings, official filings and yearly results of the listed companies, collected from "
-                       f"open data on {esc(inv.retrieved)}. Revenue and net income are for the latest full fiscal year "
-                       "in the company's annual report to the SEC; growth is against the year before.", "body"))
-        figs = inv.has_figures
-        head = ["Company", "Listed on"] + (["Price"] if inv.has_prices else []) + (
-            ["Revenue", "Growth", "Net income", "Year ended"] if figs else [])
-        rows = [[P(h, "cell_h") for h in head]]
-        for r in inv.rows:
-            name = esc(r.company) + (" (you)" if r.is_target else "") + (
-                f'<br/><font color="{MUTED}">through its parent {esc(r.parent)}</font>' if r.parent else "")
-            listed = "<br/>".join(link(x.quote_url, f"{x.exchange}: {x.ticker}") for x in r.profile.listings)
-            rows.append([P(name, "cell_b"), P(listed, "cell")] + ([P(esc(r.price), "cell")] if inv.has_prices else [])
-                        + ([P(esc(v), "cell") for v in (r.revenue, r.growth, r.net_income, r.year_end)] if figs else []))
-        widths = [42 * mm, 42 * mm] + ([32 * mm] if inv.has_prices else [])
-        if figs:
-            widths = [34 * mm, 34 * mm] + ([30 * mm] if inv.has_prices else [])
-            widths += [(frame_w - sum(widths)) / 4] * 4
-        story.append(rule_table(rows, widths))
-        if inv.prices_note:
-            story.append(P(esc(inv.prices_note), "small"))
-        for r in inv.rows:
-            if r.profile.filings:
-                items = [f"{esc(f.date)}: {link(f.url, f.form)}, {esc(f.title)}" for f in r.profile.filings]
-                if r.profile.insider_filings_90d is not None:
-                    items.append(f"{r.profile.insider_filings_90d} insider trading reports (Form 4) in the last 90 days")
-                story += [h3(f"Recent filings: {r.company}")] + bullets(items)
-        if inv.research:
-            story.append(h3("Finances from the research"))
-            rows = [[P("Company", "cell_h"), P("Funding and finances", "cell_h")]]
-            rows += [[P(esc(p.company) + (" (you)" if p.is_target else "")
-                        + f'<br/><font color="{MUTED}">{esc(p.listings or "Not listed")}</font>', "cell_b"),
-                      P(cite.prose(p.funding, p.fact_ids, 2) if p.funding else "-", "cell")] for p in inv.research]
-            story.append(rule_table(rows, [42 * mm, frame_w - 42 * mm]))
-        story.append(P("Sources: " + ", ".join(link(u, n) for n, u in inv.sources) + ".", "small"))
-        story.append(callout(f"<b>{esc(inv.disclaimer)}</b>", style="small"))
+        inv = investor_table(report)
+        if inv:
+            story += h1("For investors")
+            story.append(P(f"Stock listings, official filings and yearly results of the listed companies, collected from "
+                           f"open data on {esc(inv.retrieved)}. Revenue and net income are for the latest full fiscal year "
+                           "in the company's annual report to the SEC; growth is against the year before.", "body"))
+            figs = inv.has_figures
+            head = ["Company", "Listed on"] + (["Price"] if inv.has_prices else []) + (
+                ["Revenue", "Growth", "Net income", "Year ended"] if figs else [])
+            rows = [[P(h, "cell_h") for h in head]]
+            for r in inv.rows:
+                name = esc(r.company) + (" (you)" if r.is_target else "") + (
+                    f'<br/><font color="{MUTED}">through its parent {esc(r.parent)}</font>' if r.parent else "")
+                listed = "<br/>".join(link(x.quote_url, f"{x.exchange}: {x.ticker}") for x in r.profile.listings)
+                rows.append([P(name, "cell_b"), P(listed, "cell")] + ([P(esc(r.price), "cell")] if inv.has_prices else [])
+                            + ([P(esc(v), "cell") for v in (r.revenue, r.growth, r.net_income, r.year_end)] if figs else []))
+            widths = [42 * mm, 42 * mm] + ([32 * mm] if inv.has_prices else [])
+            if figs:
+                widths = [34 * mm, 34 * mm] + ([30 * mm] if inv.has_prices else [])
+                widths += [(frame_w - sum(widths)) / 4] * 4
+            story.append(rule_table(rows, widths))
+            if inv.prices_note:
+                story.append(P(esc(inv.prices_note), "small"))
+            for r in inv.rows:
+                if r.profile.filings:
+                    items = [f"{esc(f.date)}: {link(f.url, f.form)}, {esc(f.title)}" for f in r.profile.filings]
+                    if r.profile.insider_filings_90d is not None:
+                        items.append(f"{r.profile.insider_filings_90d} insider trading reports (Form 4) in the last 90 days")
+                    story += [h3(f"Recent filings: {r.company}")] + bullets(items)
+            if inv.research:
+                story.append(h3("Finances from the research"))
+                rows = [[P("Company", "cell_h"), P("Funding and finances", "cell_h")]]
+                rows += [[P(esc(p.company) + (" (you)" if p.is_target else "")
+                            + f'<br/><font color="{MUTED}">{esc(p.listings or "Not listed")}</font>', "cell_b"),
+                          P(cite.prose(p.funding, p.fact_ids, 2) if p.funding else "-", "cell")] for p in inv.research]
+                story.append(rule_table(rows, [42 * mm, frame_w - 42 * mm]))
+            story.append(P("Sources: " + ", ".join(link(u, n) for n, u in inv.sources) + ".", "small"))
+            story.append(callout(f"<b>{esc(inv.disclaimer)}</b>", style="small"))
 
     # ---------------------------------------------------------------- method & quality
-    story += h1("How this research was done")
-    if report.methodology:
-        for para in paragraphs(report.methodology):
-            story.append(P(esc(para), "body"))
-    rows = [[P("Measure", "cell_h"), P("Value", "cell_h"), P("Note", "cell_h")]]
-    rows += [[P(esc(x.label), "cell"), P(f"<b>{esc(x.display)}</b>", "cell"), P(esc(x.note), "cell")]
-             for x in key_metrics(report)]
-    story += [h3("Quality and effort"), rule_table(rows, [60 * mm, 32 * mm, frame_w - 92 * mm])]
-    story += chart("verification_funnel", "From candidate claims to verified facts", max_h=80 * mm)
-    story += chart("coverage", "Verified facts per company and topic", max_h=95 * mm)
-    story += chart("evidence_mix", "", max_h=80 * mm)
-    if report.plan:
-        story.append(h3("Research plan"))
-        story.append(P(f"{len(report.plan.questions)} research questions across "
-                       f"{len(report.plan.dimensions)} topics: "
-                       + esc(", ".join(pretty_dimension(d) for d in report.plan.dimensions)) + ".", "body"))
-    if report.reviews:
-        story.append(h3("Quality reviews"))
-        rows = [[P("Stage", "cell_h"), P("Score", "cell_h"), P("Verdict", "cell_h"), P("Issues raised", "cell_h")]]
-        rows += [[P(esc(rv.stage), "cell_b"), P(f"{rv.score:.1f}/10", "cell"), P(esc(rv.verdict), "cell"),
-                  P(esc("; ".join(rv.issues[:4])), "cell")] for rv in report.reviews]
-        story.append(rule_table(rows, [36 * mm, 18 * mm, 20 * mm, frame_w - 74 * mm]))
-    used = [u for u in report.metrics.model_usage if u.calls]
-    if used:
-        story.append(h3("AI models used (free tiers)"))
-        rows = [[P("Model", "cell_h"), P("Calls", "cell_h"), P("Failures", "cell_h"), P("Used for", "cell_h")]]
-        rows += [[P(esc(u.model_id), "cell"), P(fmt_int(u.calls), "cell"), P(fmt_int(u.failures), "cell"),
-                  P(esc(", ".join(sorted(set(u.roles))[:6])), "cell")] for u in sorted(used, key=lambda u: -u.calls)]
-        story.append(rule_table(rows, [62 * mm, 16 * mm, 18 * mm, frame_w - 96 * mm]))
+    with section("method & quality"):
+        story += h1("How this research was done")
+        if report.methodology:
+            for para in paragraphs(report.methodology):
+                story.append(P(esc(para), "body"))
+        rows = [[P("Measure", "cell_h"), P("Value", "cell_h"), P("Note", "cell_h")]]
+        rows += [[P(esc(x.label), "cell"), P(f"<b>{esc(x.display)}</b>", "cell"), P(esc(x.note), "cell")]
+                 for x in key_metrics(report)]
+        story += [h3("Quality and effort"), rule_table(rows, [60 * mm, 32 * mm, frame_w - 92 * mm])]
+        story += chart("verification_funnel", "From candidate claims to verified facts", max_h=80 * mm)
+        story += chart("coverage", "Verified facts per company and topic", max_h=95 * mm)
+        story += chart("evidence_mix", "", max_h=80 * mm)
+        if report.plan:
+            story.append(h3("Research plan"))
+            story.append(P(f"{len(report.plan.questions)} research questions across "
+                           f"{len(report.plan.dimensions)} topics: "
+                           + esc(", ".join(pretty_dimension(d) for d in report.plan.dimensions)) + ".", "body"))
+        if report.reviews:
+            story.append(h3("Quality reviews"))
+            rows = [[P("Stage", "cell_h"), P("Score", "cell_h"), P("Verdict", "cell_h"), P("Issues raised", "cell_h")]]
+            rows += [[P(esc(rv.stage), "cell_b"), P(f"{rv.score:.1f}/10", "cell"), P(esc(rv.verdict), "cell"),
+                      P(esc("; ".join(rv.issues[:4])), "cell")] for rv in report.reviews]
+            story.append(rule_table(rows, [36 * mm, 18 * mm, 20 * mm, frame_w - 74 * mm]))
+        used = [u for u in report.metrics.model_usage if u.calls]
+        if used:
+            story.append(h3("AI models used (free tiers)"))
+            rows = [[P("Model", "cell_h"), P("Calls", "cell_h"), P("Failures", "cell_h"), P("Used for", "cell_h")]]
+            rows += [[P(esc(u.model_id), "cell"), P(fmt_int(u.calls), "cell"), P(fmt_int(u.failures), "cell"),
+                      P(esc(", ".join(sorted(set(u.roles))[:6])), "cell")] for u in sorted(used, key=lambda u: -u.calls)]
+            story.append(rule_table(rows, [62 * mm, 16 * mm, 18 * mm, frame_w - 96 * mm]))
 
     # ---------------------------------------------------------------- appendix: evidence
-    if cite.ordered:
-        story += h1("Appendix A: Evidence")
-        story.append(P("Every verified fact used in this report, with the exact sentence it came from and its source. "
-                       "The numbers match the citations in the text.", "body"))
-        current = (None, None)
-        for n, f in enumerate(cite.ordered, 1):
-            if f.competitor != current[0]:
-                story += [CondPageBreak(40 * mm), Paragraph(esc(f.competitor), S["H2"])]
-                current = (f.competitor, None)
-            if f.dimension != current[1]:
-                story.append(h3(pretty_dimension(f.dimension)))
-                current = (f.competitor, f.dimension)
-            url = f.source_urls[0] if f.source_urls else ""
-            meta = [link(url) if url else "", esc(f.as_of or ""), f"confidence {pct(f.confidence)}",
-                    "quote matched" if f.grounded else "", f"{f.corroborations} other sources agree" if f.corroborations else ""]
-            quote = f'<br/><i>"{esc(_clip(_plain_quote(f.quote), 420))}"</i>' if f.quote else ""
-            value = f" <b>{esc(f.value)}</b>." if f.value and f.value.lower() not in f.claim.lower() else ""
-            story.append(Paragraph(f'<a name="fact{n}"/><b>{n}.</b> {esc(f.claim)}{value}{quote}<br/>'
-                                   f'<font size="7.4" color="{MUTED}">{" | ".join(x for x in meta if x)}</font>',
-                                   S["fact"]))
+    with section("appendix: evidence"):
+        if cite.ordered:
+            story += h1("Appendix A: Evidence")
+            story.append(P("Every verified fact used in this report, with the exact sentence it came from and its source. "
+                           "The numbers match the citations in the text.", "body"))
+            current = (None, None)
+            for n, f in enumerate(cite.ordered, 1):
+                if f.competitor != current[0]:
+                    story += [CondPageBreak(40 * mm), Paragraph(esc(f.competitor), S["H2"])]
+                    current = (f.competitor, None)
+                if f.dimension != current[1]:
+                    story.append(h3(pretty_dimension(f.dimension)))
+                    current = (f.competitor, f.dimension)
+                url = f.source_urls[0] if f.source_urls else ""
+                meta = [link(url) if url else "", esc(f.as_of or ""), f"confidence {pct(f.confidence)}",
+                        "quote matched" if f.grounded else "", f"{f.corroborations} other sources agree" if f.corroborations else ""]
+                quote = f'<br/><i>"{esc(_clip(_plain_quote(f.quote), 420))}"</i>' if f.quote else ""
+                value = f" <b>{esc(f.value)}</b>." if f.value and f.value.lower() not in f.claim.lower() else ""
+                story.append(Paragraph(f'<a name="fact{n}"/><b>{n}.</b> {esc(f.claim)}{value}{quote}<br/>'
+                                       f'<font size="7.4" color="{MUTED}">{" | ".join(x for x in meta if x)}</font>',
+                                       S["fact"]))
 
     # ---------------------------------------------------------------- appendix: sources
-    if report.sources:
-        story += h1("Appendix B: Sources")
-        rows = [[P("Source", "cell_h"), P("Type", "cell_h"), P("Reliability", "cell_h"), P("Facts", "cell_h")]]
-        for s in sorted_sources(report):
-            title = esc(_clip(s.title or s.domain, 110))
-            rows.append([P(f"<b>{title}</b><br/>{link(s.url, _clip(s.url, 90))}", "cell"), P(esc(s.source_type), "cell"),
-                         P(pct(s.reliability), "cell"), P(fmt_int(s.fact_count), "cell")])
-        story.append(rule_table(rows, [frame_w - 64 * mm, 22 * mm, 24 * mm, 18 * mm], zebra=True))
+    with section("appendix: sources"):
+        if report.sources:
+            story += h1("Appendix B: Sources")
+            rows = [[P("Source", "cell_h"), P("Type", "cell_h"), P("Reliability", "cell_h"), P("Facts", "cell_h")]]
+            for s in sorted_sources(report):
+                title = esc(_clip(s.title or s.domain, 110))
+                rows.append([P(f"<b>{title}</b><br/>{link(s.url, _clip(s.url, 90))}", "cell"), P(esc(s.source_type), "cell"),
+                             P(pct(s.reliability), "cell"), P(fmt_int(s.fact_count), "cell")])
+            story.append(rule_table(rows, [frame_w - 64 * mm, 22 * mm, 24 * mm, 18 * mm], zebra=True))
 
-    failed = [f for f in report.facts if f.status in FAILED_STATUSES]
-    if failed:
-        story += h1("Appendix C: Claims that failed verification")
-        story.append(P(f"{len(failed)} candidate claims were found but not used, because the quote did not match its "
-                       "source or a second AI model could not confirm them. They are listed for transparency.", "body"))
-        for f in failed:
-            note = f' <font color="{MUTED}">({esc(_clip(f.verification_notes, 200))})</font>' if f.verification_notes else ""
-            story.append(Paragraph(f"<b>{esc(f.competitor)}</b>: {esc(f.claim)} "
-                                   f'<font color="{DANGER}">[{esc(f.status)}]</font>{note}', S["bullet"], bulletText="•"))
+        failed = [f for f in report.facts if f.status in FAILED_STATUSES]
+        if failed:
+            story += h1("Appendix C: Claims that failed verification")
+            story.append(P(f"{len(failed)} candidate claims were found but not used, because the quote did not match its "
+                           "source or a second AI model could not confirm them. They are listed for transparency.", "body"))
+            for f in failed:
+                note = f' <font color="{MUTED}">({esc(_clip(f.verification_notes, 200))})</font>' if f.verification_notes else ""
+                story.append(Paragraph(f"<b>{esc(f.competitor)}</b>: {esc(f.claim)} "
+                                       f'<font color="{DANGER}">[{esc(f.status)}]</font>{note}', S["bullet"], bulletText="•"))
 
     # ---------------------------------------------------------------- page furniture
     footer_left = f"Resurge | {clean(target)} competitor report | {created}"

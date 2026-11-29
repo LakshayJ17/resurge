@@ -61,6 +61,7 @@ from resurge.outputs.stats import (
     numbered_recommendations,
     voice_of_customer,
 )
+from resurge.outputs.views import price_summary, timeline
 from resurge.schemas import PricingTier, ResearchReport
 
 if TYPE_CHECKING:
@@ -1152,8 +1153,6 @@ def chart_cost_curve(report: ResearchReport, colors: dict[str, str]) -> Figure |
     """Annual list price of each company's cheapest paid plan for 1, 10, 50 and 200 seats."""
     from matplotlib.ticker import FuncFormatter
 
-    from resurge.outputs.site import price_summary
-
     series = []
     for profile in report.profiles:
         entry = price_summary(profile).entry
@@ -1201,8 +1200,6 @@ _MON = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "N
 
 def chart_timeline(report: ResearchReport, colors: dict[str, str]) -> Figure | None:
     """Dated competitor moves on a time axis, one row per company."""
-    from resurge.outputs.site import timeline
-
     moves = [m for m in timeline(report, fact_index(report)) if m.sort[0]]
     if len(moves) < 2:
         return None
