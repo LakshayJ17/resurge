@@ -180,6 +180,19 @@ Not suitable: **Render** and similar free tiers (about 512 MB, sleep after 15 mi
 analysis runs for 10 to 30 minutes) and **Hugging Face Spaces** (Docker Spaces need a paid plan; the free disk is
 wiped on restart).
 
+## Search engines and AI assistants
+
+The app serves `/robots.txt`, `/sitemap.xml` and `/llms.txt` (a short summary written for AI assistants), and fills
+`RESURGE_PUBLIC_URL` into each page's canonical link, link preview and structured data, so set it to your real
+address. Reports, the API and the pages behind the log-in carry `noindex` and are kept out of search results.
+
+Once the site is live, tell the search engines about it (free):
+
+1. **Google Search Console** (search.google.com/search-console): add the site, verify it with the DNS TXT record it
+   gives you, then submit `https://YOUR-ADDRESS/sitemap.xml` under Sitemaps.
+2. **Bing Webmaster Tools** (bing.com/webmasters): choose "Import from Google Search Console". Bing's index also
+   feeds Copilot, DuckDuckGo and the web search in several AI assistants.
+
 ## Trying it locally first
 
 ```bash

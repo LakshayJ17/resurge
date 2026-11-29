@@ -1,7 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-export const metadata: Metadata = { title: "Privacy" };
+export const metadata: Metadata = {
+  title: "Privacy",
+  description: "What Resurge stores, who else sees what you type, and how to delete your account and reports.",
+  alternates: { canonical: "/privacy" },
+};
 
 export default function Privacy() {
   return (

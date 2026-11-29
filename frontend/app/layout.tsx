@@ -1,13 +1,24 @@
 import type { Metadata, Viewport } from "next";
 import { SessionProvider } from "@/components/SessionProvider";
+import { DESCRIPTION, SITE } from "@/lib/site";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: { default: "Resurge: competitor research you can check", template: "%s | Resurge" },
-  description: "Type a company or its website. AI agents research its competitors from public sources, check every "
-    + "fact against its source and write a report you can question.",
+  metadataBase: new URL(SITE),
+  title: { default: "Resurge: free AI competitor analysis you can check", template: "%s | Resurge" },
+  description: DESCRIPTION,
+  applicationName: "Resurge",
+  openGraph: {
+    type: "website",
+    siteName: "Resurge",
+    title: "Resurge: free AI competitor analysis you can check",
+    description: DESCRIPTION,
+    images: [{ url: "/og.png", width: 1200, height: 630, alt: "Resurge: AI competitor analysis you can check" }],
+  },
+  twitter: { card: "summary_large_image", title: "Resurge: free AI competitor analysis you can check",
+    description: DESCRIPTION, images: ["/og.png"] },
   referrer: "same-origin",
 };
 

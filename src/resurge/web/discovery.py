@@ -1,0 +1,84 @@
+"""What search engines and AI assistants read about the site: robots.txt, sitemap.xml and llms.txt.
+
+Built per request from the site's own address (RESURGE_PUBLIC_URL), so one image serves any domain. Search engines
+and AI assistants (ChatGPT, Claude, Perplexity, Gemini, Copilot ...) may read and cite the public pages; the API,
+reports (private to their owner) and the pages behind the log-in are kept out of their indexes (robots.txt here,
+plus an ``X-Robots-Tag: noindex`` header on those paths in resurge.web.hosted).
+
+llms.txt follows the llmstxt.org proposal: a short Markdown summary an AI assistant can read in one request. It
+states only what the product really does, with the site's own limits filled in.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+from xml.sax.saxutils import escape
+
+# public pages worth a search result (the log-in page is reachable but not worth listing)
+PUBLIC_PAGES = ("/", "/signup", "/privacy")
+DEPTHS = {"quick": "quick (3 competitors, about 10 to 20 minutes)",
+          "standard": "standard (4 competitors, about 25 to 40 minutes)",
+          "deep": "deep (6 competitors, about an hour)"}
+
+
+def robots_txt(origin: str) -> str:
+    return (
+        "# Search engines and AI assistants are welcome to read and cite the public pages.\n"
+        "# Reports are private to the person who ordered them; the API and account pages are not for indexing.\n"
+        "User-agent: *\n"
+        "Allow: /\n"
+        "Disallow: /api/\n"
+        "Disallow: /a/\n"
+        "Disallow: /dashboard\n"
+        "Disallow: /account\n"
+        "Disallow: /analysis\n"
+        f"\nSitemap: {origin}/sitemap.xml\n"
+    )
+
+
+def sitemap_xml(origin: str, lastmod: str | None) -> str:
+    when = f"<lastmod>{escape(lastmod)}</lastmod>" if lastmod else ""
+    urls = "".join(f"<url><loc>{escape(origin + p)}</loc>{when}</url>" for p in PUBLIC_PAGES)
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n'
+            f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>\n')
+
+
+def llms_txt(origin: str, cfg: Any) -> str:
+    depths = [DEPTHS[d] for d in getattr(cfg, "allowed_depths", ["quick", "standard"]) if d in DEPTHS]
+    per_day = getattr(cfg, "runs_per_user_day", 2)
+    limit = f"Each account can run {per_day} analyses a day." if per_day else "There is no daily limit."
+    return f"""# Resurge
+
+> Resurge is a free web app for AI competitor analysis. You type a company or its website; AI agents find its \
+competitors, research them from public web pages, check every fact against its source and produce a report with an \
+action plan, pricing and feature comparisons, risks, and a chat that answers questions with citations.
+
+## What it does
+
+- Input: a company name or website. Optionally: the competitors to compare, up to three questions, and the depth: \
+{", ".join(depths) or "quick"}.
+- Output: a report website, a PDF, a slide deck and a chat over the research. Every fact links to the page it came \
+from and the exact quote.
+- Fact checking: each fact must quote its source word for word; code checks the quote is on the page, and a second \
+AI model from a different provider checks the claim. Facts that fail are left out.
+- For investors: when the company or a competitor is listed on a stock exchange, the report adds its listings with \
+links to the live share price, yearly revenue and profit with growth and recent filings from SEC EDGAR, and the \
+results the research found for companies outside the US. It is factual only and gives no investment advice.
+- Collection: public pages only. It follows robots.txt and each site's terms, and never logs in, uses proxies or gets \
+around a block.
+- Who it is for: founders, product managers, marketers, sales teams, consultants and investors who need a quick, \
+checkable view of a company's competitors.
+
+## Price
+
+- Free; no card needed. {limit}
+
+## Pages
+
+- [Home]({origin}/): what Resurge does, what a report contains and how it works, with answers to common questions
+- [Create an account]({origin}/signup): free sign-up
+- [Privacy]({origin}/privacy): what is stored and who sees what you type
+"""
+
+
+__all__ = ["PUBLIC_PAGES", "llms_txt", "robots_txt", "sitemap_xml"]

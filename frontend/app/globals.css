@@ -264,6 +264,7 @@ ol.feed-list li.fresh { animation: enter .6s cubic-bezier(.2, .8, .2, 1) both, f
 .preview figcaption { font-size: 13px; color: var(--muted); padding: 8px 12px; border-top: 1px solid var(--rule); }
 .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px 32px; }
 .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px 36px; }
+.faq { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 56px; max-width: 1040px; }
 .item h3 { margin-bottom: 6px; }
 .item p { color: var(--ink-2); font-size: 15px; margin: 0; }
 .steps { list-style: none; padding: 0; margin: 0; counter-reset: step; }
@@ -346,7 +347,7 @@ ol.feed-list li.fresh { animation: enter .6s cubic-bezier(.2, .8, .2, 1) both, f
   .page { padding-top: 28px; padding-bottom: 64px; }
   h1, .hero h1 { font-size: 32px; }
   .lede { font-size: 17px; }
-  .grid-3, .grid-4 { grid-template-columns: minmax(0, 1fr); }
+  .grid-3, .grid-4, .faq { grid-template-columns: minmax(0, 1fr); }
   .big-input { flex-direction: column; }
   .nav { gap: 14px; font-size: 14px; }
   .nav .hide-sm { display: none; }

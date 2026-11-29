@@ -67,6 +67,7 @@ from ..storage import Storage
 from .accounts import AccountError, Accounts, RateLimiter, TokenBucket, User, canonical_email, start_of_day
 from .app import ChatRequest
 from .captcha import DEFAULT_MAX_NUMBER, ProofOfWork
+from .discovery import llms_txt, robots_txt, sitemap_xml
 from .progress import PHASES, depth_of, summarize
 
 log = logging.getLogger(__name__)
@@ -284,6 +285,11 @@ class AnalysisBody(BaseModel):
 
 # --------------------------------------------------------------------------- static frontend
 _INLINE_SCRIPT = re.compile(rb"<script(?![^>]*\bsrc\s*=)[^>]*>(.*?)</script>", re.S | re.I)
+# The website is built without knowing its own address (frontend/app/layout.tsx): canonical links, link previews and
+# structured data use this stand-in, replaced with the real address when a page is sent.
+SITE_PLACEHOLDER = b"https://site.invalid"
+# never in search results: the API, reports (private to their owner) and the pages behind the log-in
+PRIVATE_PREFIXES = ("/api", "/a/", "/dashboard", "/account", "/admin", "/analysis", "/healthz")
 
 
 def default_frontend_dir() -> Path:
@@ -294,9 +300,10 @@ class Frontend:
     """Serves the Next.js static export. Each HTML page gets a CSP that allows exactly its own inline scripts (by
     SHA-256 hash) and same-origin files, so the strict policy of the old server-rendered pages still holds."""
 
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, origin: str = ""):
         self.root = root.resolve()
-        self._csp: dict[Path, tuple[float, str]] = {}
+        self.origin = origin  # the public address (RESURGE_PUBLIC_URL); else taken from each request
+        self._pages: dict[Path, tuple[float, str, bytes, str | None]] = {}
 
     @property
     def built(self) -> bool:
@@ -315,37 +322,51 @@ class Frontend:
                 return p
         return None
 
-    def csp(self, page: Path) -> str:
+    def render(self, page: Path, origin: str) -> tuple[bytes, str | None]:
+        """The page with its real address filled in, and (for HTML) its CSP, cached until the file changes."""
         mtime = page.stat().st_mtime
-        hit = self._csp.get(page)
-        if hit and hit[0] == mtime:
-            return hit[1]
-        hashes = sorted({_sha(m.group(1)) for m in _INLINE_SCRIPT.finditer(page.read_bytes()) if m.group(1).strip()})
+        hit = self._pages.get(page)
+        if hit and hit[0] == mtime and hit[1] == origin:
+            return hit[2], hit[3]
+        data = page.read_bytes().replace(SITE_PLACEHOLDER, origin.encode())
+        policy = self.csp(data) if page.suffix == ".html" else None
+        self._pages[page] = (mtime, origin, data, policy)
+        return data, policy
+
+    @staticmethod
+    def csp(data: bytes) -> str:
+        hashes = sorted({_sha(m.group(1)) for m in _INLINE_SCRIPT.finditer(data) if m.group(1).strip()})
         script = ["'self'", *(f"'{h}'" for h in hashes)]
         policy = ["default-src 'self'", "img-src 'self' data:", "style-src 'self' 'unsafe-inline'", "font-src 'self'",
                   "connect-src 'self'", "form-action 'self'", "frame-ancestors 'none'", "base-uri 'none'",
                   "object-src 'none'"]
         policy.append("script-src " + " ".join(script))
-        value = "; ".join(policy)
-        self._csp[page] = (mtime, value)
-        return value
+        return "; ".join(policy)
 
-    def response(self, page: Path, status_code: int = 200) -> Response:
-        resp = FileResponse(page, status_code=status_code)
-        if page.suffix == ".html":
-            resp.headers["Content-Security-Policy"] = self.csp(page)
+    def response(self, page: Path, status_code: int = 200, origin: str = "") -> Response:
+        if page.suffix in (".html", ".txt"):  # pages and their client-side navigation data carry the address
+            data, policy = self.render(page, self.origin or origin)
+            kind = "text/html; charset=utf-8" if page.suffix == ".html" else "text/plain; charset=utf-8"
+            resp = Response(data, status_code=status_code, media_type=kind)
+            if policy:
+                resp.headers["Content-Security-Policy"] = policy
+        else:
+            resp = FileResponse(page, status_code=status_code)
         if "/_next/static/" in page.as_posix():
             resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"  # content-hashed file names
         elif page.suffix.lower() in PICTURES:
             resp.headers["Cache-Control"] = "public, max-age=86400"  # landing-page pictures: repeat visits load at once
+            # public pictures (the link-preview image among them) may be shown by other sites; reports' own images
+            # are served elsewhere (/a/...) and stay same-origin
+            resp.headers["Cross-Origin-Resource-Policy"] = "cross-origin"
         else:
             resp.headers["Cache-Control"] = "private, no-store"  # a new deploy shows up at once
         return resp
 
-    def not_found(self, status_code: int = 404) -> Response:
+    def not_found(self, status_code: int = 404, origin: str = "") -> Response:
         page = self.resolve("404")
         if page:
-            return self.response(page, status_code)
+            return self.response(page, status_code, origin)
         return HTMLResponse("<!doctype html><title>Not found</title><p>Not found. <a href='/'>Back to Resurge</a></p>",
                             status_code=status_code, headers={"Cache-Control": "private, no-store"})
 
@@ -376,7 +397,8 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
     limiter = RateLimiter()
     pow_check = ProofOfWork(cfg.captcha_max_number)
     requests_bucket = TokenBucket(cfg.request_burst, cfg.request_rate) if cfg.request_burst > 0 else None
-    frontend = Frontend(Path(cfg.frontend_dir).expanduser() if cfg.frontend_dir else default_frontend_dir())
+    frontend = Frontend(Path(cfg.frontend_dir).expanduser() if cfg.frontend_dir else default_frontend_dir(),
+                        cfg.public_url)
     queue: asyncio.Queue[str] = asyncio.Queue()
     workers: list[asyncio.Task] = []
     guard_state: dict = {"llm": None, "tried": 0.0}
@@ -639,6 +661,8 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
         resp = await call_next(request)
         for k, v in SECURITY_HEADERS.items():
             resp.headers.setdefault(k, v)
+        if request.url.path.startswith(PRIVATE_PREFIXES):
+            resp.headers.setdefault("X-Robots-Tag", "noindex, nofollow")
         if resp.headers.get("content-type", "").startswith("application/json"):
             resp.headers.setdefault("Content-Security-Policy", API_CSP)
         if secure_cookies(request):
@@ -1012,6 +1036,27 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
         accounts.set_disabled(user_id, action == "disable", by=user.email, ip=client_ip(request))
         return reply()
 
+    # ------------------------------------------------- search engines and AI assistants
+    def site_origin(request: Request) -> str:
+        return cfg.public_url or str(request.base_url).rstrip("/")
+
+    def plain(text: str, kind: str = "text/plain; charset=utf-8") -> Response:
+        return Response(text, media_type=kind, headers={"Cache-Control": "public, max-age=3600"})
+
+    @app.api_route("/robots.txt", methods=["GET", "HEAD"], include_in_schema=False)
+    def robots(request: Request):
+        return plain(robots_txt(site_origin(request)))
+
+    @app.api_route("/sitemap.xml", methods=["GET", "HEAD"], include_in_schema=False)
+    def sitemap(request: Request):
+        home = frontend.resolve("")
+        day = time.strftime("%Y-%m-%d", time.gmtime(home.stat().st_mtime)) if home else None
+        return plain(sitemap_xml(site_origin(request), day), "application/xml; charset=utf-8")
+
+    @app.api_route("/llms.txt", methods=["GET", "HEAD"], include_in_schema=False)
+    def llms(request: Request):
+        return plain(llms_txt(site_origin(request), cfg), "text/markdown; charset=utf-8")
+
     # -------------------------------------------------------------- website
     @app.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
     def website(request: Request, path: str):
@@ -1023,14 +1068,15 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
 
         # the admin page does not exist for anyone else (its API refuses them anyway); checked on the requested path
         # and again on the file that would be served, so no spelling of the path can reach it
+        origin = site_origin(request)
         if admin_only(path):
-            return frontend.not_found()
+            return frontend.not_found(origin=origin)
         if not frontend.built:
             return HTMLResponse(NOT_BUILT, status_code=503, headers={"Cache-Control": "no-store"})
         page = frontend.resolve(path)
         if page and admin_only(page.relative_to(frontend.root).as_posix()):
-            return frontend.not_found()
-        return frontend.response(page) if page else frontend.not_found()
+            return frontend.not_found(origin=origin)
+        return frontend.response(page, origin=origin) if page else frontend.not_found(origin=origin)
 
     return app
 

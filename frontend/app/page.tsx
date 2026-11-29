@@ -1,6 +1,10 @@
+import type { Metadata } from "next";
 import { FadeImage } from "@/components/FadeImage";
 import { Flowchart } from "@/components/Flowchart";
 import { HeroActions } from "@/components/HeroActions";
+import { DESCRIPTION, SITE } from "@/lib/site";
+
+export const metadata: Metadata = { alternates: { canonical: "/" } };
 
 const GET = [
   { title: "An action plan", text: "Each move comes with a first step, an owner and a way to measure it." },
@@ -35,6 +39,54 @@ const INVESTORS = [
     text: "Every figure has a date and a source. Resurge gives no buy, sell or hold advice and no price targets." },
 ];
 
+// Answers people (and AI assistants) look for, answer first. Shown on the page and repeated as structured data.
+const FAQ = [
+  { q: "What is Resurge?",
+    a: "Resurge is a free web app for AI competitor analysis. You type a company or its website; AI agents find its "
+      + "competitors, read their public pages, check every fact against its source and write a report with an action "
+      + "plan, pricing and feature comparisons and the risks to watch." },
+  { q: "Is Resurge free?",
+    a: "Yes. It runs on the free tiers of AI and search services, so there is nothing to pay and no card to add. Each "
+      + "account can run two analyses a day." },
+  { q: "How long does an analysis take?",
+    a: "A quick analysis compares 3 competitors and takes about 10 to 20 minutes. A standard one compares 4 and takes "
+      + "about 25 to 40 minutes. You can close the page while it runs." },
+  { q: "How does Resurge check its facts?",
+    a: "Every fact must quote a public page word for word. Code checks that the quote really is on the page, then a "
+      + "second AI model from a different company checks the claim. Facts that fail are left out, and each fact in "
+      + "the report links to its quote and source." },
+  { q: "What does a report include?",
+    a: "A summary and action plan, pricing side by side, a feature comparison, a page per competitor, market trends, "
+      + "risks and sales battlecards, as a website, a PDF and a slide deck, plus a chat that answers questions about "
+      + "the research and cites its sources." },
+  { q: "Can investors use Resurge?",
+    a: "Yes. When a company or its competitors are listed on a stock exchange, the report adds an investor page: "
+      + "where each one trades, with links to the live share price, yearly revenue and profit from SEC filings, and "
+      + "recent filings. It is factual only and is not investment advice." },
+  { q: "Which companies can it research?",
+    a: "Any company or product with a public website, in any country or industry. Resurge reads only public pages and "
+      + "never logs in or gets around a paywall, so companies that publish little get shorter reports." },
+  { q: "Is what I type private?",
+    a: "Your reports are visible only to you, and you can delete your account and reports at any time. Company names "
+      + "and questions are sent to free AI services to do the research, and these may keep what they receive, so "
+      + "don't enter confidential information." },
+];
+
+// structured data for search engines and AI assistants: what the app is, and the questions above
+const JSON_LD = {
+  "@context": "https://schema.org",
+  "@graph": [
+    { "@type": "WebApplication", "@id": `${SITE}/#app`, name: "Resurge", url: `${SITE}/`, description: DESCRIPTION,
+      applicationCategory: "BusinessApplication", operatingSystem: "Any (web browser)", isAccessibleForFree: true,
+      offers: { "@type": "Offer", price: "0", priceCurrency: "USD" }, image: `${SITE}/og.png`,
+      featureList: ["Competitor discovery", "Pricing comparison", "Feature comparison", "Action plan",
+        "Risk register", "Sales battlecards", "PDF and slide deck", "Chat with citations",
+        "Investor page for listed companies"] },
+    { "@type": "FAQPage", "@id": `${SITE}/#faq`, mainEntity: FAQ.map((f) => ({
+      "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })) },
+  ],
+};
+
 const UNDER_THE_HOOD = [
   { title: "Polite, lawful crawling",
     text: "Follows robots.txt and each site's terms, waits between requests, and never logs in or gets around a block." },
@@ -49,7 +101,7 @@ export default function Landing() {
     <div className="wrap">
       <section className="hero">
         <div>
-          <h1>Competitor research you can check</h1>
+          <h1>AI competitor analysis you can check</h1>
           <p className="lede">
             Type a company or its website. Resurge&apos;s AI agents find its competitors, read their public pages,
             check every fact against its source and give you a report you can question.
@@ -131,6 +183,18 @@ export default function Landing() {
           ))}
         </div>
       </section>
+
+      <section aria-labelledby="faq">
+        <h2 id="faq">Questions and answers</h2>
+        <div className="faq">
+          {FAQ.map((f) => (
+            <div className="item" key={f.q}><h3>{f.q}</h3><p>{f.a}</p></div>
+          ))}
+        </div>
+      </section>
+
+      <script type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(JSON_LD).replace(/</g, "\\u003c") }} />
 
       <section className="cta">
         <h2>Try it on a company you know</h2>
