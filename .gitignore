@@ -49,3 +49,7 @@ reports/
 .DS_Store
 ._*
 Thumbs.db
+
+# the server's automatic deploys (deploy/auto-deploy.sh)
+.deployed
+deploy.log

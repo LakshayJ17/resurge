@@ -1,5 +1,7 @@
-# Builds the hosted web app's Docker image and publishes it to GitHub's container registry (free for public
-# repositories), so a server only runs `docker compose pull` instead of building on its own small CPU.
+# Tests the app, then builds the hosted web app's Docker image and publishes it to GitHub's container registry (free
+# for public repositories), so a server only runs `docker compose pull` instead of building on its own small CPU.
+# An image is published only when the tests pass; the server deploys the newest one by itself
+# (deploy/auto-deploy.sh), so a version that fails its tests never reaches it.
 # The image holds no secrets: API keys come from the server's .env at run time (.dockerignore keeps .env out).
 # A new package starts private: make it public once under the package's settings, or log the server in to ghcr.io.
 name: docker-image
@@ -20,7 +22,31 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install (the exact versions in uv.lock, checked against their hashes)
+        run: |
+          pip install uv==0.13.6
+          uv export --quiet --frozen --all-extras --no-emit-project --no-header -o requirements.lock.txt
+          pip install --require-hashes -r requirements.lock.txt
+          pip install --no-deps -e .
+      - name: Build the website (some tests check the built pages)
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund && npm run build
+      - name: Tests
+        run: python -m pytest -q
+
   image:
+    needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:

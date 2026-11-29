@@ -169,9 +169,21 @@ index each peak at about 400 MB; the swap absorbs the rest.
 
 ## Running it
 
+**Automatic deploys.** Every push to `main` is tested on GitHub, and only a version that passes gets an image. The
+server checks every 5 minutes and deploys the newest tested version by itself: never while an analysis is running or
+queued, and it switches back to the previous version if the new one isn't healthy within 3 minutes. GitHub has no
+access to the server; the server pulls. Turn it on once:
+
+```bash
+(crontab -l 2>/dev/null; echo '*/5 * * * * $HOME/resurge/deploy/auto-deploy.sh >> $HOME/resurge/deploy.log 2>&1') | crontab -
+```
+
+`tail ~/resurge/deploy.log` shows each deploy (the script is silent when there is nothing to do). To pause it, run
+`crontab -e` and put `#` in front of the line.
+
 | Task | Command (in `~/resurge` on the server) |
 |---|---|
-| Deploy new code | `git pull && docker compose --profile caddy pull && docker compose --profile caddy up -d` |
+| Deploy new code by hand | `git pull && docker compose --profile caddy pull && docker compose --profile caddy up -d` |
 | Logs | `docker compose logs -f resurge` |
 | Status and memory | `docker compose ps` and `docker stats --no-stream` |
 | Back up accounts and reports | `docker run --rm -v resurge_resurge-data:/data -v $PWD:/backup alpine tar czf /backup/resurge-data.tgz /data` |
