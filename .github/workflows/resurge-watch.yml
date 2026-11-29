@@ -46,8 +46,12 @@ jobs:
           path: data
           key: resurge-data-${{ github.run_id }}
           restore-keys: resurge-data-
-      - name: Install
-        run: pip install -e .
+      - name: Install (exact versions from uv.lock, each checked against its hash)
+        run: |
+          pip install uv==0.13.6
+          uv export --quiet --frozen --no-dev --no-emit-project --no-header -o requirements.lock.txt
+          pip install --require-hashes -r requirements.lock.txt
+          pip install --no-deps -e .
       - name: Check providers
         run: resurge doctor
         env:  # the keys are given only to the steps that call the models (not to checkout or pip install)

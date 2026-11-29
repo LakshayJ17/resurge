@@ -41,6 +41,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import ipaddress
 import logging
 import os
 import re
@@ -99,6 +100,20 @@ LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 # else a run might leave there)
 SERVABLE_SUFFIXES = frozenset({".html", ".pdf", ".pptx", ".png", ".md"})
 _TRUSTED_PROXY_VALUES = ("1", "true", "yes", "caddy", "cloudflare")
+
+
+def _network(ip: str) -> str:
+    """The unit every per-visitor limit counts: an IPv4 address, or the /64 an IPv6 address belongs to (one home line
+    or server gets a whole /64, so counting single IPv6 addresses would give it endless fresh limits)."""
+    try:
+        addr = ipaddress.ip_address(ip.strip("[]"))
+    except ValueError:
+        return ip[:64]
+    if isinstance(addr, ipaddress.IPv6Address):
+        if addr.ipv4_mapped:
+            return str(addr.ipv4_mapped)
+        return str(ipaddress.ip_network(f"{addr}/64", strict=False))
+    return str(addr)
 
 
 def _origin_of(url: str) -> str:
@@ -459,6 +474,15 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
             finally:
                 queue.task_done()
 
+    async def housekeeping() -> None:
+        """Once a day: drop expired sessions, old security-log rows and stale failure counters."""
+        while True:
+            await asyncio.sleep(86400)
+            try:
+                await run_in_threadpool(accounts.purge_expired_sessions)
+            except Exception as e:  # noqa: BLE001 - never let cleanup stop the app
+                log.warning("housekeeping failed: %s", type(e).__name__)
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         accounts.purge_expired_sessions()
@@ -466,6 +490,7 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
             queue.put_nowait(job["run_id"])
         for _ in range(cfg.max_concurrent):
             workers.append(asyncio.create_task(worker()))
+        workers.append(asyncio.create_task(housekeeping()))
         if not frontend.built:
             log.warning("website not built: run `npm install && npm run build` in frontend/ (looked in %s)",
                         frontend.root)
@@ -491,8 +516,8 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
             else:
                 ip = request.headers.get("x-forwarded-for", "").split(",")[-1]
             if ip.strip():
-                return ip.strip()[:64]
-        return (request.client.host if request.client else "unknown")[:64]
+                return _network(ip.strip())
+        return _network(request.client.host if request.client else "unknown")
 
     def secure_cookies(request: Request) -> bool:
         return cfg.public_url.startswith("https://") or request.url.scheme == "https" or (
@@ -545,12 +570,13 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
     def fail(message: str, status_code: int = 400, **extra) -> JSONResponse:
         return JSONResponse({"detail": message, **extra}, status_code=status_code, headers=NO_STORE)
 
-    def set_session(resp: Response, request: Request, user_id: int) -> None:
+    def set_session(resp: Response, request: Request, user_id: int, password_checked_at: float | None = None) -> None:
         old = session_token(request)
         if old:  # rotate: never keep a token that existed before log-in (session fixation)
             accounts.end_session(old)
         secure = secure_cookies(request)
-        resp.set_cookie(SECURE_COOKIE if secure else COOKIE, accounts.create_session(user_id), max_age=14 * 86400,
+        token = accounts.create_session(user_id, password_checked_at)
+        resp.set_cookie(SECURE_COOKIE if secure else COOKIE, token, max_age=14 * 86400,
                         httponly=True, samesite="lax", secure=secure, path="/")
 
     def clear_session(resp: Response) -> None:
@@ -646,7 +672,9 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
         if request.url.path.startswith("/api/") or "application/json" in request.headers.get("accept", ""):
             return JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers=NO_STORE)
         if exc.status_code == 401:  # a report link opened while logged out: log in, then come back
-            return RedirectResponse("/login?next=" + quote(request.url.path, safe="/"), status_code=303)
+            path = request.url.path
+            plain = path.startswith("/a/") and "//" not in path and "/." not in path and "\\" not in path
+            return RedirectResponse("/login?next=" + quote(path if plain else "/dashboard", safe="/"), status_code=303)
         return frontend.not_found(exc.status_code)
 
     @app.exception_handler(RequestValidationError)
@@ -667,10 +695,16 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
         """A fresh proof-of-work puzzle for the sign-up and log-in forms (the browser solves it automatically)."""
         return reply(pow_check.issue() if cfg.captcha else {"enabled": False})
 
+    def audit_refusal(event: str, email: str, ip: str, detail: str = "") -> None:
+        """Log a refused request once per network and kind every 10 minutes: enough to see an attack, while a flood
+        of refusals can't fill the security log or push real events out of the admin's view."""
+        if limiter.hit(f"audit:{event}:{ip}", 1, 600):
+            accounts.audit(event, email=email, ip=ip, detail=detail)
+
     def captcha_ok(solution: str, email: str, ip: str) -> bool:
         if not cfg.captcha or pow_check.verify(solution):
             return True
-        accounts.audit("captcha_failed", email=canonical_email(email)[:120], ip=ip)
+        audit_refusal("captcha_failed", canonical_email(email)[:120], ip)
         return False
 
     CAPTCHA_MSG = "The automatic check that you are not a bot did not finish. Please try again."
@@ -693,10 +727,10 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
         if not cfg.signup_open:
             return fail("Sign-up is closed. Ask the owner of this site for an account.", 403)
         if body.website:  # honeypot: humans never see this field
-            accounts.audit("signup_bot", email=body.email, ip=ip, detail="honeypot")
+            audit_refusal("signup_bot", body.email, ip, "honeypot")
             return fail("Sign-up failed. Please try again.")
         if not limiter.hit(f"signup:{ip}", 5, 3600) or accounts.signups_from_ip(ip, time.time() - 86400) >= 5:
-            accounts.audit("signup_throttled", email=body.email, ip=ip)
+            audit_refusal("signup_throttled", body.email, ip)
             return fail("Too many sign-ups from your network. Try tomorrow.", 429)
         if not captcha_ok(body.captcha, body.email, ip):
             return fail(CAPTCHA_MSG)
@@ -717,17 +751,18 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
         same_origin(request)
         ip = client_ip(request)
         key = canonical_email(body.email)[:120]  # the same identity the account lookup uses
-        if not limiter.hit(f"login-ip:{ip}", 20, 900) or not limiter.hit(f"login-email:{key}", 8, 900):
-            accounts.audit("login_throttled", email=key, ip=ip)
+        if not limiter.hit(f"login-ip:{ip}", 20, 900):
+            audit_refusal("login_throttled", key, ip)
             return fail("Too many attempts. Please wait a while and try again.", 429)
         if not captcha_ok(body.captcha, body.email, ip):  # before the (costly) password check
             return fail(CAPTCHA_MSG)
+        checked_at = time.time()
         try:
             user = await hashed(accounts.authenticate, body.email, body.password, ip)
+            resp = reply(session_view(user))
+            set_session(resp, request, user.id, checked_at)
         except AccountError as e:
             return fail(str(e))
-        resp = reply(session_view(user))
-        set_session(resp, request, user.id)
         return resp
 
     @app.post("/api/logout")

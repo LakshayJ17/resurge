@@ -27,6 +27,9 @@ services:
     ports:
       - "127.0.0.1:8000:8000"    # bound to localhost only: never exposed directly to the internet
     mem_limit: 3g
+    pids_limit: 512                       # no fork bombs
+    cap_drop: [ALL]                       # the app needs no Linux capabilities (it runs as an ordinary user)
+    security_opt: ["no-new-privileges:true"]   # and can never gain any, e.g. through a setuid program
 
   caddy:
     image: caddy:2-alpine
@@ -35,6 +38,8 @@ services:
     logging: *logs
     depends_on: [resurge]
     ports: ["80:80", "443:443"]
+    mem_limit: 256m
+    security_opt: ["no-new-privileges:true"]
     environment:
       DOMAIN: ${DOMAIN:-}   # set in .env, e.g. resurge-yourname.duckdns.org
     volumes:

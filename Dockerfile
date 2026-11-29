@@ -27,10 +27,17 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     FASTEMBED_CACHE_PATH=/opt/fastembed
 
 WORKDIR /app
-COPY pyproject.toml README.md .env.example ./
+COPY pyproject.toml uv.lock README.md .env.example ./
 COPY config ./config
 COPY src ./src
-RUN pip install ".[web,rag]"
+# Install exactly the versions in uv.lock, each checked against its recorded hash, so a new or tampered release of
+# any dependency can't slip into the image; then the app itself without letting pip choose anything else. uv is only
+# mounted for this step and is not left in the image.
+RUN --mount=from=ghcr.io/astral-sh/uv:0.13.6,source=/uv,target=/usr/local/bin/uv \
+    uv export --quiet --frozen --no-dev --extra web --extra rag --no-emit-project --no-header -o /tmp/requirements.txt \
+    && pip install --require-hashes -r /tmp/requirements.txt \
+    && pip install --no-deps . \
+    && rm /tmp/requirements.txt
 
 # Bake the small local embedding model (about 64 MB) into the image so the first chat question is fast.
 RUN python -c "from fastembed import TextEmbedding; TextEmbedding('BAAI/bge-small-en-v1.5', cache_dir='/opt/fastembed')" \

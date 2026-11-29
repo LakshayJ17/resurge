@@ -48,7 +48,8 @@ export function safeNext(value: string | null): string {
   if (!value || !value.startsWith("/") || /[\u0000-\u001f\u007f\\]/.test(value)) return "/dashboard";
   try {
     const url = new URL(value, window.location.origin);
-    if (url.origin !== window.location.origin) return "/dashboard";
+    // resolving "." and ".." can turn "/.//evil.com" into "//evil.com", which the router would follow off-site
+    if (url.origin !== window.location.origin || url.pathname.startsWith("//")) return "/dashboard";
     return url.pathname + url.search + url.hash;
   } catch {
     return "/dashboard";

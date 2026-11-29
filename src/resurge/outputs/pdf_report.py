@@ -719,7 +719,9 @@ def _build(report: ResearchReport, path: Path, charts: Mapping[str, Path], cite:
             self.canv.bookmarkPage(key)
             self.canv.addOutlineEntry(text, key, level=level, closed=level > 0)
             if level == 0 or not text.startswith(("Appendix",)):
-                self.notify("TOCEntry", (level, text, self.page, key))
+                # getPlainText() has undone the escaping, and the contents table parses its text as markup again, so
+                # escape once more: a competitor name from the web must never become a link or an image there
+                self.notify("TOCEntry", (level, escape(text), self.page, key))
 
     doc = Doc(str(path), pagesize=A4, leftMargin=LM, rightMargin=RM, topMargin=18 * mm, bottomMargin=20 * mm,
               title=f"{clean(target)}: competitor report", author="Resurge",

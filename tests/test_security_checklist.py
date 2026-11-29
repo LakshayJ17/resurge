@@ -67,7 +67,7 @@ def test_signup_and_login_need_a_solved_puzzle(make_client):
                         headers=ORIGIN)
         assert r.status_code == 200 and me(client)["email"] == "ana@example.com"
         events = [e["event"] for e in app.state.accounts.recent_audit(50)]
-        assert events.count("captcha_failed") == 2
+        assert events.count("captcha_failed") == 1  # refusals are logged once per network every 10 minutes
 
 
 def test_challenge_endpoint_says_when_the_check_is_off(make_client):

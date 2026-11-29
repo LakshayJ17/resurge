@@ -46,6 +46,6 @@ fi
 if [ -f "$APP_DIR/.env" ]; then
   echo "==> Ready. Start it with: cd $APP_DIR && docker compose --profile caddy pull && docker compose --profile caddy up -d"
 else
-  echo "==> Next: create $APP_DIR/.env (see docs/DEPLOY.md), then start it with:"
+  echo "==> Next: create $APP_DIR/.env (see docs/DEPLOY.md), chmod 600 it, then start it with:"
   echo "    cd $APP_DIR && docker compose --profile caddy pull && docker compose --profile caddy up -d"
 fi

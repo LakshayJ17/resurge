@@ -56,7 +56,7 @@ class ProofOfWork:
                 return False
             salt, challenge, signature = str(data["salt"]), str(data["challenge"]), str(data["signature"])
             number, max_number = int(data["number"]), int(data["maxnumber"])
-        except (KeyError, TypeError, ValueError):
+        except (KeyError, TypeError, ValueError, OverflowError):  # OverflowError: a number like Infinity
             return False
         if len(salt) > 64 or len(challenge) != 64 or len(signature) != 64 or not 0 <= number <= max_number:
             return False

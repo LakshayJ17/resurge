@@ -42,6 +42,7 @@ LOCK_MAX_S = 3600  # capped at 1 hour
 FAIL_RESET_S = 86400  # a failure counter starts again after a quiet day
 ACCOUNT_LOCK_AFTER = 50  # failures from all networks within a day before the whole account pauses for an hour
 LOCKED_MSG = "Too many attempts. Please wait a while and try again."
+AUDIT_KEEP_DAYS = 90  # the security log is pruned after this
 EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,24}$")
 _SCRYPT = dict(n=2 ** 14, r=8, p=1, dklen=64)
 
@@ -237,6 +238,7 @@ class Accounts:
             raise AccountError("Please use a permanent email address.")
         check_password_strength(password, email)
         if self.is_admin_address(email):  # reserved: the owner creates it with `resurge admin`
+            hash_password(password)  # the same work as for a taken address, so timing can't single out the admin's
             self.audit("signup_reserved", email=email, ip=ip)
             raise AccountError("We couldn't create an account with that email. If you already have one, log in.")
         is_admin = 0
@@ -254,44 +256,54 @@ class Accounts:
     def _fail_key(email: str, ip: str) -> str:
         return hashlib.sha256(f"{canonical_email(email)}|{ip}".encode()).hexdigest()
 
-    def _record_failure(self, key: str, now: float) -> None:
-        rec = self._one("SELECT fails, last_fail FROM login_failures WHERE key=?", (key,))
-        fails = (int(rec["fails"]) if rec and rec["last_fail"] > now - FAIL_RESET_S else 0) + 1
-        locked = now + min(LOCK_MAX_S, LOCK_BASE_MIN * 60 * 2 ** (fails - LOCK_AFTER)) if fails >= LOCK_AFTER else 0.0
-        self._exec("INSERT INTO login_failures(key,fails,locked_until,last_fail) VALUES(?,?,?,?) ON CONFLICT(key) DO "
-                   "UPDATE SET fails=excluded.fails, locked_until=excluded.locked_until, last_fail=excluded.last_fail",
-                   (key, fails, locked, now))
+    @staticmethod
+    def _account_key(email: str) -> str:
+        # one counter per address across all networks, kept for unknown addresses too, so its lock never tells a real
+        # account from an unknown one
+        return hashlib.sha256(f"account|{canonical_email(email)}".encode()).hexdigest()
+
+    def _count_failure(self, key: str, now: float) -> int:
+        """Add one failure to ``key`` and return the new count, in a single statement so parallel failures all count.
+        A count whose last failure is older than a quiet day starts again."""
+        rows = self._all("INSERT INTO login_failures(key,fails,locked_until,last_fail) VALUES(?,1,0,?) ON CONFLICT(key) "
+                         "DO UPDATE SET fails=CASE WHEN login_failures.last_fail>? THEN login_failures.fails+1 ELSE 1 END,"
+                         " last_fail=excluded.last_fail RETURNING fails", (key, now, now - FAIL_RESET_S))
+        return int(rows[0]["fails"])
+
+    def _lock_key(self, key: str, until: float, *, reset: bool = False) -> None:
+        self._exec("UPDATE login_failures SET locked_until=?" + (", fails=0" if reset else "") + " WHERE key=?",
+                   (until, key))
 
     def authenticate(self, email: str, password: str, ip: str = "") -> User:
         """Check a log-in. Every refusal reads the same whether or not the account exists."""
         email = normalise_email(email)
         now = time.time()
-        key = self._fail_key(email, ip)
-        rec = self._one("SELECT locked_until FROM login_failures WHERE key=?", (key,))
+        key, account = self._fail_key(email, ip), self._account_key(email)
+        locks = self._all("SELECT locked_until FROM login_failures WHERE key IN (?,?)", (key, account))
         row = self._one("SELECT * FROM users WHERE email=?", (email,))
-        if (rec and rec["locked_until"] > now) or (row and row["locked_until"] and row["locked_until"] > now):
+        if any(r["locked_until"] > now for r in locks):
             verify_password(password, _DUMMY_HASH)  # same work either way
             self.audit("login_locked", user_id=row["id"] if row else None, email=email, ip=ip)
             raise AccountError(LOCKED_MSG)
         if not row or not verify_password(password, row["pw_hash"]):
             if not row:
                 verify_password(password, _DUMMY_HASH)  # same work whether or not the account exists
-            self._record_failure(key, now)
-            if row:  # account-wide ceiling against guessing spread over many networks
-                since = row["account_fail_since"] if row["account_fail_since"] > now - FAIL_RESET_S else now
-                fails = (int(row["failed_logins"] or 0) if since != now else 0) + 1
-                locked = now + LOCK_MAX_S if fails >= ACCOUNT_LOCK_AFTER else 0.0
-                if locked:
-                    self.audit("lockout", user_id=row["id"], email=email, ip=ip, detail=f"{fails} failures today")
-                self._exec("UPDATE users SET failed_logins=?, locked_until=?, account_fail_since=? WHERE id=?",
-                           (0 if locked else fails, locked, since, row["id"]))
+            fails = self._count_failure(key, now)  # this network
+            if fails >= LOCK_AFTER:
+                self._lock_key(key, now + min(LOCK_MAX_S, LOCK_BASE_MIN * 60 * 2 ** (fails - LOCK_AFTER)))
+            total = self._count_failure(account, now)  # all networks: a ceiling against spread-out guessing
+            locked = now + LOCK_MAX_S if total >= ACCOUNT_LOCK_AFTER else 0.0
+            if locked:
+                self._lock_key(account, locked, reset=True)
+                self.audit("lockout", user_id=row["id"] if row else None, email=email, ip=ip,
+                           detail=f"{total} failures today")
             self.audit("login_failed", user_id=row["id"] if row else None, email=email, ip=ip,
                        detail="" if row else "unknown account")
             raise AccountError("Wrong email or password.")
         if row["disabled"]:
             self.audit("login_disabled", user_id=row["id"], email=email, ip=ip)
             raise AccountError("This account is disabled.")
-        self._exec("DELETE FROM login_failures WHERE key=?", (key,))
+        self._exec("DELETE FROM login_failures WHERE key IN (?,?)", (key, account))
         self._exec("UPDATE users SET failed_logins=0, locked_until=0, last_login=? WHERE id=?", (now, row["id"]))
         self.audit("login", user_id=row["id"], email=email, ip=ip)
         return self._user(row)
@@ -309,6 +321,7 @@ class Accounts:
             self._exec("UPDATE users SET email=?, pw_hash=?, is_admin=1, disabled=0, failed_logins=0, locked_until=0, "
                        "password_changed=? WHERE id=?", (email, hash_password(password), now, row["id"]))
             self.revoke_sessions(row["id"])
+            self._exec("DELETE FROM login_failures WHERE key=?", (self._account_key(email),))
             uid = int(row["id"])
         else:
             cur = self._exec("INSERT INTO users(email,email_canonical,pw_hash,created_at,is_admin,signup_ip,"
@@ -323,8 +336,15 @@ class Accounts:
         return self._user(row) if row else None
 
     def list_users(self, limit: int = 200) -> list[dict]:
-        return [dict(r) for r in self._all("SELECT id,email,created_at,is_admin,disabled,failed_logins,locked_until,"
-                                           "last_login,signup_ip FROM users ORDER BY created_at DESC LIMIT ?", (limit,))]
+        users = [dict(r) for r in self._all("SELECT id,email,created_at,is_admin,disabled,last_login,signup_ip FROM users "
+                                            "ORDER BY created_at DESC LIMIT ?", (limit,))]
+        now = time.time()
+        for u in users:  # failures and lock come from the account-wide counter the log-in check itself uses
+            rec = self._one("SELECT fails, locked_until, last_fail FROM login_failures WHERE key=?",
+                            (self._account_key(u["email"]),))
+            u["failed_logins"] = int(rec["fails"]) if rec and rec["last_fail"] > now - FAIL_RESET_S else 0
+            u["locked_until"] = float(rec["locked_until"]) if rec else 0.0
+        return users
 
     def count_users(self) -> int:
         return int(self._one("SELECT COUNT(*) AS n FROM users")["n"])
@@ -370,11 +390,18 @@ class Accounts:
         return runs
 
     # --------------------------------------------------------------- sessions
-    def create_session(self, user_id: int) -> str:
+    def create_session(self, user_id: int, password_checked_at: float | None = None) -> str:
+        """A new session for an enabled account. For a log-in, ``password_checked_at`` is when the password check
+        began: if the password changed after that, no session is made, so a log-in with the old password that races a
+        password change can't outlive it."""
         token = secrets.token_urlsafe(32)
         now = time.time()
-        self._exec("INSERT INTO sessions(token_hash,user_id,created_at,expires_at,last_seen) VALUES(?,?,?,?,?)",
-                   (_token_hash(token), user_id, now, now + SESSION_DAYS * 86400, now))
+        cur = self._exec("INSERT INTO sessions(token_hash,user_id,created_at,expires_at,last_seen) SELECT ?,?,?,?,? "
+                         "WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND disabled=0 AND COALESCE(password_changed,0)<=?)",
+                         (_token_hash(token), user_id, now, now + SESSION_DAYS * 86400, now, user_id,
+                          now if password_checked_at is None else password_checked_at))
+        if cur.rowcount != 1:
+            raise AccountError("Your password was just changed. Please log in again.")
         return token
 
     def session_user(self, token: str | None) -> User | None:
@@ -404,6 +431,9 @@ class Accounts:
     def purge_expired_sessions(self) -> None:
         now = time.time()
         self._exec("DELETE FROM sessions WHERE expires_at<? OR last_seen<?", (now, now - SESSION_IDLE_DAYS * 86400))
+        # the security log is kept for a limited time (privacy page), and old failure counters are no longer used
+        self._exec("DELETE FROM audit WHERE ts<?", (now - AUDIT_KEEP_DAYS * 86400,))
+        self._exec("DELETE FROM login_failures WHERE last_fail<? AND locked_until<?", (now - FAIL_RESET_S, now))
 
     # ------------------------------------------------------------------- jobs
     def add_job(self, run_id: str, user_id: int, target: str, brief: dict, ip: str = "", status: str = "queued",

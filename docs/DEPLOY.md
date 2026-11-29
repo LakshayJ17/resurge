@@ -133,7 +133,7 @@ curl -fsSL https://raw.githubusercontent.com/LakshayJ17/resurge/main/deploy/setu
 
 [`deploy/setup-server.sh`](../deploy/setup-server.sh) adds 4 GB of swap (a 1 GB server needs it), installs Docker
 and git, and clones the code into `~/resurge`. Then create `~/resurge/.env` with at least one free LLM key (Groq
-is required for the guardrails) and these settings:
+is required for the guardrails) and these settings, and make it readable only by you with `chmod 600 ~/resurge/.env`:
 
 ```bash
 DOMAIN=resurge-yourname.duckdns.org

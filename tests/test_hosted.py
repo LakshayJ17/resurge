@@ -248,8 +248,12 @@ def test_dev_server_origin_is_allowed_only_when_configured(make_client):
 def test_login_is_throttled(make_client):
     client, _ = make_client()
     with client:
-        codes = [login(client, "x@example.com", "nope nope nope").status_code for _ in range(10)]
-        assert codes[-1] == 429 and 400 in codes
+        answers = [login(client, "x@example.com", "nope nope nope") for _ in range(21)]
+        details = [r.json()["detail"] for r in answers]
+        # wrong passwords lock this network out of the address after 5 tries; past 20 tries per 15 minutes the
+        # network is refused before any password check
+        assert details[0] == "Wrong email or password." and "Too many attempts" in details[5]
+        assert answers[19].status_code == 400 and answers[20].status_code == 429
 
 
 # --------------------------------------------------------------------------- analyses

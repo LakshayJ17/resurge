@@ -133,6 +133,8 @@ class BlockedAddressError(httpx.RequestError):
 
 
 _NAT64 = (ipaddress.ip_network("64:ff9b::/96"), ipaddress.ip_network("64:ff9b:1::/48"))
+# retired forms Python still calls global: IPv4-translated (::ffff:0:a.b.c.d) and site-local (fec0::/10)
+_OLD_IPV6 = (ipaddress.ip_network("::ffff:0:0:0/96"), ipaddress.ip_network("fec0::/10"))
 
 
 def is_public_ip(ip: str) -> bool:
@@ -140,6 +142,8 @@ def is_public_ip(ip: str) -> bool:
     6to4, Teredo) are judged by that IPv4 address, so ``64:ff9b::a9fe:a9fe`` counts as 169.254.169.254."""
     addr = ipaddress.ip_address(ip.split("%")[0])
     if isinstance(addr, ipaddress.IPv6Address):
+        if int(addr) >> 32 == 0 or any(addr in net for net in _OLD_IPV6):  # IPv4-compatible (::a.b.c.d) and other
+            return False                                                   # retired forms: never a real public site
         if addr.ipv4_mapped:
             addr = addr.ipv4_mapped
         elif any(addr in net for net in _NAT64):
