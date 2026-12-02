@@ -646,6 +646,37 @@ def admin(email: str = typer.Argument(..., help="The admin's email address (also
 
 
 @app.command()
+def sample(run_id: str = typer.Argument("", help="The finished analysis to show (blank: list them)"),
+           off: bool = typer.Option(False, "--off", help="Remove the public sample")):
+    """Choose the public sample report: anyone can read it at /sample, without an account.
+
+    The report page, PDF and slides are copied, so the sample stays even if that account is deleted. Pick an analysis
+    you are happy for everyone to see. In Docker: docker compose exec resurge resurge sample RUN_ID"""
+    from .web import sample as sample_report
+
+    s = _settings()
+    if off:
+        console.print("Sample removed." if sample_report.remove(s.data_dir) else "There was no sample.")
+        return
+    current = sample_report.info(s.data_dir)
+    if not run_id:
+        console.print(f"Current sample: {current['target']} ({current['run_id']})" if current else "No sample yet.")
+        runs = sorted(p.parent.name for p in Path(s.reports_dir).glob("*/report.html"))
+        console.print("Finished analyses:\n  " + "\n  ".join(runs) if runs else "No finished analyses.")
+        return
+    run_dir = Path(s.reports_dir) / run_id
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,120}", run_id) or not (run_dir / "report.html").is_file():
+        console.print(f"[red]No finished analysis called {run_id!r}.[/red] Run `resurge sample` to list them.")
+        raise typer.Exit(1)
+    try:
+        target = json.loads((run_dir / "report.json").read_text())["brief"]["target"]
+    except (OSError, ValueError, KeyError, TypeError):
+        target = run_id
+    sample_report.publish(s.data_dir, run_dir, str(target)[:120], run_id)
+    console.print(f"[green]The sample is now the report on {target}.[/green] Open /sample on the website.")
+
+
+@app.command()
 def serve(host: str = typer.Option("0.0.0.0", help="Interface to listen on"),
           port: int = typer.Option(int(os.getenv("PORT", "8000")), help="Port (the PORT env var is honoured)")):
     """Run the hosted multi-user web app: sign up, log in, type a company (for Docker and servers)."""

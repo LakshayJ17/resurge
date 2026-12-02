@@ -1,0 +1,46 @@
+# Emails you when the website is down, or when its nightly backup (deploy/backup.sh) is more than 30 hours old.
+# - GitHub runs it every 30 minutes (often a few minutes late). A failed run is emailed to whoever last changed the
+#   schedule line below (github.com/settings/notifications > Actions: keep "Email" on).
+# - It checks the address in the repository variable SITE_URL (Settings > Secrets and variables > Actions >
+#   Variables), e.g. https://resurge.example.com. Without it, the check does nothing.
+# - To test it: Actions > uptime > Run workflow.
+# - GitHub pauses schedules in a repository with no commits for 60 days; it emails before it does, and one click
+#   (Actions > uptime > Enable workflow) turns it back on.
+name: uptime
+
+on:
+  schedule:
+    - cron: "7,37 * * * *"   # every 30 minutes, away from the top of the hour when GitHub is busiest
+  workflow_dispatch:
+
+permissions: {}   # reads nothing from the repository
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SITE: ${{ vars.SITE_URL }}
+    steps:
+      - name: Website up and backup recent
+        run: |
+          if [ -z "$SITE" ]; then echo "::warning::Set the repository variable SITE_URL to check the site"; exit 0; fi
+          SITE="${SITE%/}"
+          # three tries a minute apart, so a restart during a deploy (about 30 seconds) is not an alarm
+          for try in 1 2 3; do
+            if curl -fsS --max-time 30 -o /dev/null "$SITE/" && health="$(curl -fsS --max-time 30 "$SITE/healthz")" \
+                && jq -e '.ok == true and .website == true' <<<"$health" >/dev/null; then
+              break
+            fi
+            if [ "$try" = 3 ]; then
+              echo "::error::$SITE is down. On the server: docker compose ps, then docker compose logs --tail 100 resurge"
+              exit 1
+            fi
+            sleep 60
+          done
+          echo "up: $health"
+          # backup_age_h appears once backups run (hours since the last copy reached Oracle Object Storage)
+          if jq -e '(.backup_age_h // 0) > 30' <<<"$health" >/dev/null; then
+            echo "::error::The last backup is $(jq -r .backup_age_h <<<"$health") hours old. On the server: tail ~/resurge/backup.log"
+            exit 1
+          fi

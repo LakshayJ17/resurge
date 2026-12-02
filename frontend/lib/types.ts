@@ -15,6 +15,8 @@ export type SiteConfig = {
   runs_per_user_day: number;
   chat_per_user_day: number;
   private_mode: boolean;
+  /** the company the public sample report (/sample) is about; null when the site has none */
+  sample?: string | null;
 };
 
 export type Session = { user: User | null; config: SiteConfig };

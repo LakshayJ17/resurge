@@ -181,12 +181,58 @@ access to the server; the server pulls. Turn it on once:
 `tail ~/resurge/deploy.log` shows each deploy (the script is silent when there is nothing to do). To pause it, run
 `crontab -e` and put `#` in front of the line.
 
+**Nightly backups.** `deploy/backup.sh` puts everything the app keeps (accounts, analyses, reports, the chat index)
+into one `.tar.gz`; the databases are copied with SQLite's own backup, so it is safe while the app runs. It keeps the
+newest 7 copies on the server in `~/backups` and uploads each one to Oracle Object Storage (Always Free includes
+20 GB), named after the day of the month, so the bucket holds about one month of copies. Set it up once:
+
+1. On your computer, with the OCI CLI: a private bucket, and a link that can only upload to it (it cannot read, list
+   or delete anything):
+
+   ```bash
+   oci os bucket create --compartment-id <tenancy OCID> --name resurge-backups
+   oci os preauth-request create --bucket-name resurge-backups --name server-backup-uploads \
+     --access-type AnyObjectWrite --bucket-listing-action Deny --time-expires 2036-12-31T00:00:00Z
+   ```
+
+2. On the server: save the link (`full-path` in that output) where only you can read it, and run the backup every
+   night at 21:30 UTC:
+
+   ```bash
+   (umask 077; mkdir -p ~/.config; read -rsp "Upload link: " url; echo "$url" > ~/.config/resurge-backup-url)
+   (crontab -l 2>/dev/null; echo '30 21 * * * $HOME/resurge/deploy/backup.sh >> $HOME/resurge/backup.log 2>&1') | crontab -
+   ```
+
+Without the link, the copies stay on the server only. `tail ~/resurge/backup.log` shows each night's copy. To
+restore (on this server, or on a new one set up as above):
+
+```bash
+oci os object get --bucket-name resurge-backups --name resurge-day-DD.tar.gz --file backup.tar.gz   # your computer
+scp backup.tar.gz ubuntu@SERVER:resurge/                                                           # then on the server:
+docker compose stop resurge
+docker run --rm -v resurge_resurge-data:/data -v $PWD:/backup alpine \
+  sh -c 'rm -rf /data/* && tar xzf /backup/backup.tar.gz -C /data && chown -R 10001:10001 /data'
+docker compose --profile caddy up -d
+```
+
+**Uptime alert.** `.github/workflows/uptime.yml` checks every 30 minutes that the site answers and that the last
+backup is less than 30 hours old; when a check fails, GitHub emails you (github.com/settings/notifications, Actions:
+"Email" on). Turn it on by adding your address as the repository variable `SITE_URL` (GitHub: Settings > Secrets and
+variables > Actions > Variables).
+
+**Public sample report.** One finished analysis can be readable by anyone at `/sample`, with its PDF and slides, so
+visitors see a real report before they sign up. The home page then shows a "See a sample report" button, and the
+sample is listed in the sitemap and `llms.txt`. It is a copy, so it stays if the account that ran it is deleted. Pick
+one you are happy for anyone to see.
+
 | Task | Command (in `~/resurge` on the server) |
 |---|---|
 | Deploy new code by hand | `git pull && docker compose --profile caddy pull && docker compose --profile caddy up -d` |
 | Logs | `docker compose logs -f resurge` |
 | Status and memory | `docker compose ps` and `docker stats --no-stream` |
-| Back up accounts and reports | `docker run --rm -v resurge_resurge-data:/data -v $PWD:/backup alpine tar czf /backup/resurge-data.tgz /data` |
+| Back up now | `deploy/backup.sh` |
+| List finished analyses, then choose the sample | `docker compose exec resurge resurge sample`, then `... resurge sample RUN_ID` |
+| Remove the sample | `docker compose exec resurge resurge sample --off` |
 
 Not suitable: **Render** and similar free tiers (about 512 MB, sleep after 15 minutes, disk wiped on restart, while an
 analysis runs for 10 to 30 minutes) and **Hugging Face Spaces** (Docker Spaces need a paid plan; the free disk is

@@ -53,3 +53,4 @@ Thumbs.db
 # the server's automatic deploys (deploy/auto-deploy.sh)
 .deployed
 deploy.log
+backup.log

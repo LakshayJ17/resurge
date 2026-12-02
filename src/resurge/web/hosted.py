@@ -12,8 +12,8 @@ Pages (static, rendered in the browser)       API (same origin, session cookie, 
   /account     password, sessions, delete       GET  /api/analyses/{id}            progress, summary, downloads
   /admin       usage, accounts, events          GET  /api/admin   POST /api/admin/users/{id}/{action}
   /privacy     what is stored                   GET  /api/runs/{id}/chat/status   POST /api/runs/{id}/chat
-                                                GET  /a/{id}/{path}                report files (owner or admin only)
-                                                GET  /healthz                      liveness for the host
+  /sample      a public sample report           GET  /a/{id}/{path}                report files (owner or admin only)
+                                                GET  /healthz                      liveness (and backup age) for the host
 
 Open sign-up shares one set of free API keys between everyone, so the app enforces daily analysis limits per
 account, per IP and site-wide, a bounded queue with a fixed number of concurrent runs, and a daily chat limit.
@@ -64,10 +64,12 @@ from ..config import load_settings
 from ..input_guard import INJECTION_REPLY, InputRejected, screen_brief_inputs, screen_chat, website_input
 from ..schemas import Depth, ResearchBrief, ResearchReport
 from ..storage import Storage
+from . import sample as sample_report
 from .accounts import AccountError, Accounts, RateLimiter, TokenBucket, User, canonical_email, start_of_day
 from .app import ChatRequest
 from .captcha import DEFAULT_MAX_NUMBER, ProofOfWork
-from .discovery import INDEXNOW_KEY_PATH, announce, indexnow_key, llms_txt, robots_txt, sitemap_xml
+from .discovery import (INDEXNOW_KEY_PATH, PUBLIC_PAGES, SAMPLE_PAGE, announce, indexnow_key, llms_txt, robots_txt,
+                        sitemap_xml)
 from .progress import PHASES, depth_of, summarize
 
 log = logging.getLogger(__name__)
@@ -97,6 +99,8 @@ API_CSP = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
 # no request limit for the health check (the container's own probe) or content-hashed static files
 UNLIMITED_PATHS = ("/healthz", "/_next/static/")
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+# touched by deploy/backup.sh each time a backup reaches off-site storage; /healthz reports its age
+BACKUP_MARKER = ".last-backup"
 # files a run folder may serve: the report page, its site, charts and the downloads (never report.json or anything
 # else a run might leave there)
 SERVABLE_SUFFIXES = frozenset({".html", ".pdf", ".pptx", ".png", ".md"})
@@ -499,9 +503,13 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
         if not home:
             return
         try:
-            await announce(cfg.public_url, index_key, str(int(home.stat().st_mtime)), settings.data_dir / "indexnow.json")
+            await announce(cfg.public_url, index_key, str(int(home.stat().st_mtime)),
+                           settings.data_dir / "indexnow.json", pages=public_pages())
         except Exception as e:  # noqa: BLE001 - search engines can always find the site later
             log.info("IndexNow failed: %s", type(e).__name__)
+
+    def public_pages() -> tuple[str, ...]:
+        return PUBLIC_PAGES + ((SAMPLE_PAGE,) if sample_report.info(settings.data_dir) else ())
 
     async def housekeeping() -> None:
         """Once a day: drop expired sessions, old security-log rows and stale failure counters."""
@@ -635,7 +643,8 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
     def session_view(user: User | None) -> dict:
         conf = {"signup_open": cfg.signup_open, "captcha": cfg.captcha,
                 "depths": cfg.allowed_depths, "runs_per_user_day": cfg.runs_per_user_day,
-                "chat_per_user_day": cfg.chat_per_user_day, "private_mode": cfg.private_mode}
+                "chat_per_user_day": cfg.chat_per_user_day, "private_mode": cfg.private_mode,
+                "sample": (sample_report.info(settings.data_dir) or {}).get("target")}
         me = None
         if user:
             me = {"email": user.email, "is_admin": user.is_admin, "remaining": remaining_today(user),
@@ -712,7 +721,12 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
     # ------------------------------------------------------------- session
     @app.get("/healthz")
     def healthz():
-        return {"ok": True, "queued": queue.qsize(), "website": frontend.built}
+        out = {"ok": True, "queued": queue.qsize(), "website": frontend.built}
+        try:  # hours since the last backup reached off-site storage (only once backups are set up)
+            out["backup_age_h"] = round((time.time() - (settings.data_dir / BACKUP_MARKER).stat().st_mtime) / 3600, 1)
+        except OSError:
+            pass
+        return out
 
     @app.get("/api/session")
     def get_session(request: Request):
@@ -1069,7 +1083,7 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
     def sitemap(request: Request):
         home = frontend.resolve("")
         day = time.strftime("%Y-%m-%d", time.gmtime(home.stat().st_mtime)) if home else None
-        return plain(sitemap_xml(site_origin(request), day), "application/xml; charset=utf-8")
+        return plain(sitemap_xml(site_origin(request), day, public_pages()), "application/xml; charset=utf-8")
 
     @app.api_route(INDEXNOW_KEY_PATH, methods=["GET", "HEAD"], include_in_schema=False)
     def indexnow_key_file():
@@ -1079,7 +1093,37 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
 
     @app.api_route("/llms.txt", methods=["GET", "HEAD"], include_in_schema=False)
     def llms(request: Request):
-        return plain(llms_txt(site_origin(request), cfg), "text/markdown; charset=utf-8")
+        sample = sample_report.info(settings.data_dir)
+        return plain(llms_txt(site_origin(request), cfg, sample and sample["target"]), "text/markdown; charset=utf-8")
+
+    # ------------------------------------------------------- public sample report
+    def sample_file(request: Request, name: str) -> Response:
+        about = sample_report.info(settings.data_dir)
+        path = sample_report.folder(settings.data_dir) / name
+        if not about or not path.is_file():
+            return frontend.not_found(origin=site_origin(request))
+        resp = FileResponse(path)
+        resp.headers["Cache-Control"] = "public, max-age=3600"
+        if name == "report.html":  # report text comes from the web: the same CSP as every other report
+            resp.headers["Content-Security-Policy"] = report_csp
+        else:
+            stem = re.sub(r"[^A-Za-z0-9]+", "-", about["target"]).strip("-")[:60] or "sample"
+            resp.headers["Content-Disposition"] = f'attachment; filename="{stem}-sample-competitor-report{path.suffix}"'
+        return resp
+
+    @app.api_route(SAMPLE_PAGE, methods=["GET", "HEAD"], include_in_schema=False)
+    def sample_page(request: Request):
+        return sample_file(request, "report.html")
+
+    @app.api_route(SAMPLE_PAGE + "/", methods=["GET", "HEAD"], include_in_schema=False)
+    def sample_slash():
+        return RedirectResponse(SAMPLE_PAGE, status_code=308)
+
+    @app.api_route(SAMPLE_PAGE + "/{name}", methods=["GET", "HEAD"], include_in_schema=False)
+    def sample_download(request: Request, name: str):
+        if name not in sample_report.DOWNLOADS:  # only the PDF and the slides; never about.json
+            return frontend.not_found(origin=site_origin(request))
+        return sample_file(request, name)
 
     # -------------------------------------------------------------- website
     @app.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
