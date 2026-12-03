@@ -82,8 +82,10 @@ from and the exact quote.
 - Fact checking: each fact must quote its source word for word; code checks the quote is on the page, and a second \
 AI model from a different provider checks the claim. Facts that fail are left out.
 - For investors: when the company or a competitor is listed on a stock exchange, the report adds its listings with \
-links to the live share price, yearly revenue and profit with growth and recent filings from SEC EDGAR, and the \
-results the research found for companies outside the US. It is factual only and gives no investment advice.
+links to the live share price, yearly revenue and profit with growth, margins, free cash flow and cash, quarterly \
+revenue growth, a short comparison of the companies and recent filings, from SEC EDGAR for US-listed companies, \
+ESEF annual reports for EU and UK ones and Wikidata otherwise, plus the latest results the research finds in each \
+company's own announcements. It is factual only and gives no investment advice.
 - Collection: public pages only. It follows robots.txt and each site's terms, and never logs in, uses proxies or gets \
 around a block.
 - Who it is for: founders, product managers, marketers, sales teams, consultants and investors who need a quick, \

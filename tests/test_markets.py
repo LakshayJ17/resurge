@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlparse
 import httpx
 import pytest
 
-from resurge.schemas import Filing, Financial, InvestorProfile, InvestorView, Listing, PriceSnapshot
+from resurge.schemas import Filing, Financial, InvestorProfile, InvestorView, Listing, PriceSnapshot, Quarter
 from resurge.tools import markets as M
 from tests.test_hosted import make_client  # noqa: F401 - fixture
 from tests.test_pipeline import company  # noqa: F401 - fixture
@@ -26,6 +26,13 @@ def claim(value, **quals):
 
 def item(qid):
     return {"id": qid}
+
+
+def money_claim(amount, currency_qid, year, rank="normal"):
+    c = claim({"amount": f"+{amount}", "unit": f"http://www.wikidata.org/entity/{currency_qid}"},
+              P585=[{"time": f"+{year}-00-00T00:00:00Z"}])
+    c["rank"] = rank
+    return c
 
 
 ENTITIES = {
@@ -50,9 +57,43 @@ ENTITIES = {
     "Q998": {"labels": {"en": {"value": '<img src=x onerror=alert(1)> Exchange'}}},
     # known to Wikidata (by its website) but without its listing
     "Q7": {"labels": {"en": {"value": "monday.com"}}, "claims": {"P856": [claim("https://monday.com")]}},
+    # listed in Europe (and on Nasdaq, but no SEC figures): figures from its ESEF annual report, found by its LEI
+    "Q8": {"labels": {"en": {"value": "ASML"}}, "claims": {
+        "P856": [claim("https://www.asml.com/")], "P414": [claim(item("Q82059"), P249=["ASML"])],
+        "P1278": [claim("724500Y6DUVHQD6OXN27")], "P2139": [money_claim(1, "Q4916", TODAY.year - 1)]}},
+    # listed only in India: figures from Wikidata, the latest year with the year before in the same currency
+    "Q9": {"labels": {"en": {"value": "Reliance Industries"}}, "claims": {
+        "P856": [claim("https://www.ril.com/")], "P414": [claim(item("Q638740"), P249=["RELIANCE"])],
+        "P2139": [money_claim(9_000_000_000_000, "Q80524", TODAY.year - 2),
+                  money_claim(10_000_000_000_000, "Q80524", TODAY.year - 1),
+                  money_claim(120_000_000_000, "Q4917", TODAY.year - 1, rank="preferred")],
+        "P2295": [money_claim(700_000_000_000, "Q80524", TODAY.year - 1),
+                  money_claim(1, "Q80524", TODAY.year - 9)],
+        "P3362": [money_claim(5, "Q80524", TODAY.year - 6)]}},  # too old: left out
 }
 SEARCH = {"infosys": ["Q2", "Q1"], "jira": ["Q3"], "notion": ["Q5"], "evil corp": ["Q6"], "atlassian": ["Q4"],
-          "monday.com": ["Q7"]}
+          "monday.com": ["Q7"], "asml": ["Q8"], "reliance industries": ["Q9"]}
+
+ESEF_INDEX = {"data": [{"type": "filing", "attributes": {
+    "period_end": f"{TODAY.year - 1}-12-31",
+    "json_url": f"/724500Y6DUVHQD6OXN27/{TODAY.year - 1}-12-31/ESEF/NL/0/asml-en.json",
+    "viewer_url": f"/724500Y6DUVHQD6OXN27/{TODAY.year - 1}-12-31/ESEF/NL/0/ixbrlviewer.html"}}]}
+
+
+def xbrl_fact(concept, period, value, **extra):
+    return {"value": str(value), "dimensions": {"concept": concept, "entity": "scheme:724500Y6DUVHQD6OXN27",
+                                                "period": period, "unit": "iso4217:EUR", **extra}}
+
+
+def esef_report():
+    y = TODAY.year
+    this, last = f"{y - 1}-01-01T00:00:00/{y}-01-01T00:00:00", f"{y - 2}-01-01T00:00:00/{y - 1}-01-01T00:00:00"
+    facts = [xbrl_fact("ifrs-full:RevenueFromContractsWithCustomers", this, 32_667_300_000),
+             xbrl_fact("ifrs-full:RevenueFromContractsWithCustomers", last, 28_262_900_000),
+             xbrl_fact("ifrs-full:RevenueFromContractsWithCustomers", this, 1, **{"ifrs-full:SegmentsAxis": "x"}),
+             xbrl_fact("ifrs-full:ProfitLoss", this, 10_213_000_000),
+             xbrl_fact("ifrs-full:CashAndCashEquivalents", f"{y}-01-01T00:00:00", 12_916_000_000)]
+    return {"documentInfo": {}, "facts": {f"f{i}": f for i, f in enumerate(facts)}}
 
 
 def sec_rows(form, filed, start, end, val):
@@ -86,6 +127,21 @@ COMPANYFACTS = {"facts": {"us-gaap": {
     "NetIncomeLoss": {"units": {"USD": [
         sec_rows("10-K", "2026-08-01", "2024-07-01", "2025-06-30", -256_687_000),
         sec_rows("10-K", "2026-08-01", "2025-07-01", "2026-06-30", -53_828_000)]}},
+    # no GrossProfit tag: worked out as revenue minus cost of revenue
+    "CostOfGoodsAndServicesSold": {"units": {"USD": [
+        sec_rows("10-K", "2026-08-01", "2024-07-01", "2025-06-30", 900_000_000),
+        sec_rows("10-K", "2026-08-01", "2025-07-01", "2026-06-30", 990_000_000)]}},
+    "OperatingIncomeLoss": {"units": {"USD": [sec_rows("10-K", "2026-08-01", "2025-07-01", "2026-06-30", 65_723_080)]}},
+    "NetCashProvidedByUsedInOperatingActivities": {"units": {"USD": [
+        sec_rows("10-K", "2026-08-01", "2025-07-01", "2026-06-30", 1_350_000_000)]}},
+    "PaymentsToAcquirePropertyPlantAndEquipment": {"units": {"USD": [
+        sec_rows("10-K", "2026-08-01", "2025-07-01", "2026-06-30", 30_000_000)]}},
+    "PaymentsToAcquireProductiveAssets": {"units": {"USD": [  # an older tag for an older year: not mixed in
+        sec_rows("10-K", "2020-08-01", "2019-07-01", "2020-06-30", 99)]}},
+    "CashAndCashEquivalentsAtCarryingValue": {"units": {"USD": [  # a balance: a value on a day, no start
+        {"form": "10-K", "filed": "2026-08-01", "end": "2026-06-30", "val": 1_240_000_000},
+        {"form": "10-K", "filed": "2026-08-01", "end": "2025-06-30", "val": 2_510_000_000},
+        {"form": "10-Q", "filed": "2026-11-01", "end": "2026-09-30", "val": 1}]}},
 }}}
 TICKERS = {"fields": ["cik", "name", "ticker", "exchange"], "data": [
     [1650372, "Atlassian Corp", "TEAM", "Nasdaq"], [1845338, "monday.com Ltd.", "MNDY", "Nasdaq"],
@@ -114,6 +170,10 @@ class FakeNet:
             return httpx.Response(200, json=submissions()) if "1650372" in req.url.path else httpx.Response(404)
         if host == "data.sec.gov" and "/companyfacts/" in req.url.path:
             return httpx.Response(200, json=COMPANYFACTS) if "1650372" in req.url.path else httpx.Response(404)
+        if host == "filings.xbrl.org" and req.url.path == "/api/entities/724500Y6DUVHQD6OXN27/filings":
+            return httpx.Response(200, json=ESEF_INDEX)
+        if host == "filings.xbrl.org" and req.url.path.endswith("/asml-en.json"):
+            return httpx.Response(200, json=esef_report())
         if host == "www.alphavantage.co":
             return httpx.Response(200, json=self.quote)
         return httpx.Response(404)
@@ -182,6 +242,126 @@ def test_sec_filings_and_yearly_results():
     assert inc.value == -53_828_000 and inc.growth is None  # growth from a loss is not a percentage
 
 
+def test_more_yearly_figures_margins_and_free_cash_flow():
+    from resurge.outputs.investors import free_cash_flow, pct, ratio
+
+    view, _ = run([("Atlassian", "https://www.atlassian.com", False)], show_prices=False)
+    c = view.companies[0]
+    gross = c.figure("Gross profit")
+    assert (gross.value, gross.prior) == (6_572_308_000 - 990_000_000, 5_215_304_000 - 900_000_000)
+    assert pct(ratio(c, "Gross profit")) == "85%" and pct(ratio(c, "Operating income")) == "1%"
+    assert pct(ratio(c, "Net income")) == "-1%" and ratio(c, "R&D") is None  # not filed: no figure, no guess
+    assert free_cash_flow(c).value == 1_320_000_000
+    cash = c.figure("Cash")
+    assert (cash.value, cash.prior, cash.period_end) == (1_240_000_000, 2_510_000_000, "2026-06-30")
+
+
+def test_figures_from_different_years_are_never_combined():
+    from resurge.outputs.investors import free_cash_flow, ratio
+
+    c = InvestorProfile(company="Infosys", financials=[
+        Financial(label="Revenue", value=100, period_end="2025-03-31"),
+        Financial(label="Operating income", value=20, period_end="2024-03-31"),
+        Financial(label="Operating cash flow", value=30, period_end="2025-03-31"),
+        Financial(label="Capital spending", value=5, period_end="2020-03-31")])
+    assert ratio(c, "Operating income") is None and free_cash_flow(c) is None
+
+
+def quarter_rows(*rows):
+    return [{"form": f, "filed": filed, "start": a, "end": b, "val": v} for f, filed, a, b, v in rows]
+
+
+def test_quarterly_revenue_works_out_the_fourth_quarter_and_merges_tags():
+    facts = {"us-gaap": {
+        # the old tag: one quarter of 2024
+        "RevenueFromContractWithCustomerExcludingAssessedTax": {"units": {"USD": quarter_rows(
+            ("10-Q", "2024-05-01", "2024-01-01", "2024-03-31", 80))}},
+        "Revenues": {"units": {"USD": quarter_rows(
+            ("10-Q", "2024-08-01", "2024-04-01", "2024-06-30", 90),
+            ("10-Q", "2024-11-01", "2024-07-01", "2024-09-30", 95),
+            ("10-K", "2025-02-01", "2024-01-01", "2024-12-31", 365),   # Q4 2024 = 365 - 80 - 90 - 95 = 100
+            ("10-Q", "2025-05-01", "2025-01-01", "2025-03-31", 100),
+            ("10-Q", "2025-08-01", "2025-04-01", "2025-06-30", 117),
+            ("10-Q", "2025-08-01", "2025-01-01", "2025-06-30", 217),   # six months to date: not a quarter
+            ("10-Q", "2025-11-01", "2025-07-01", "2025-09-30", 133),
+            ("10-Q", "2026-05-01", "2025-07-01", "2025-09-30", 134),   # restated a year later: the later wins
+        )}},
+    }}
+    qs = M.quarterly_revenue(facts)
+    assert [q.period_end for q in qs] == ["2024-03-31", "2024-06-30", "2024-09-30", "2024-12-31", "2025-03-31",
+                                          "2025-06-30", "2025-09-30"]
+    q4 = qs[3]
+    assert (q4.revenue, q4.derived) == (100, True) and not any(q.derived for q in qs if q is not q4)
+    assert [round(q.growth, 2) for q in qs[4:]] == [0.25, 0.30, 0.41]  # on the same quarter a year before
+    assert qs[0].prior is None
+    assert len(M.quarterly_revenue(facts, keep=3)) == 3
+
+
+def test_quarterly_revenue_needs_three_quarters_to_work_out_the_fourth():
+    facts = {"us-gaap": {"Revenues": {"units": {"USD": quarter_rows(
+        ("10-Q", "2024-08-01", "2024-04-01", "2024-06-30", 90),
+        ("10-K", "2025-02-01", "2024-01-01", "2024-12-31", 365))}}}}
+    assert [q.period_end for q in M.quarterly_revenue(facts)] == ["2024-06-30"]
+    assert M.quarterly_revenue({}) == []
+
+
+def test_highlights_compare_the_companies_by_arithmetic_only():
+    from resurge.outputs.investors import highlights
+
+    def co(name, rev, prior, op, target=False, quarters=()):
+        return InvestorProfile(company=name, is_target=target, listings=[Listing(exchange="NYSE", ticker="X")],
+                               financials=[Financial(label="Revenue", value=rev, prior=prior, period_end="2026-06-30"),
+                                           Financial(label="Operating income", value=op, period_end="2026-06-30")],
+                               quarters=[Quarter(period_end=e, revenue=v, prior=p) for e, v, p in quarters])
+
+    out = highlights([
+        co("Big", 300e9, 280e9, 150e9),
+        co("Fast", 10e9, 5e9, 1e9, quarters=[("2025-12-31", 110, 100), ("2026-03-31", 130, 100),
+                                             ("2026-06-30", 150, 100), ("2026-09-30", 170, 100)]),
+        co("Us", 50e9, 45e9, 5e9, target=True)])
+    assert out[0] == "Largest by revenue: Big, $300 bn in the fiscal year ended 2026-06-30."
+    assert out[1].startswith("Fastest-growing: Fast, revenue +100% on the year before")
+    assert out[2].startswith("Highest operating margin: Big, 50%") and out[3] == "Us (you) operating margin: 10%."
+    assert out[4].startswith("Fast: quarterly revenue growth is speeding up, +10% → +30% → +50% → +70%")
+    assert not any(w in " ".join(out).lower() for w in ("buy", "sell", "undervalued", "target price"))
+    assert highlights([co("Alone", 1e9, 1e9, 1e8)]) == []  # nothing to compare with
+
+
+def test_a_european_company_gets_its_figures_from_its_esef_annual_report():
+    view, net = run([("ASML", "https://www.asml.com", False)], show_prices=False)
+    c = view.companies[0]
+    rev = c.figure("Revenue")
+    assert (rev.value, rev.prior, rev.currency, rev.period_end) == (32_667_300_000, 28_262_900_000, "EUR",
+                                                                    f"{TODAY.year - 1}-12-31")  # not the segment
+    assert c.figure("Cash").period_end == f"{TODAY.year - 1}-12-31"  # midnight on 1 Jan closes the year before
+    assert c.figures_from == "ESEF annual report" and c.figures_url.endswith("/ixbrlviewer.html")
+    assert "filings.xbrl.org" in view.sources
+    assert not any("wikidata" in u and "P2139" in u for u in net.calls)  # the filing wins over Wikidata
+
+
+def test_a_company_listed_only_in_india_gets_wikidata_figures_marked_as_such():
+    from resurge.outputs.investors import year_end
+
+    view, _ = run([("Reliance Industries", "https://www.ril.com", True)], show_prices=False)
+    c = view.companies[0]
+    rev = c.figure("Revenue")
+    assert (rev.value, rev.currency, rev.period_end) == (120_000_000_000, "USD", str(TODAY.year - 1))  # preferred
+    assert rev.prior is None  # the year before is in rupees: no growth across currencies
+    inc = c.figure("Net income")
+    assert (inc.value, inc.currency) == (700_000_000_000, "INR")
+    assert c.figure("Operating income") is None  # six years old: left out
+    assert c.figures_from == "Wikidata" and c.figures_url == "https://www.wikidata.org/wiki/Q9"
+    assert year_end(c, rev) == f"{TODAY.year - 1} (Wikidata)"
+
+
+def test_hostile_esef_and_wikidata_data_is_dropped():
+    assert M.xbrl_json_facts({"facts": {"a": {"value": "1", "dimensions": {
+        "concept": "ifrs-full:Revenue", "period": "2025-01-01T00:00:00/2026-01-01T00:00:00", "unit": "pure"}}}}) == {}
+    assert M.xbrl_json_facts("not json") == {} and M.xbrl_json_facts({"facts": [1, 2]}) == {}
+    bad = {"claims": {"P2139": [money_claim("1e999", "Q4917", TODAY.year)]}}
+    assert M.wikidata_figures(bad) == []
+
+
 def test_growth_is_only_shown_between_positive_years():
     assert Financial(label="x", value=110, prior=100, period_end="2026-01-01").growth == pytest.approx(0.1)
     assert Financial(label="x", value=-5, prior=100, period_end="2026-01-01").growth is None
@@ -235,7 +415,14 @@ def sample_with_investors():
                         price=PriceSnapshot(symbol="TEAM", exchange="Nasdaq", price=181.5, currency="USD",
                                             change_pct=1.2, trading_day="2026-11-27", source="Alpha Vantage"),
                         financials=[Financial(label="Revenue", value=6_572_308_000, prior=5_215_304_000,
-                                              period_end="2026-06-30", form="10-K")],
+                                              period_end="2026-06-30", form="10-K"),
+                                    Financial(label="Operating income", value=657_230_800, period_end="2026-06-30"),
+                                    Financial(label="Operating cash flow", value=1_350_000_000,
+                                              period_end="2026-06-30"),
+                                    Financial(label="Capital spending", value=30_000_000, period_end="2026-06-30")],
+                        quarters=[Quarter(period_end="2026-03-31", revenue=1.79e9, prior=1.36e9),
+                                  Quarter(period_end="2026-06-30", revenue=1.77e9, prior=1.38e9, derived=True),
+                                  Quarter(period_end="2026-09-30", revenue=1.77e9, prior=1.43e9)],
                         filings=[Filing(date="2026-11-06", form="10-Q", title="Quarterly report",
                                         url="https://www.sec.gov/Archives/edgar/data/1650372/1/q.htm")],
                         insider_filings_90d=3),
@@ -254,12 +441,17 @@ def test_every_format_has_the_investor_section(tmp_path):
     assert "https://www.google.com/finance/quote/TEAM:NASDAQ" in page and "$181.50 (+1.2%) on 2026-11-27" in page
     assert "$6.57 bn" in page and "+26%" in page and "3 insider trading reports" in page
     assert "not investment advice" in page
+    assert "Profit and cash" in page and "10%" in page and "$1.32 bn" in page  # operating margin, free cash flow
+    assert "Quarterly revenue" in page and "2026-09-30" in page and "+32% → +28% → +24%" in page
+    assert "total minus the first three quarters" in page
     assert "<b>" not in page.split("through its parent")[1][:60]  # a Wikidata label is text, never markup
     md = build_markdown(report, tmp_path / "r.md").read_text()
     assert "## For investors" in md and "[Nasdaq: TEAM](https://www.google.com/finance/quote/TEAM:NASDAQ)" in md
+    assert "### Profit and cash" in md and "### Quarterly revenue" in md and "+32% → +28% → +24%" in md
     assert "not investment advice" in md
     html = build_html(report, tmp_path / "r.html").read_text()
     assert 'id="investors"' in html and "not investment advice" in html
+    assert "Profit and cash" in html and "+32% → +28% → +24%" in html
     assert build_pdf(report, tmp_path / "r.pdf").stat().st_size > 10_000
     from pptx import Presentation
 
@@ -268,6 +460,7 @@ def test_every_format_has_the_investor_section(tmp_path):
     deck = Presentation(str(build_pptx(report, tmp_path / "r.pptx")))
     texts = [sh.text_frame.text for sl in deck.slides for sh in sl.shapes if sh.has_text_frame]
     assert any(t.startswith("For investors: 1 listed company") for t in texts)
+    assert any(t.startswith("For investors: profit, cash and growth") for t in texts)
     assert any("not investment advice" in t for t in texts)
 
 
@@ -288,6 +481,8 @@ def test_the_chat_can_answer_from_the_investor_data_and_refuses_advice():
     report, comp = sample_with_investors()
     chunk = next(c for c in build_chunks(report) if c.kind == "investor")
     assert "Nasdaq: TEAM" in chunk.text and "$6.57 bn" in chunk.text and "+26% on the year before" in chunk.text
+    assert "Operating margin: 10%." in chunk.text and "Free cash flow" in chunk.text
+    assert "Revenue for the quarter ended 2026-09-30: $1.77 bn, +24% on the same quarter a year before" in chunk.text
     system, _ = build_prompt("Should I buy TEAM?", [], target=report.brief.target, competitors=[comp], nonce="n0nce")
     assert "Never give investment advice" in system
 
@@ -338,7 +533,7 @@ async def test_the_pipeline_adds_the_investor_view(company, monkeypatch):
     assert seen["kw"]["show_prices"] is False and seen["kw"]["alphavantage_key"] == "secret-key"
     assert [c.company for c in res.report.investors.companies][0] == "Nimbus Notes"
     # a listed company without SEC figures gets a research question about its latest annual results
-    asked = [q for q in res.report.plan.questions if "annual results" in q.question]
+    asked = [q for q in res.report.plan.questions if "latest annual and quarterly results" in q.question]
     assert [(q.competitor, q.dimension) for q in asked] == [("Atlas Docs", "funding_financials")]
     assert "secret-key" not in (res.out_dir / "report.json").read_text()
 

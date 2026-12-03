@@ -664,7 +664,7 @@ footer.page { padding: 28px 0 48px; border-top: 1px solid var(--rule); font-size
 <section id="investors">
   <p class="eyebrow">Investors</p>
   <h2>For investors</h2>
-  <p class="measure">Stock listings, official filings and yearly results of the listed companies, collected from open data on {{ inv.retrieved }}. Revenue and net income are for the latest full fiscal year in the company's annual report to the SEC; growth is against the year before.</p>
+  <p class="measure">Stock listings, official filings and yearly results of the listed companies, collected from open data on {{ inv.retrieved }}. {{ inv.figures_note }}</p>
   <div class="table-wrap"><table>
     <thead><tr><th>Company</th><th>Listed on</th>{% if inv.has_prices %}<th>Share price</th>{% endif %}{% if inv.has_figures %}<th>Revenue</th><th>Growth</th><th>Net income</th><th>Year ended</th>{% endif %}</tr></thead>
     <tbody>
@@ -677,6 +677,26 @@ footer.page { padding: 28px 0 48px; border-top: 1px solid var(--rule); font-size
     </tbody>
   </table></div>
   {% if inv.prices_note %}<p class="small muted measure">{{ inv.prices_note }}</p>{% endif %}
+  {% if inv.highlights %}
+  <h3>What the numbers show</h3>
+  <ul>{% for h in inv.highlights %}<li>{{ h }}</li>{% endfor %}</ul>
+  {% endif %}
+  {% if inv.has_margins %}
+  <h3>Profit and cash</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Company</th>{% for col in inv.margin_columns %}<th>{{ col }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for row in inv.rows if row.profile.financials %}<tr><td><strong>{{ display(row.company) }}</strong>{% if row.is_target %} (you){% endif %}<span class="sub">year ended {{ row.year_end }}</span></td>{% for col in inv.margin_columns %}<td class="nowrap">{{ row.margins[col] }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+  </table></div>
+  <p class="small muted measure">{{ inv.margins_note }}</p>
+  {% endif %}
+  {% if inv.has_quarters %}
+  <h3>Quarterly revenue</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Company</th><th>Latest quarter ended</th><th>Revenue</th><th>On a year before</th><th>Growth, last four quarters</th></tr></thead>
+    <tbody>{% for row in inv.rows if row.profile.quarters %}<tr><td><strong>{{ display(row.company) }}</strong>{% if row.is_target %} (you){% endif %}</td><td class="nowrap">{{ row.quarter_end }}</td><td class="nowrap">{{ row.quarter_revenue }}</td><td class="nowrap">{{ row.quarter_growth }}</td><td>{{ row.quarter_trend }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <p class="small muted measure">{{ inv.quarters_note }}</p>
+  {% endif %}
   {% for row in inv.rows if row.profile.filings %}
   <h3>Recent filings: {{ display(row.company) }}</h3>
   <ul>{% for f in row.profile.filings %}<li>{{ f.date }}: {{ ext_link(f.url, f.form) }}, {{ f.title }}</li>{% endfor %}

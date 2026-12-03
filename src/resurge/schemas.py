@@ -523,6 +523,23 @@ class Financial(BaseModel):
         return self.value / self.prior - 1
 
 
+class Quarter(BaseModel):
+    """Revenue for one fiscal quarter. The fourth quarter is not filed on its own: it is the year's total (10-K)
+    minus the first three quarters (10-Q), which is how it is usually worked out."""
+
+    period_end: str  # last day of the quarter, YYYY-MM-DD
+    revenue: float
+    prior: float | None = None  # the same quarter one year earlier
+    currency: str = "USD"
+    derived: bool = False  # True for a fourth quarter worked out from the year's total
+
+    @property
+    def growth(self) -> float | None:
+        if not self.prior or self.prior < 0 or self.revenue < 0:
+            return None
+        return self.revenue / self.prior - 1
+
+
 class InvestorProfile(BaseModel):
     company: str
     is_target: bool = False
@@ -530,8 +547,11 @@ class InvestorProfile(BaseModel):
     parent: str | None = None  # listed through this parent company (the company itself is a product or unit)
     cik: str | None = None  # SEC Central Index Key (US filers)
     filer_url: str | None = None  # the company's page on SEC EDGAR
+    figures_from: str = ""  # where the yearly figures come from: "SEC EDGAR", "ESEF annual report" or "Wikidata"
+    figures_url: str | None = None  # the filing or Wikidata item they come from
     price: PriceSnapshot | None = None
     financials: list[Financial] = Field(default_factory=list)
+    quarters: list[Quarter] = Field(default_factory=list)  # oldest first, at most the last eight
     filings: list[Filing] = Field(default_factory=list)
     insider_filings_90d: int | None = None  # SEC Form 4 filings in the 90 days before the report
 

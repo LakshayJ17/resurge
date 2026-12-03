@@ -237,20 +237,22 @@ class ResearchStrategist(Agent):
         return plan
 
     def results_questions(self) -> list[ResearchQuestion]:
-        """Listed companies without figures from SEC filings (e.g. listed only in India): one fixed question about
-        their latest annual results, answered from results announcements and news like any other fact. Fixed text:
+        """Listed companies without figures from official filings (SEC or ESEF; e.g. listed only in India): one fixed
+        question about their latest results, answered from results announcements and news like any other fact. Fixed text:
         nothing from the listing data (community-edited Wikidata) reaches a model."""
         view = self.ctx.investors
         names = {s.name for s in self.ctx.subjects()}
         out = []
         for c in (view.listed if view else []):
-            if c.financials or c.company not in names:
-                continue
+            if (c.financials and c.figures_from != "Wikidata") or c.company not in names:
+                continue  # official filings already give the figures; Wikidata's are often a year or two behind
             out.append(ResearchQuestion(
                 id=f"Q-{short_hash(c.company, 'annual-results')}", competitor=c.company, dimension="funding_financials",
-                question=f"What were {c.company}'s latest annual results (revenue and net profit) as announced to its "
-                         "stock exchange, and for which financial year?",
-                queries=[f"{c.company} annual results revenue net profit", f"{c.company} quarterly results revenue profit"],
+                question=f"What were {c.company}'s latest annual and quarterly results (revenue and net profit) as "
+                         "announced to its stock exchange, and for which period?",
+                queries=[f"{c.company} investor relations quarterly results press release revenue net profit",
+                         f"{c.company} annual results revenue net profit",
+                         f"{c.company} quarterly results revenue profit"],
                 source_hints=["news", "official"], priority=1, specialist=DIMENSIONS["funding_financials"].specialist))
         return out
 

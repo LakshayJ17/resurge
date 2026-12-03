@@ -439,11 +439,28 @@ class _Writer:
         align = ["l", "l"] + (["r"] if inv.has_prices else []) + (["r", "r", "r", "l"] if figs else [])
         self.add("## For investors",
                  f"*Stock listings, official filings and yearly results of the listed companies, collected from open "
-                 f"data on {md_text(inv.retrieved)}. Revenue and net income are for the latest full fiscal year in "
-                 f"the company's annual report to the SEC; growth is against the year before.*",
+                 f"data on {md_text(inv.retrieved)}. {md_text(inv.figures_note)}*",
                  md_table(head, rows, align))
         if inv.prices_note:
             self.add(f"*{md_text(inv.prices_note)}*")
+        if inv.highlights:
+            self.add("### What the numbers show", "\n".join(f"- {md_text(h)}" for h in inv.highlights))
+        if inv.has_margins:
+            cols = list(inv.margin_columns)
+            self.add("### Profit and cash",
+                     md_table(["Company"] + cols + ["Year ended"],
+                              [[md_text(r.company) + (" (you)" if r.is_target else "")]
+                               + [md_text(r.margins[c]) for c in cols] + [md_text(r.year_end)]
+                               for r in inv.rows if r.profile.financials], ["l"] + ["r"] * len(cols) + ["l"]),
+                     f"*{md_text(inv.margins_note)}*")
+        if inv.has_quarters:
+            self.add("### Quarterly revenue",
+                     md_table(["Company", "Latest quarter ended", "Revenue", "On a year before",
+                               "Growth, last four quarters"],
+                              [[md_text(r.company) + (" (you)" if r.is_target else ""), md_text(r.quarter_end),
+                                md_text(r.quarter_revenue), md_text(r.quarter_growth), md_text(r.quarter_trend)]
+                               for r in inv.rows if r.profile.quarters], ["l", "l", "r", "r", "l"]),
+                     f"*{md_text(inv.quarters_note)}*")
         for r in inv.rows:
             if r.profile.filings:
                 lines = [f"- {md_text(f.date)}: {md_link(md_text(f.form), f.url)}, {md_text(f.title)}"

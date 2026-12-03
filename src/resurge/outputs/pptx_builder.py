@@ -1312,11 +1312,41 @@ class _Deck:
         pages = _paginate(rows, style, CONTENT_H - 1.1)
         _draw_table(slide, MARGIN, TOP, style, pages[0])
         note = " ".join(x for x in (
-            "Revenue and net income: latest fiscal year in the company's annual report to the SEC." if inv.has_figures
+            "Yearly figures: latest fiscal year in each company's annual report (SEC, or ESEF in the EU and UK), "
+            "or Wikidata where marked." if inv.has_figures
             else "", inv.prices_note, "Sources: " + ", ".join(name for name, _ in inv.sources) + ".") if x)
         self.text(slide, MARGIN, BOTTOM - 0.95, CONTENT_W, 0.95,
                   [para(note, size=9, color=SLATE[500], max_lines=2, space_after=3),
                    para(inv.disclaimer, size=8.5, color=SLATE[600], max_lines=3, space_after=0)])
+        if inv.has_margins or inv.has_quarters:
+            self.investor_numbers(inv)
+
+    def investor_numbers(self, inv) -> None:
+        """Margins, free cash flow and the latest quarter of each listed company, with the highlights below."""
+        slide = self.new("For investors: profit, cash and growth", "Investors")
+        cols = [c for c in inv.margin_columns if c != "Cash"]
+        headers = ["Company"] + cols + ["Latest quarter"]
+        rows = []
+        for r in inv.rows:
+            if not (r.profile.financials or r.profile.quarters):
+                continue
+            quarter = TCell(r.quarter_growth, align="r", sub=f"ended {r.quarter_end}") if r.profile.quarters else \
+                TCell("-", align="r")
+            rows.append([TCell(self.name(r.company) + (" (you)" if r.is_target else ""), bold=True,
+                               sub=f"year ended {r.year_end}")]
+                        + [TCell(r.margins.get(c, "-"), align="r") for c in cols] + [quarter])
+        style = TableStyle(headers, _auto_widths(rows, headers, CONTENT_W, minimum=1.0), size=11, sub_size=9.5)
+        notes_h = 0.75 + (0.42 * min(len(inv.highlights), 4) + 0.3 if inv.highlights else 0)
+        pages = _paginate(rows, style, CONTENT_H - notes_h)
+        _draw_table(slide, MARGIN, TOP, style, pages[0])
+        paras = []
+        if inv.highlights:
+            paras.append(heading("What the numbers show"))
+            paras += self.bullet_paras(inv.highlights[:4], size=10.5, max_lines=2, bullet_color=TEAL)
+        paras.append(para("Latest quarter: revenue growth on the same quarter a year before. "
+                          + inv.margins_note.split(" Cash is")[0],  # no cash column on this slide
+                          size=9, color=SLATE[500], max_lines=2, space_after=0))
+        self.text(slide, MARGIN, BOTTOM - notes_h, CONTENT_W, notes_h, paras)
 
     def changes(self) -> None:
         items = [c for c in self.r.changes_since_last_run if one_line(c)]

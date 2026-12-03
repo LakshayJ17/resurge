@@ -645,8 +645,7 @@ def _build(report: ResearchReport, path: Path, charts: Mapping[str, Path], cite:
         if inv:
             story += h1("For investors")
             story.append(P(f"Stock listings, official filings and yearly results of the listed companies, collected from "
-                           f"open data on {esc(inv.retrieved)}. Revenue and net income are for the latest full fiscal year "
-                           "in the company's annual report to the SEC; growth is against the year before.", "body"))
+                           f"open data on {esc(inv.retrieved)}. {esc(inv.figures_note)}", "body"))
             figs = inv.has_figures
             head = ["Company", "Listed on"] + (["Price"] if inv.has_prices else []) + (
                 ["Revenue", "Growth", "Net income", "Year ended"] if figs else [])
@@ -664,6 +663,25 @@ def _build(report: ResearchReport, path: Path, charts: Mapping[str, Path], cite:
             story.append(rule_table(rows, widths))
             if inv.prices_note:
                 story.append(P(esc(inv.prices_note), "small"))
+            if inv.highlights:
+                story += [h3("What the numbers show")] + bullets([esc(h) for h in inv.highlights])
+            if inv.has_margins:
+                cols = list(inv.margin_columns)
+                rows = [[P("Company", "cell_h")] + [P(esc(c), "cell_h") for c in cols]]
+                rows += [[P(esc(r.company) + (" (you)" if r.is_target else "")
+                            + f'<br/><font color="{MUTED}">year ended {esc(r.year_end)}</font>', "cell_b")]
+                         + [P(esc(r.margins[c]), "cell") for c in cols] for r in inv.rows if r.profile.financials]
+                story += [h3("Profit and cash"), rule_table(rows, [36 * mm] + [(frame_w - 36 * mm) / len(cols)] * len(cols)),
+                          P(esc(inv.margins_note), "small")]
+            if inv.has_quarters:
+                rows = [[P(h, "cell_h") for h in ("Company", "Latest quarter ended", "Revenue", "On a year before",
+                                                  "Growth, last four quarters")]]
+                rows += [[P(esc(r.company) + (" (you)" if r.is_target else ""), "cell_b")]
+                         + [P(esc(v), "cell") for v in (r.quarter_end, r.quarter_revenue, r.quarter_growth, r.quarter_trend)]
+                         for r in inv.rows if r.profile.quarters]
+                story += [h3("Quarterly revenue"),
+                          rule_table(rows, [36 * mm, 28 * mm, 24 * mm, 24 * mm, frame_w - 112 * mm]),
+                          P(esc(inv.quarters_note), "small")]
             for r in inv.rows:
                 if r.profile.filings:
                     items = [f"{esc(f.date)}: {link(f.url, f.form)}, {esc(f.title)}" for f in r.profile.filings]

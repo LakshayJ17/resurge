@@ -93,13 +93,15 @@ covered in **[docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md)**.
 | `report.pptx` | A slide deck whose titles state the finding; citations in the speaker notes. Opens in PowerPoint, Keynote and Google Slides |
 | `report.md`, `report.json` | A Markdown copy, and the full report as data |
 | `charts/*.png` | Pricing, cost by team size, feature heatmap, positioning map, risk heatmap and more |
-| For investors | When the company or a competitor is listed: its exchanges and tickers with live-price links, yearly revenue, profit and growth from SEC annual reports, recent filings and insider trading reports, and the results the research found for companies outside the US. Facts with dates and sources, never buy or sell advice |
+| For investors | When the company or a competitor is listed: its exchanges and tickers with live-price links, yearly revenue, profit and growth, margins, free cash flow and cash from official annual reports (SEC in the US, ESEF in the EU and UK, Wikidata as a marked fallback), revenue growth for the last four quarters (US), a short comparison of the companies, recent filings and insider trading reports, and the latest results the research found in each company's own announcements. Facts with dates and sources, never buy or sell advice |
 | Google Sheets, Slack, Discord | Optional, with `--sheets` and `--notify` |
 
 Prices on charts come only from cited facts; a price no fact contains is left off.
 
-The investor page uses open data only: listings from Wikidata (matched by the company's official website) and filings
-and results from SEC EDGAR, with no key. With a free `ALPHAVANTAGE_API_KEY` it also records each listed company's
+The investor page uses open data only, with no key: listings from Wikidata (matched by the company's official
+website), filings and results from SEC EDGAR, annual reports of EU and UK listed companies from filings.xbrl.org, and
+Wikidata's revenue and profit as a marked fallback. India's exchanges do not allow automated collection, so companies
+listed only there get Wikidata's figures plus the latest results the research finds in their own announcements. With a free `ALPHAVANTAGE_API_KEY` it also records each listed company's
 share price when the report is made. Free price data is licensed for personal use, so the hosted site leaves prices
 out unless `RESURGE_SHOW_PRICES=1` says your data plan allows showing them to others.
 
@@ -174,8 +176,8 @@ Full policy: [docs/COMPLIANCE.md](docs/COMPLIANCE.md).
 - **Verification is strong, not perfect.** Two models can still agree on a misreading. Confirm decision-critical
   numbers, such as prices and funding, on the linked official page.
 - **Local models extract less.** A 7B local model works, but finds fewer facts than the free cloud tiers.
-- **Investor data is not advice, and not complete.** Wikidata can lag behind renames and new listings, and SEC
-  figures cover only companies that file with the SEC. Check a ticker on the exchange before you trade.
+- **Investor data is not advice, and not complete.** Wikidata can lag behind renames, new listings and results,
+  and official figures cover only companies that file with the SEC or an EU/UK regulator. Check a ticker on the exchange before you trade.
 
 ## Project layout
 

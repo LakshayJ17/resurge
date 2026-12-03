@@ -25,8 +25,63 @@
     </tbody>
   </table>
   </div>
-  <p class="note">{% if inv.has_figures %}Revenue and net income are for the latest full fiscal year in the company's annual report to the SEC (10-K, 20-F or 40-F); growth is against the year before. A dash means the figure is not in its filings. {% endif %}{{ inv.prices_note }}</p>
+  <p class="note">{% if inv.has_figures %}{{ inv.figures_note }} A dash means the figure is not in its filings. {% endif %}{{ inv.prices_note }}</p>
 </section>
+
+{% if inv.highlights %}
+<section>
+  <h2>What the numbers show</h2>
+  <ul>
+    {% for h in inv.highlights %}<li>{{ h }}</li>
+    {% endfor %}
+  </ul>
+  <p class="note">Worked out from the filed figures above and below; a comparison of the numbers, not a view on any stock.</p>
+</section>
+{% endif %}
+
+{% if inv.has_margins %}
+<section>
+  <h2>Profit and cash</h2>
+  <div class="table-wrap">
+  <table class="t">
+    <thead><tr><th>Company</th>{% for col in inv.margin_columns %}<th class="num">{{ col }}</th>{% endfor %}<th>Year ended</th></tr></thead>
+    <tbody>
+    {% for r in inv.rows if r.profile.financials %}
+      <tr{% if r.is_target %} class="you"{% endif %}>
+        <th scope="row">{{ r.company }}{% if r.is_target %} <span class="you-tag">(you)</span>{% endif %}</th>
+        {% for col in inv.margin_columns %}<td class="num">{{ r.margins[col] }}</td>{% endfor %}
+        <td>{{ r.year_end }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p class="note">{{ inv.margins_note }}</p>
+</section>
+{% endif %}
+
+{% if inv.has_quarters %}
+<section>
+  <h2>Quarterly revenue</h2>
+  <div class="table-wrap">
+  <table class="t">
+    <thead><tr><th>Company</th><th>Latest quarter ended</th><th class="num">Revenue</th><th class="num">On a year before</th><th>Growth, last four quarters</th></tr></thead>
+    <tbody>
+    {% for r in inv.rows if r.profile.quarters %}
+      <tr{% if r.is_target %} class="you"{% endif %}>
+        <th scope="row">{{ r.company }}{% if r.is_target %} <span class="you-tag">(you)</span>{% endif %}</th>
+        <td>{{ r.quarter_end }}</td>
+        <td class="num">{{ r.quarter_revenue }}</td>
+        <td class="num">{{ r.quarter_growth }}</td>
+        <td>{{ r.quarter_trend }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p class="note">{{ inv.quarters_note }}</p>
+</section>
+{% endif %}
 
 {% for r in inv.rows if r.profile.filings %}
 {% if loop.first %}<section>
@@ -44,7 +99,7 @@
 {% if inv.research %}
 <section>
   <h2>Finances from the research</h2>
-  <p class="note">For companies without figures from SEC filings (including companies listed only outside the US, and companies that are not listed), what the verified research found about their funding and finances.</p>
+  <p class="note">For companies without figures from official filings (including companies listed only in India, and companies that are not listed), what the verified research found about their funding and finances, which may be newer than Wikidata.</p>
   <div class="table-wrap">
   <table class="t">
     <thead><tr><th>Company</th><th>Funding and finances</th></tr></thead>

@@ -343,7 +343,15 @@ class _Builder:
 
 
 def _investor_text(c) -> str:
-    from ..outputs.investors import growth_text, money, price_text
+    from ..outputs.investors import (
+        free_cash_flow,
+        growth_text,
+        money,
+        pct,
+        price_text,
+        quarter_trend,
+        ratio,
+    )
 
     parts = [f"Investor data for {c.company}" + (f" (listed through its parent {c.parent})" if c.parent else "")
              + ": listed on " + ", ".join(f"{x.exchange}: {x.ticker}" for x in c.listings) + "."]
@@ -352,6 +360,19 @@ def _investor_text(c) -> str:
     for fig in c.financials:
         parts.append(f"{fig.label} for the fiscal year ended {fig.period_end} ({fig.form} filed with the SEC): "
                      f"{money(fig.value, fig.currency)}" + (f", {growth_text(fig)} on the year before" if fig.growth is not None else "") + ".")
+    for label, base in (("Gross profit", "gross margin"), ("Operating income", "operating margin"),
+                        ("Net income", "net margin"), ("R&D", "R&D spend as a share of revenue")):
+        if (r := ratio(c, label)) is not None:
+            parts.append(f"{base.capitalize()}: {pct(r)}.")
+    if fcf := free_cash_flow(c):
+        parts.append(f"Free cash flow (operating cash flow minus capital spending) for the fiscal year ended "
+                     f"{fcf.period_end}: {money(fcf.value, fcf.currency)}.")
+    if c.quarters:
+        q = c.quarters[-1]
+        parts.append(f"Revenue for the quarter ended {q.period_end}: {money(q.revenue, q.currency)}"
+                     + (f", {q.growth * 100:+.0f}% on the same quarter a year before" if q.growth is not None else "")
+                     + (f"; growth over the last four quarters: {quarter_trend(c.quarters)}"
+                        if quarter_trend(c.quarters) != "-" else "") + ".")
     if c.filings:
         parts.append("Recent SEC filings: " + "; ".join(f"{f.form} on {f.date} ({f.title})" for f in c.filings[:5]) + ".")
     if c.insider_filings_90d:
