@@ -266,6 +266,5 @@ RESURGE_ADMIN_EMAILS=you@example.com resurge serve --host 127.0.0.1 --port 8000
 Open http://127.0.0.1:8000, sign up (or log in as the admin), and start an analysis. To open it from another device on
 your network, add that address's host to `RESURGE_ALLOWED_HOSTS` (the server answers only names it knows). After changing the website, run `npm run build` again
 (the server picks up the new files without a restart), or work with live reload: `npm run dev` in `frontend/` and
-`RESURGE_ALLOWED_ORIGINS=http://localhost:3000 resurge serve`, then open http://localhost:3000. `resurge ui` is still available for the single-user local
-dashboard. With only a local Ollama model and no free cloud key, the policy check has no model to run on, so add
+`RESURGE_ALLOWED_ORIGINS=http://localhost:3000 resurge serve`, then open http://localhost:3000. With only a local Ollama model and no free cloud key, the policy check has no model to run on, so add
 `RESURGE_GUARDRAILS=on` for local trials (the hosted default, `strict`, would refuse every request).

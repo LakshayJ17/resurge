@@ -17,7 +17,7 @@ Resurge avoids blocks by **not behaving badly**. It never evades blocks.
 | Refusals | `401`/`403`/`451` and robots.txt disallows are final. Resurge **never** routes around a refusal via another fetcher. |
 | Never | No proxy or IP rotation, no CAPTCHA solving, no fingerprint spoofing, no logins, no paywall bypass, no private or personal data. |
 | Site terms | Sites whose terms forbid automated collection are never fetched, directly or via another service. That covers social and professional networks, job and review sites (Glassdoor, G2, Capterra, Trustpilot, Yelp), company-data vendors (Crunchbase, PitchBook, ZoomInfo), Reddit, Quora, Medium, YouTube, Amazon and hard-paywalled news (NYT, WSJ, FT, Bloomberg and others). At most their search snippets are used. The list lives in `config/compliance.yaml`: you can add domains, or record exceptions you hold written permission for. `RESURGE_EXTRA_NOFETCH_DOMAINS` extends it per run. |
-| Search | Only sanctioned access paths by default: official APIs (Tavily, Exa, Brave, Serper, Jina, your SearXNG), Parallel's free MCP, and the official Hacker News, Wikipedia and GitHub APIs. Unofficial search-engine scraping (`ddgs`) and Google News RSS are **off** unless you opt in with `RESURGE_ALLOW_UNOFFICIAL_SEARCH=1`. ddgs can conflict with search engines' terms and gets IPs blocked. Google News RSS's robots.txt disallows bots and its licence covers personal feed readers, so even with the opt-in it stays robots-blocked. |
+| Search | Only sanctioned access paths by default: Parallel's free MCP, and the official Hacker News, Wikipedia and GitHub APIs. Unofficial search-engine scraping (`ddgs`) and Google News RSS are **off** unless you opt in with `RESURGE_ALLOW_UNOFFICIAL_SEARCH=1`. ddgs can conflict with search engines' terms and gets IPs blocked. Google News RSS's robots.txt disallows bots and its licence covers personal feed readers, so even with the opt-in it stays robots-blocked. |
 | Volume | Caching (search 24h, pages 3 days), a knowledge base and per-run budgets keep request counts low. |
 
 Rendering services (Jina Reader, Parallel `web_fetch`) are used only to read pages the site served normally but
@@ -90,9 +90,8 @@ Web pages are attacker-controlled. Defences, cheapest first:
 6. **Optional ML screen.** With a Groq key, the Security & Compliance Officer asks Llama Prompt Guard 2 (a free
    prompt-injection classifier) for a second opinion on borderline chunks. That role never falls back to a general
    chat model.
-7. **Safe deliverables.** Google Sheets cells are written as raw values, so web text is never run as a formula. The HTML report
-   ships a strict Content-Security-Policy, escapes all text and allows only `http(s)` links. Markdown escapes raw
-   HTML. Chat notifications suppress `@everyone` / `@here`.
+7. **Safe deliverables.** The HTML report and the chat page ship a strict Content-Security-Policy, escape all text and
+   allow only `http(s)` links.
 
 Every run reports the counts (quarantined, neutralised, rejected, redacted, restricted pages skipped) in its
 methodology section. Any injection attempt becomes an entry in the risk register.

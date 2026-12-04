@@ -13,7 +13,6 @@ import asyncio
 import base64
 import json
 import os
-import sys
 import time
 import warnings
 from collections.abc import Iterator
@@ -37,7 +36,6 @@ from resurge.tools import (
     compliance_stats,
     default_backends,
     domain_of,
-    load_mcp_backends,
     load_policy,
     may_fetch,
     normalize_url,
@@ -64,19 +62,11 @@ from resurge.tools.mcp_bridge import (
     parse_text_results,
 )
 from resurge.tools.search import (
-    BraveBackend,
     DDGSBackend,
-    ExaBackend,
     GitHubBackend,
     GoogleNewsBackend,
     HackerNewsBackend,
-    JinaSearchBackend,
-    MCPGenericBackend,
-    MCPServerConfig,
     ParallelMCPBackend,
-    SearxngBackend,
-    SerperBackend,
-    TavilyBackend,
     WikipediaBackend,
 )
 from resurge.tools.search.base import (
@@ -476,17 +466,14 @@ def test_router_routing_priority(clean_env: pytest.MonkeyPatch) -> None:
         "reference": ["wikipedia", "parallel_mcp"],
         "code": ["github", "parallel_mcp"],
     }
-    clean_env.setenv("BRAVE_API_KEY", "k")
-    clean_env.setenv("TAVILY_API_KEY", "k")
-    custom = FakeBackend("my_mcp", ["https://x.com"], kinds=("web", "news"), tier="custom")
-    router = SearchRouter([custom, *default_backends()])
-    assert [b.name for b in router.available_backends("web")] == ["tavily", "brave", "my_mcp", "parallel_mcp"]
-    assert [b.name for b in router.available_backends("news")][:3] == ["tavily", "brave", "my_mcp"]
+    extra = FakeBackend("extra", ["https://x.com"], kinds=("web", "news"))
+    router = SearchRouter([extra, *default_backends()])
+    assert [b.name for b in router.available_backends("web")] == ["parallel_mcp", "extra"]  # unlisted backends go last
     clean_env.setenv("RESURGE_ALLOW_UNOFFICIAL_SEARCH", "1")
-    assert [b.name for b in router.available_backends("web")] == ["tavily", "brave", "my_mcp", "ddgs", "parallel_mcp"]
-    assert [b.name for b in router.available_backends("news")][:4] == ["google_news", "ddgs", "tavily", "brave"]
+    assert [b.name for b in router.available_backends("web")] == ["ddgs", "parallel_mcp", "extra"]
+    assert [b.name for b in router.available_backends("news")][:3] == ["google_news", "ddgs", "parallel_mcp"]
     clean_env.setenv("RESURGE_DISABLED_BACKENDS", "ddgs, parallel_mcp")
-    assert [b.name for b in router.available_backends("web")] == ["tavily", "brave", "my_mcp"]
+    assert [b.name for b in router.available_backends("web")] == ["extra"]
 
 
 def test_router_dedupes_backend_names() -> None:
@@ -531,69 +518,6 @@ def test_js_shell_detection() -> None:
 # --------------------------------------------------------------------------- #
 # backend payload parsing (samples shaped after the official API docs)
 # --------------------------------------------------------------------------- #
-TAVILY_SAMPLE = {
-    "query": "Who is Leo Messi?", "images": [],
-    "results": [
-        {"title": "Lionel Messi Facts | Britannica", "url": "https://www.britannica.com/facts/Lionel-Messi",
-         "content": "Lionel Messi, an Argentine footballer, is widely regarded as one of the greatest...",
-         "score": 0.81025416, "raw_content": None, "published_date": "Tue, 11 Mar 2025 17:00:00 GMT"},
-        {"title": "Lionel Messi - Wikipedia", "url": "https://en.wikipedia.org/wiki/Lionel_Messi",
-         "content": "Lionel Andrés Messi (born 24 June 1987) is an Argentine footballer...", "score": 0.6913,
-         "raw_content": None, "published_date": None},
-    ],
-    "response_time": 1.67, "usage": {"credits": 1}, "request_id": "123e4567-e89b-12d3-a456-426614174111",
-}
-EXA_SAMPLE = {
-    "requestId": "c3174df2b9cd5afbc64cdf79f3719b19", "resolvedSearchType": "",
-    "results": [
-        {"id": "https://arxiv.org/html/2608.21702", "title": "From Association to Causation: Improving RAG",
-         "url": "https://arxiv.org/html/2608.21702",
-         "highlights": ["Retrieval-Augmented Generation (RAG) grounds LLM generation on retrieved documents..."]},
-        {"id": "https://www.thoughtworks.com/insights/blog/rag", "title": "Four retrieval techniques to improve RAG",
-         "url": "https://www.thoughtworks.com/insights/blog/rag", "publishedDate": "2025-04-14T00:00:00.000Z",
-         "text": "It's not surprising, then, that we've seen a range of different approaches emerge..."},
-    ],
-    "searchTime": 1324.3, "costDollars": {"total": 0.007},
-}
-JINA_SAMPLE = {"code": 200, "status": 20000, "data": [
-    {"title": "Jina AI - Search Foundation", "url": "https://jina.ai/", "description": "Embeddings, rerankers, reader and search...",
-     "content": "", "usage": {"tokens": 5000}},
-    {"title": "jina-ai/reader - GitHub", "url": "https://github.com/jina-ai/reader",
-     "description": "Convert any URL to an LLM-friendly input...", "date": "Mar 3, 2025", "content": ""},
-], "meta": {"usage": {"tokens": 10000}}}
-SERPER_SEARCH_SAMPLE = {"organic": [
-    {"title": "Google", "link": "https://www.google.com/?gws_rd=ssl", "snippet": "Search the world's information...",
-     "sitelinks": [{"title": "My Activity", "link": "https://myactivity.google.com/"}], "position": 1},
-    {"title": "Google Search - Wikipedia", "link": "https://en.wikipedia.org/wiki/Google_Search",
-     "snippet": "Google Search is a search engine provided and operated by Google...", "position": 2},
-]}
-SERPER_NEWS_SAMPLE = {"news": [
-    {"title": "Alarum Technologies: Driving Growth", "link": "https://scr.zacks.com/news/alar", "snippet": "Alarum operates...",
-     "date": "2 weeks ago", "source": "Zacks Small Cap Research", "position": 1},
-    {"title": "Harnessing Zenserp", "link": "https://www.sitepoint.com/zenserp/", "snippet": "Learn about Zenserp...",
-     "date": "4 months ago", "source": "SitePoint", "position": 2},
-]}
-BRAVE_WEB_SAMPLE = {"type": "search", "query": {"original": "python frameworks"}, "web": {"type": "search", "results": [
-    {"type": "search_result", "title": "Top Python Web Frameworks", "url": "https://example.com/python-frameworks",
-     "description": "A comprehensive guide to Python web frameworks...", "age": "2 days ago",
-     "page_age": "2026-01-13T09:00:00", "meta_url": {"hostname": "example.com"}, "extra_snippets": ["Additional excerpt 1..."]},
-    {"type": "search_result", "title": "Flask Documentation", "url": "https://flask.palletsprojects.com/",
-     "description": "Flask is a lightweight WSGI framework.", "meta_url": {"hostname": "flask.palletsprojects.com"}},
-]}}
-BRAVE_NEWS_SAMPLE = {"type": "news", "query": {"original": "space exploration"}, "results": [
-    {"type": "news_result", "title": "New Developments in Space Exploration", "url": "https://news.example.com/space",
-     "description": "Recent missions have advanced our understanding of...", "age": "2 hours ago",
-     "page_age": "2026-01-15T14:30:00", "breaking": False, "profile": {"name": "Example Outlet"}},
-    {"type": "news_result", "title": "Mars Sample Return Update", "url": "https://news2.example.org/mars",
-     "description": "NASA outlined...", "age": "1 day ago", "page_age": "2026-01-14T10:00:00"},
-]}
-SEARXNG_SAMPLE = {"query": "searxng", "results": [
-    {"url": "https://docs.searxng.org/", "title": "Welcome to SearXNG", "content": "SearXNG is a free internet metasearch engine...",
-     "engine": "duckduckgo", "engines": ["duckduckgo", "google"], "positions": [1, 2], "score": 3.0,
-     "category": "general", "publishedDate": None},
-    {"url": "https://github.com/searxng/searxng", "title": "searxng/searxng", "content": "Free internet metasearch engine...",
-     "engine": "google", "engines": ["google"], "score": 0.5, "category": "general", "publishedDate": "2025-01-10T00:00:00"},
-], "answers": [], "suggestions": [], "unresponsive_engines": [["brave", "timeout"]]}
 HN_SAMPLE = {"hits": [
     {"objectID": "43378239", "title": "Docs \u2013 Open source alternative to Notion or Outline",
      "url": "https://github.com/suitenumerique/docs", "author": "maelito", "points": 1952, "num_comments": 454,
@@ -640,32 +564,6 @@ GOOGLE_NEWS_RSS = f"""<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><
 <link>https://news.google.com/rss/articles/{_gn_token("https://www.techrepublic.com/article/clickup-vs-notion/")}?oc=5</link>
 <pubDate>Wed, 09 Sep 2026 07:00:00 GMT</pubDate><source url="https://www.techrepublic.com">TechRepublic</source></item>
 </channel></rss>"""
-
-
-def test_parse_tavily_exa_jina() -> None:
-    tav = TavilyBackend.parse_response(TAVILY_SAMPLE)
-    assert [r.url for r in tav] == ["https://www.britannica.com/facts/Lionel-Messi", "https://en.wikipedia.org/wiki/Lionel_Messi"]
-    assert tav[0].published == "2025-03-11T17:00:00Z" and tav[1].published is None and "Argentine" in tav[0].snippet
-    exa = ExaBackend.parse_response(EXA_SAMPLE)
-    assert exa[0].snippet.startswith("Retrieval-Augmented") and exa[0].published is None
-    assert exa[1].published == "2025-04-14T00:00:00Z" and exa[1].snippet.startswith("It's not surprising")
-    jina = JinaSearchBackend.parse_response(JINA_SAMPLE)
-    assert [r.title for r in jina] == ["Jina AI - Search Foundation", "jina-ai/reader - GitHub"]
-    assert jina[1].published == "2025-03-03" and jina[0].snippet.startswith("Embeddings")
-
-
-def test_parse_serper_brave_searxng() -> None:
-    organic = SerperBackend.parse_response(SERPER_SEARCH_SAMPLE)
-    assert [r.url for r in organic] == ["https://www.google.com/?gws_rd=ssl", "https://en.wikipedia.org/wiki/Google_Search"]
-    news = SerperBackend.parse_response(SERPER_NEWS_SAMPLE, news=True)
-    assert news[0].snippet.startswith("Zacks Small Cap Research:") and news[0].published is not None
-    web = BraveBackend.parse_response(BRAVE_WEB_SAMPLE)
-    assert web[0].url == "https://example.com/python-frameworks" and "Additional excerpt 1" in web[0].snippet
-    assert web[0].published == "2026-01-13T09:00:00Z" and web[1].published is None
-    bnews = BraveBackend.parse_response(BRAVE_NEWS_SAMPLE)
-    assert bnews[0].snippet.startswith("Example Outlet:") and bnews[1].url == "https://news2.example.org/mars"
-    sx = SearxngBackend.parse_response(SEARXNG_SAMPLE)
-    assert [r.title for r in sx] == ["Welcome to SearXNG", "searxng/searxng"] and sx[1].published == "2025-01-10T00:00:00Z"
 
 
 def test_parse_google_news_rss() -> None:
@@ -731,63 +629,15 @@ def test_parse_ddgs_and_parallel_payloads() -> None:
 # --------------------------------------------------------------------------- #
 # request building over a mocked transport
 # --------------------------------------------------------------------------- #
-async def test_tavily_request_and_finalize(clean_env: pytest.MonkeyPatch) -> None:
-    clean_env.setenv("TAVILY_API_KEY", "tvly-test")
+async def test_github_rate_limit() -> None:
     seen: dict[str, Any] = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
-        seen["auth"] = request.headers.get("authorization")
-        seen["body"] = json.loads(request.content)
-        return httpx.Response(200, json=TAVILY_SAMPLE)
-
-    async with mock_client(handler) as client:
-        backend = TavilyBackend(client=client, pace_s=0)
-        assert backend.available()
-        res = await backend.search("Notion news", kind="news", max_results=1, timelimit="w")
-    assert seen["auth"] == "Bearer tvly-test"
-    assert seen["body"]["topic"] == "news" and seen["body"]["time_range"] == "week" and seen["body"]["max_results"] == 1
-    assert len(res) == 1 and res[0].backend == "tavily" and res[0].kind == "news" and res[0].rank == 1
-
-
-async def test_brave_request_and_invalid_key(clean_env: pytest.MonkeyPatch) -> None:
-    clean_env.setenv("BRAVE_API_KEY", "brave-test")
-    seen: dict[str, Any] = {}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen["token"] = request.headers.get("x-subscription-token")
-        seen["path"], seen["params"] = request.url.path, dict(request.url.params)
-        if seen["params"]["q"].startswith("bad"):
-            return httpx.Response(422, json={"type": "ErrorResponse", "error": {"code": "SUBSCRIPTION_TOKEN_INVALID"}})
-        return httpx.Response(200, json=BRAVE_NEWS_SAMPLE)
-
-    async with mock_client(handler) as client:
-        backend = BraveBackend(client=client, pace_s=0)
-        res = await backend.search("space", kind="news", max_results=5, timelimit="w", region="us-en")
-        assert seen["token"] == "brave-test" and seen["path"].endswith("/news/search")
-        assert seen["params"]["freshness"] == "pw" and seen["params"]["country"] == "US" and seen["params"]["count"] == "5"
-        assert [r.title for r in res][0] == "New Developments in Space Exploration"
-        with pytest.raises(SearchError, match="invalid or missing API key"):
-            await backend.search("bad", kind="news")
-        assert backend.cooling_down()
-
-
-async def test_serper_and_github_requests(clean_env: pytest.MonkeyPatch) -> None:
-    clean_env.setenv("SERPER_API_KEY", "serper-test")
-    seen: dict[str, Any] = {}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.host == "google.serper.dev":
-            seen["serper"] = (request.url.path, request.headers.get("x-api-key"), json.loads(request.content))
-            return httpx.Response(200, json=SERPER_NEWS_SAMPLE)
         seen["github_q"] = request.url.params.get("q")
         return httpx.Response(403, headers={"x-ratelimit-remaining": "0", "x-ratelimit-reset": "120"},
                               json={"message": "API rate limit exceeded"})
 
     async with mock_client(handler) as client:
-        res = await SerperBackend(client=client, pace_s=0).search("Notion", kind="news", timelimit="m", region="uk")
-        assert seen["serper"][0] == "/news" and seen["serper"][1] == "serper-test"
-        assert seen["serper"][2] == {"q": "Notion", "num": 10, "gl": "gb", "hl": "en", "tbs": "qdr:m"}
-        assert res[0].url == "https://scr.zacks.com/news/alar"
         gh = GitHubBackend(client=client, pace_s=0)
         with pytest.raises(SearchError, match="rate limited"):
             await gh.search("notion alternative site:github.com", kind="code", timelimit="y")
@@ -796,17 +646,6 @@ async def test_serper_and_github_requests(clean_env: pytest.MonkeyPatch) -> None
             await gh.search("again", kind="code")
 
 
-async def test_key_backends_unavailable_without_keys(clean_env: pytest.MonkeyPatch) -> None:
-    for cls in (TavilyBackend, ExaBackend, SerperBackend, BraveBackend, JinaSearchBackend, SearxngBackend):
-        assert not cls().available()
-    clean_env.setenv("SEARXNG_URL", "localhost:8888/search/")
-    assert SearxngBackend().available() and SearxngBackend().base_url == "http://localhost:8888"
-    assert ExaBackend.build_body("q", "community", 50, "d", "us")["includeDomains"][0] == "reddit.com"
-
-
-# --------------------------------------------------------------------------- #
-# MCP plumbing
-# --------------------------------------------------------------------------- #
 PARALLEL_SEARCH_SCHEMA = {"type": "object", "required": ["objective", "search_queries"], "additionalProperties": False,
                           "properties": {"objective": {"type": "string"},
                                          "search_queries": {"type": "array", "items": {"type": "string"}},
@@ -849,106 +688,6 @@ def test_extract_search_items_json_and_text() -> None:
     assert maybe_json("```json\n{\"a\": 1}\n```") == {"a": 1} and maybe_json("plain words") is None
     assert ToolOutput(texts=['{"a": [1, 2]}']).payload() == {"a": [1, 2]}
     assert ToolOutput(texts=["no json here"]).payload() == "no json here"
-
-
-def test_load_mcp_backends(tmp_path: Path, clean_env: pytest.MonkeyPatch) -> None:
-    import os
-    import sys
-    clean_env.setenv("PATH", os.path.dirname(sys.executable) + os.pathsep + os.environ.get("PATH", ""))
-    cfg = tmp_path / "mcp_servers.yaml"
-    cfg.write_text("""
-servers:
-  - name: remote_search
-    transport: streamable-http
-    url: https://mcp.example.com/mcp
-    headers: {Authorization: "Bearer ${TEST_MCP_TOKEN}"}
-    search_tool: search
-    kinds: [web, news, bogus]
-  - name: local_search
-    transport: stdio
-    command: python
-    args: ["-m", "my_server", "--port", "${TEST_MCP_PORT:-9000}"]
-    kinds: community
-  - name: off
-    enabled: false
-    url: https://x.example/mcp
-  - name: broken
-    transport: http
-  - name: remote_search
-    url: https://duplicate.example/mcp
-""")
-    backends = load_mcp_backends(cfg)
-    assert [b.name for b in backends] == ["remote_search", "local_search"]
-    remote, local = backends
-    assert remote.kinds == {"web", "news"} and remote.env_vars == ["TEST_MCP_TOKEN"] and remote.requires_key
-    assert remote.tier == "custom" and not remote.available()
-    clean_env.setenv("TEST_MCP_TOKEN", "abc")
-    spec, _, missing = remote.resolve()
-    assert remote.available() and not missing and dict(spec.headers)["Authorization"] == "Bearer abc"
-    assert spec.transport == "http" and spec.url == "https://mcp.example.com/mcp"
-    lspec, _, lmissing = local.resolve()
-    assert lspec.transport == "stdio" and lspec.args == ("-m", "my_server", "--port", "9000") and not lmissing
-    assert local.kinds == {"community"} and local.available()  # the test interpreter's `python` is on PATH
-    assert load_mcp_backends(tmp_path / "missing.yaml") == []
-    (tmp_path / "bad.yaml").write_text("servers: [unclosed")
-    assert load_mcp_backends(tmp_path / "bad.yaml") == []
-
-
-FAKE_MCP_SERVER = """
-from mcp.server.mcpserver import MCPServer
-
-server = MCPServer("fake-search")
-
-
-@server.tool()
-def find_pages(query: str, limit: int = 5) -> str:
-    \"\"\"Plain-text results in Title/URL/Description blocks.\"\"\"
-    return "\\n\\n".join(
-        f"Title: {query} result {i}\\nURL: https://example.com/{i}\\nDescription: about {query} #{i}" for i in range(limit)
-    )
-
-
-@server.tool()
-def find_json(query: str, count: int = 3) -> list[dict]:
-    \"\"\"Structured results.\"\"\"
-    return [{"link": f"https://json.example/{i}", "name": f"{query} {i}", "snippet": "s"} for i in range(count)]
-
-
-if __name__ == "__main__":
-    server.run("stdio")
-"""
-
-
-async def test_mcp_generic_backend_over_stdio(tmp_path: Path) -> None:
-    script = tmp_path / "fake_mcp_server.py"
-    script.write_text(FAKE_MCP_SERVER)
-    base = {"transport": "stdio", "command": sys.executable, "args": [str(script)], "kinds": ["web", "community"],
-            "timeout_s": 30, "connect_timeout_s": 30, "min_interval_s": 0}
-    text_backend = MCPGenericBackend(MCPServerConfig(name="fake_text", search_tool="find_pages", **base))
-    json_backend = MCPGenericBackend(MCPServerConfig(name="fake_json", search_tool="find_json", augment_queries=False, **base))
-    try:
-        assert text_backend.available() and not text_backend.requires_key
-        res = await text_backend.search("notion", max_results=3)
-        assert [r.url for r in res] == ["https://example.com/0", "https://example.com/1", "https://example.com/2"]
-        assert res[0].title == "notion result 0" and res[0].snippet == "about notion #0" and res[0].backend == "fake_text"
-        community = await text_backend.search("notion", kind="community", max_results=1)
-        assert community[0].title == "notion site:reddit.com result 0" and community[0].kind == "community"
-        structured = await json_backend.search("coda", max_results=2)
-        assert [(r.url, r.title) for r in structured] == [("https://json.example/0", "coda 0"), ("https://json.example/1", "coda 1")]
-        router = SearchRouter([text_backend, json_backend], fanout=2)
-        fused = await router.search("notion", max_results=4)
-        assert {r.backend for r in fused} == {"fake_text", "fake_json"}
-    finally:
-        await close_connections()
-
-
-def test_example_mcp_config_is_valid() -> None:
-    import yaml
-
-    data = yaml.safe_load((ROOT / "config" / "mcp_servers.example.yaml").read_text())
-    configs = [MCPServerConfig.model_validate(entry) for entry in data["servers"]]
-    assert {c.name for c in configs} >= {"parallel_keyed", "brave_mcp", "exa_mcp", "firecrawl_mcp", "searxng_mcp"}
-    assert all(not c.enabled for c in configs)
 
 
 # --------------------------------------------------------------------------- #
@@ -1222,8 +961,8 @@ async def test_backend_pacing_and_host_single_flight(clean_env: pytest.MonkeyPat
     clean_env.setenv("GITHUB_TOKEN", "t")
     assert GitHubBackend().pacing_s() == 0.5
     assert ParallelMCPBackend().pacing_s() == HackerNewsBackend().pacing_s() == WikipediaBackend().pacing_s() == 1.0
-    assert GoogleNewsBackend().pacing_s() == DDGSBackend().pacing_s() == 2.0 and BraveBackend().pacing_s() == 1.05
-    assert TavilyBackend(pace_s=0).pacing_s() == 0
+    assert GoogleNewsBackend().pacing_s() == DDGSBackend().pacing_s() == 2.0
+    assert GitHubBackend(pace_s=0).pacing_s() == 0
     lane = FakeBackend("paced_lane")
     lane.min_interval_s = 0.05
     loop = asyncio.get_running_loop()
@@ -1413,17 +1152,6 @@ async def test_live_parallel_mcp_search_and_fetch() -> None:
         assert page.error is None and len(page.text) > 1000
     finally:
         await close_connections()
-
-
-@live
-async def test_live_mcp_generic_against_parallel() -> None:
-    cfg = MCPServerConfig(name="parallel_generic", transport="http", url="https://mcp.parallel.ai/mcp",
-                          search_tool="web_search", kinds=["web"])
-    try:
-        results = await MCPGenericBackend(cfg).search("Notion pricing", max_results=5)
-    finally:
-        await close_connections()
-    assert results and all(r.backend == "parallel_generic" and r.url.startswith("http") for r in results)
 
 
 @live

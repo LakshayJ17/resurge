@@ -1,7 +1,7 @@
 """Derived, deterministic views of a report (no model involved): pricing per plan and per team size, dated competitor
 moves, and where the client leads or trails on features.
 
-Shared by every output (the report site, the single-page HTML, the PDF's charts, the slide deck and the headline
+Shared by every output (the report page, the PDF's charts, the slide deck and the headline
 numbers). They depend only on the report schema, so any output module can import them at the top without a cycle.
 """
 

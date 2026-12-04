@@ -1,8 +1,7 @@
-"""Report -> named tables, plus small formatting helpers shared by every builder.
+"""Formatting helpers and a few tables shared by every output builder.
 
-The Google Sheet is rendered from :func:`build_tables`. The formatting helpers
-(``clip``, ``pct``, ``pretty_dimension`` ...) are reused by the deck, PDF, HTML
-and Markdown builders so numbers and labels read the same everywhere.
+The helpers (``clip``, ``pct``, ``pretty_dimension`` ...) are reused by the report page, PDF and deck so numbers
+and labels read the same everywhere.
 
 Everything here is pure: no I/O, no third-party imports, and every function
 tolerates a report whose optional sections are empty.
@@ -13,7 +12,7 @@ from __future__ import annotations
 import hashlib
 import re
 import textwrap
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Literal
@@ -45,7 +44,6 @@ PRIORITY_RANK: dict[str, int] = {"high": 0, "medium": 1, "low": 2}
 # invalid in XML (PPTX) and useless in HTML.
 _INVALID_CHARS = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff￾￿]")
 _WHITESPACE = re.compile(r"\s+")
-_PARENTHETICAL = re.compile(r"\s*\(.*?\)\s*")
 
 
 def clean(value: object) -> str:
@@ -272,11 +270,6 @@ def pretty_dimension(dimension: str) -> str:
     return text[:1].upper() + text[1:] if text else "Other"
 
 
-def axis_name(label: str) -> str:
-    """"Price (low to high)" -> "Price"."""
-    return _PARENTHETICAL.sub(" ", one_line(label)).strip() or one_line(label)
-
-
 def threat_label(level: int | None) -> str:
     """1..5 -> "Minimal" .. "Critical" ("Unrated" when missing)."""
     if level is None:
@@ -384,18 +377,6 @@ def insight_confidence(insight: Insight, facts: Mapping[str, Fact]) -> float | N
         return max(0.0, min(1.0, float(insight.confidence)))
     values = [facts[i].confidence for i in insight.fact_ids if i in facts]
     return sum(values) / len(values) if values else None
-
-
-def insight_note(insight: Insight, facts: Mapping[str, Fact]) -> str:
-    """"Confidence 85%; fact-backed; F-1, F-2" style provenance note."""
-    parts: list[str] = []
-    confidence = insight_confidence(insight, facts)
-    if confidence is not None:
-        parts.append(f"Confidence {pct(confidence)}")
-    parts.append("inferred (analyst judgement)" if insight.inferred else "fact-backed")
-    if insight.fact_ids:
-        parts.append(", ".join(insight.fact_ids))
-    return "; ".join(parts)
 
 
 def order_dimensions(dimensions: Iterable[str], report: ResearchReport | None = None) -> list[str]:
@@ -630,124 +611,6 @@ def _table(
     return Table(name=name, title=title, headers=list(headers), rows=shaped, kinds=dict(kinds or {}))
 
 
-def summary_table(report: ResearchReport) -> Table:
-    """Report identity, executive summary and headline metrics (key/value rows)."""
-    brief = report.brief
-    es = report.executive_summary
-    facts = fact_index(report)
-    rows: list[list[object]] = [
-        ["Report", "Title", report_title(report), ""],
-        ["Report", "Target", target_name(report), brief.target_url or ""],
-        ["Report", "Industry", brief.industry or "", ""],
-        ["Report", "Region", brief.region, ""],
-        ["Report", "Audience", brief.audience, ""],
-        ["Report", "Depth", brief.depth.value, ""],
-        ["Report", "Generated", fmt_datetime(report.created_at), ""],
-        ["Report", "Run ID", report.run_id, ""],
-    ]
-    if es.headline:
-        rows.append(["Executive summary", "Headline", es.headline, ""])
-    if es.summary:
-        rows.append(["Executive summary", "Summary", es.summary, ""])
-    rows += [["Key finding", str(i), f.text, insight_note(f, facts)] for i, f in enumerate(es.key_findings, 1)]
-    rows += [["Top threat", str(i), t, ""] for i, t in enumerate(es.top_threats, 1)]
-    rows += [["Top opportunity", str(i), o, ""] for i, o in enumerate(es.top_opportunities, 1)]
-    rows += [["Metric", m.label, m.display, m.note] for m in key_metrics(report)]
-    return _table("summary", "Summary", ["Section", "Item", "Value", "Notes"], rows, {"Value": "long", "Notes": "long"})
-
-
-def competitors_table(report: ResearchReport) -> Table:
-    """One row per competitor, merging the plan's competitor list with profiles."""
-    listed = {_key(c.name): c for c in report.competitors}
-    profiles = {_key(p.name): p for p in report.profiles}
-    names = [n for n in competitor_names(report) if _key(n) in listed or _key(n) in profiles]
-    usable_counts: dict[str, int] = {}
-    for f in report.facts:
-        if f.status in USABLE_STATUSES:
-            usable_counts[_key(f.competitor)] = usable_counts.get(_key(f.competitor), 0) + 1
-    rows = []
-    for name in names:
-        comp = listed.get(_key(name))
-        prof = profiles.get(_key(name))
-        rows.append(
-            [
-                name,
-                (prof.category if prof and prof.category else None) or (comp.category if comp else ""),
-                (prof.website if prof and prof.website else None) or (comp.website if comp else "") or "",
-                prof.threat_level if prof and prof.threat_level is not None else "",
-                (prof.summary if prof and prof.summary else None) or (comp.description if comp else "") or "",
-                join(prof.target_customers) if prof else "",
-                join(prof.products) if prof else "",
-                join(prof.key_features) if prof else "",
-                (prof.pricing_model or "") if prof else "",
-                (prof.founded or "") if prof else "",
-                (prof.headquarters or "") if prof else "",
-                (prof.headcount or "") if prof else "",
-                (prof.funding or "") if prof else "",
-                (prof.sentiment_summary or "") if prof else "",
-                prof.sentiment_score if prof and prof.sentiment_score is not None else "",
-                usable_counts.get(_key(name), 0),
-                bullets(i.text for i in prof.strengths) if prof else "",
-                bullets(i.text for i in prof.weaknesses) if prof else "",
-                bullets(i.text for i in prof.recent_moves) if prof else "",
-                (comp.rationale or "") if comp else "",
-            ]
-        )
-    headers = [
-        "Competitor",
-        "Category",
-        "Website",
-        "Threat level (1-5)",
-        "Summary",
-        "Target customers",
-        "Products",
-        "Key features",
-        "Pricing model",
-        "Founded",
-        "Headquarters",
-        "Headcount",
-        "Funding",
-        "Sentiment",
-        "Sentiment score (-1..1)",
-        "Usable facts",
-        "Strengths",
-        "Weaknesses",
-        "Recent moves",
-        "Why included",
-    ]
-    kinds: dict[str, ColumnKind] = {
-        "Website": "url",
-        "Threat level (1-5)": "int",
-        "Summary": "long",
-        "Key features": "long",
-        "Strengths": "long",
-        "Weaknesses": "long",
-        "Recent moves": "long",
-        "Sentiment score (-1..1)": "float",
-        "Usable facts": "int",
-    }
-    return _table("competitors", "Competitors", headers, rows, kinds)
-
-
-def pricing_table(report: ResearchReport) -> Table:
-    """Every pricing tier of every profile."""
-    rows = [
-        [
-            p.name,
-            t.name,
-            t.price,
-            t.price_monthly_usd if t.price_monthly_usd is not None else "",
-            t.billing or "",
-            join(t.highlights),
-            ", ".join(t.fact_ids),
-        ]
-        for p in report.profiles
-        for t in p.pricing
-    ]
-    headers = ["Competitor", "Tier", "Price", "Monthly USD", "Billing", "Highlights", "Fact IDs"]
-    return _table("pricing", "Pricing", headers, rows, {"Monthly USD": "usd", "Highlights": "long"})
-
-
 def feature_matrix_table(report: ResearchReport) -> Table:
     """Features as rows, competitors as columns, yes/partial/no/unknown cells."""
     features, competitors, cells = matrix_axes(report)
@@ -820,232 +683,3 @@ def facts_table(report: ResearchReport) -> Table:
         "Verification notes": "long",
     }
     return _table("facts", "Facts", headers, rows, kinds)
-
-
-def swot_table(report: ResearchReport) -> Table:
-    """One row per SWOT insight (long format, easy to filter)."""
-    facts = fact_index(report)
-    rows = []
-    for swot in report.swots:
-        for quadrant, items in (
-            ("Strength", swot.strengths),
-            ("Weakness", swot.weaknesses),
-            ("Opportunity", swot.opportunities),
-            ("Threat", swot.threats),
-        ):
-            for ins in items:
-                conf = insight_confidence(ins, facts)
-                rows.append(
-                    [
-                        swot.subject,
-                        quadrant,
-                        ins.text,
-                        "Inferred" if ins.inferred else "Fact-backed",
-                        round(conf, 3) if conf is not None else "",
-                        ", ".join(ins.fact_ids),
-                    ]
-                )
-    headers = ["Subject", "Quadrant", "Insight", "Basis", "Confidence", "Fact IDs"]
-    return _table("swot", "SWOT", headers, rows, {"Insight": "long", "Confidence": "percent"})
-
-
-def risks_table(report: ResearchReport) -> Table:
-    """Risk register sorted by likelihood x impact."""
-    rows = [
-        [
-            r.id,
-            RISK_CATEGORY_LABELS.get(r.category, r.category),
-            r.title,
-            r.description,
-            clamp_int(r.likelihood, 1, 5),
-            clamp_int(r.impact, 1, 5),
-            risk_score(r),
-            risk_band(risk_score(r)),
-            r.mitigation,
-            r.owner,
-            join(r.related_competitors),
-            ", ".join(r.fact_ids),
-        ]
-        for r in sorted_risks(report)
-    ]
-    headers = [
-        "Risk ID",
-        "Category",
-        "Title",
-        "Description",
-        "Likelihood (1-5)",
-        "Impact (1-5)",
-        "Score",
-        "Band",
-        "Mitigation",
-        "Owner",
-        "Related competitors",
-        "Fact IDs",
-    ]
-    kinds: dict[str, ColumnKind] = {
-        "Description": "long",
-        "Mitigation": "long",
-        "Likelihood (1-5)": "int",
-        "Impact (1-5)": "int",
-        "Score": "int",
-    }
-    return _table("risks", "Risks", headers, rows, kinds)
-
-
-def recommendations_table(report: ResearchReport) -> Table:
-    """Recommendations ordered by priority."""
-    rows = [
-        [
-            i,
-            r.title,
-            r.priority,
-            clamp_int(r.impact, 1, 5),
-            clamp_int(r.effort, 1, 5),
-            r.rationale,
-            ", ".join(r.fact_ids),
-        ]
-        for i, r in enumerate(sorted_recommendations(report), 1)
-    ]
-    headers = ["#", "Recommendation", "Priority", "Impact (1-5)", "Effort (1-5)", "Rationale", "Fact IDs"]
-    kinds: dict[str, ColumnKind] = {"#": "int", "Impact (1-5)": "int", "Effort (1-5)": "int", "Rationale": "long"}
-    return _table("recommendations", "Recommendations", headers, rows, kinds)
-
-
-def battlecards_table(report: ResearchReport) -> Table:
-    """Battlecards in long format: competitor / section / item / detail."""
-    rows: list[list[object]] = []
-    for card in report.battlecards:
-        name = card.competitor
-        if card.one_liner:
-            rows.append([name, "One-liner", card.one_liner, ""])
-        rows += [[name, "Why we win", s, ""] for s in card.why_we_win]
-        rows += [[name, "Their strengths", s, ""] for s in card.their_strengths]
-        rows += [[name, "Their weaknesses", s, ""] for s in card.their_weaknesses]
-        rows += [[name, "Landmine question", s, ""] for s in card.landmines]
-        rows += [[name, "Objection", o.objection, o.response] for o in card.objections]
-        if card.pricing_talk_track:
-            rows.append([name, "Pricing talk track", card.pricing_talk_track, ""])
-        if card.fact_ids:
-            rows.append([name, "Evidence", ", ".join(card.fact_ids), ""])
-    headers = ["Competitor", "Section", "Item", "Detail"]
-    return _table("battlecards", "Battlecards", headers, rows, {"Item": "long", "Detail": "long"})
-
-
-def sources_table(report: ResearchReport) -> Table:
-    """Sources ranked by how many facts cite them."""
-    rows = [
-        [s.domain, s.title or "", s.url, s.source_type, s.published or "", round(s.reliability, 3), s.fact_count]
-        for s in sorted_sources(report)
-    ]
-    headers = ["Domain", "Title", "URL", "Type", "Published", "Reliability", "Facts cited"]
-    kinds: dict[str, ColumnKind] = {"URL": "url", "Reliability": "percent", "Facts cited": "int", "Title": "long"}
-    return _table("sources", "Sources", headers, rows, kinds)
-
-
-def quality_table(report: ResearchReport) -> Table:
-    """Run metrics, per-model usage and stage reviews in one filterable sheet."""
-    m = report.metrics
-    stats = verification_stats(report)
-    lookup = {x.key: x for x in key_metrics(report)}
-    run_rows: list[tuple[str, float | int, str]] = [
-        ("LLM calls", m.llm_calls, ""),
-        ("LLM failures", m.llm_failures, ""),
-        ("Cache hits", m.cache_hits, ""),
-        ("Tokens in", m.tokens_in, ""),
-        ("Tokens out", m.tokens_out, ""),
-        ("Searches", m.searches, ""),
-        ("Pages fetched", m.pages_fetched, ""),
-        ("Duration (s)", round(m.duration_s, 1), ""),
-        ("Facts total", stats.total, ""),
-        ("Facts usable", stats.usable, "supported + partial"),
-        ("Facts rejected", stats.failed, "unsupported + contradicted + rejected"),
-        ("Verification rate (%)", round(lookup["verification_rate"].value * 100, 1), lookup["verification_rate"].note),
-        ("Grounding rate (%)", round(lookup["grounding_rate"].value * 100, 1), lookup["grounding_rate"].note),
-        ("Coverage (%)", round(m.coverage * 100, 1), lookup["coverage"].note),
-        ("Avg QA score (0-10)", round(lookup["avg_qa_score"].value, 2), ""),
-        ("Quality score (0-100)", round(m.quality_score, 1), ""),
-        ("Estimated paid-API cost (USD)", round(m.estimated_paid_cost_usd, 2), "Same tokens on a paid frontier API"),
-        ("Actual cost (USD)", round(m.actual_cost_usd, 2), ""),
-        ("Paid-API cost avoided (USD)", round(lookup["cost_avoided"].value, 2), ""),
-    ]
-    rows: list[list[object]] = [["Run metrics", label, value, "", "", "", "", "", "", note] for label, value, note in run_rows]
-    for u in sorted(m.model_usage, key=lambda x: -x.calls):
-        avg_latency = round(u.latency_ms_total / u.calls) if u.calls else ""
-        rows.append(
-            [
-                "Model usage",
-                u.model_id,
-                "",
-                u.calls,
-                u.failures,
-                u.cache_hits,
-                u.tokens_in,
-                u.tokens_out,
-                avg_latency,
-                f"Roles: {join(u.roles, ', ')}" if u.roles else "",
-            ]
-        )
-    for r in report.reviews:
-        note = [f"{r.verdict.upper()}", f"reviewer: {r.reviewer}"]
-        if r.issues:
-            note.append(f"issues: {join(r.issues)}")
-        if r.suggestions:
-            note.append(f"suggestions: {join(r.suggestions)}")
-        rows.append(
-            ["Stage review", f"{r.stage} (attempt {r.attempt})", round(r.score, 2), "", "", "", "", "", "", "; ".join(note)]
-        )
-    headers = [
-        "Section",
-        "Item",
-        "Value",
-        "Calls",
-        "Failures",
-        "Cache hits",
-        "Tokens in",
-        "Tokens out",
-        "Avg latency (ms)",
-        "Notes",
-    ]
-    kinds: dict[str, ColumnKind] = {
-        "Calls": "int",
-        "Failures": "int",
-        "Cache hits": "int",
-        "Tokens in": "int",
-        "Tokens out": "int",
-        "Avg latency (ms)": "int",
-        "Notes": "long",
-    }
-    return _table("quality", "Quality", headers, rows, kinds)
-
-
-def org_chart_table(report: ResearchReport) -> Table:
-    """Agents grouped by department."""
-    rows = [
-        [dept, a.key, a.title, a.mission, join(a.models_used, ", ")]
-        for dept, agents in departments(report).items()
-        for a in agents
-    ]
-    headers = ["Department", "Agent", "Title", "Mission", "Models used"]
-    return _table("org_chart", "Org Chart", headers, rows, {"Mission": "long", "Models used": "long"})
-
-
-TABLE_BUILDERS: dict[str, Callable[[ResearchReport], Table]] = {
-    "summary": summary_table,
-    "competitors": competitors_table,
-    "pricing": pricing_table,
-    "feature_matrix": feature_matrix_table,
-    "facts": facts_table,
-    "swot": swot_table,
-    "risks": risks_table,
-    "recommendations": recommendations_table,
-    "battlecards": battlecards_table,
-    "sources": sources_table,
-    "quality": quality_table,
-    "org_chart": org_chart_table,
-}
-TABLE_NAMES: tuple[str, ...] = tuple(TABLE_BUILDERS)
-
-
-def build_tables(report: ResearchReport) -> dict[str, Table]:
-    """Every named table, in canonical sheet order."""
-    return {name: builder(report) for name, builder in TABLE_BUILDERS.items()}

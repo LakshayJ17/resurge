@@ -79,10 +79,6 @@ class Settings:
     def models_file(self) -> Path:
         return self.config_dir / "models.yaml"
 
-    @property
-    def mcp_servers_file(self) -> Path:
-        return self.config_dir / "mcp_servers.yaml"
-
     def ensure_dirs(self) -> None:
         assert self.data_dir and self.reports_dir
         self.data_dir.mkdir(parents=True, exist_ok=True)

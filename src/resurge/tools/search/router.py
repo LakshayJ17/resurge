@@ -8,16 +8,15 @@ Fusion (k=60, written to ``SearchResult.score``) and de-duplicated by
 normalised URL. A single failing backend never raises; :class:`SearchError` is
 raised only when every attempted backend failed.
 
-Routing (``@premium`` = configured key-based APIs, ``@custom`` = MCP servers
-from the YAML config; anything else that supports the kind is appended).
-Unavailable backends are skipped - notably ``ddgs`` and ``google_news``, which
-are unofficial and need ``RESURGE_ALLOW_UNOFFICIAL_SEARCH=1``:
+Routing (anything else that supports the kind is appended). Unavailable
+backends are skipped - notably ``ddgs`` and ``google_news``, which are
+unofficial and need ``RESURGE_ALLOW_UNOFFICIAL_SEARCH=1``:
 
-* web:       @premium, @custom, ddgs, parallel_mcp
-* news:      google_news, ddgs (news), @premium, @custom, parallel_mcp
-* community: hackernews, ddgs (``site:reddit.com``), @premium, @custom, parallel_mcp
-* reference: wikipedia, @premium, @custom, ddgs, parallel_mcp
-* code:      github, @premium, @custom, ddgs, parallel_mcp
+* web:       ddgs, parallel_mcp
+* news:      google_news, ddgs (news), parallel_mcp
+* community: hackernews, ddgs (``site:reddit.com``), parallel_mcp
+* reference: wikipedia, ddgs, parallel_mcp
+* code:      github, ddgs, parallel_mcp
 """
 
 from __future__ import annotations
@@ -35,37 +34,26 @@ from .base import KINDS, SearchBackend, SearchError, normalize_timelimit
 
 log = logging.getLogger(__name__)
 
-PREMIUM_ORDER = ("tavily", "exa", "serper", "brave", "jina", "searxng")
 ROUTES: dict[str, tuple[str, ...]] = {
-    "web": ("@premium", "@custom", "ddgs", "parallel_mcp"),
-    "news": ("google_news", "ddgs", "@premium", "@custom", "parallel_mcp"),
-    "community": ("hackernews", "ddgs", "@premium", "@custom", "parallel_mcp"),
-    "reference": ("wikipedia", "@premium", "@custom", "ddgs", "parallel_mcp"),
-    "code": ("github", "@premium", "@custom", "ddgs", "parallel_mcp"),
+    "web": ("ddgs", "parallel_mcp"),
+    "news": ("google_news", "ddgs", "parallel_mcp"),
+    "community": ("hackernews", "ddgs", "parallel_mcp"),
+    "reference": ("wikipedia", "ddgs", "parallel_mcp"),
+    "code": ("github", "ddgs", "parallel_mcp"),
 }
 CACHE_NAMESPACE = "search"
 
 
 def default_backends() -> list[SearchBackend]:
-    """Every built-in backend (key-based ones report ``available() == False`` without keys).
-
-    MCP servers from YAML are *not* included - add ``load_mcp_backends(path)``.
-    """
-    from .brave import BraveBackend
+    """Every built-in backend (all free and keyless)."""
     from .ddgs_backend import DDGSBackend
-    from .exa import ExaBackend
     from .github import GitHubBackend
     from .google_news import GoogleNewsBackend
     from .hackernews import HackerNewsBackend
-    from .jina import JinaSearchBackend
     from .parallel_mcp import ParallelMCPBackend
-    from .searxng import SearxngBackend
-    from .serper import SerperBackend
-    from .tavily import TavilyBackend
     from .wikipedia import WikipediaBackend
 
     return [
-        TavilyBackend(), ExaBackend(), SerperBackend(), BraveBackend(), JinaSearchBackend(), SearxngBackend(),
         DDGSBackend(), ParallelMCPBackend(),
         GoogleNewsBackend(), HackerNewsBackend(), WikipediaBackend(), GitHubBackend(),
     ]
@@ -173,13 +161,7 @@ class SearchRouter:
             ordered.extend(b for b in items if b not in ordered)
 
         for token in ROUTES.get(kind, ROUTES["web"]):
-            if token == "@premium":
-                premium = [b for b in pool if b.tier == "premium"]
-                add(sorted(premium, key=lambda b: PREMIUM_ORDER.index(b.name) if b.name in PREMIUM_ORDER else len(PREMIUM_ORDER)))
-            elif token == "@custom":
-                add([b for b in pool if b.tier == "custom"])
-            else:
-                add([b for b in pool if b.name == token])
+            add([b for b in pool if b.name == token])
         add(pool)
         return ordered
 

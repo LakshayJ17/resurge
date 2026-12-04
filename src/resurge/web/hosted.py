@@ -50,6 +50,7 @@ import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from typing import Literal
 from urllib.parse import quote, urlparse
 
 import httpx
@@ -57,7 +58,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.concurrency import run_in_threadpool
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from .. import guardrails as G
 from ..config import load_settings
@@ -66,13 +67,28 @@ from ..schemas import Depth, ResearchBrief, ResearchReport
 from ..storage import Storage
 from . import sample as sample_report
 from .accounts import AccountError, Accounts, RateLimiter, TokenBucket, User, canonical_email, start_of_day
-from .app import ChatRequest
 from .captcha import DEFAULT_MAX_NUMBER, ProofOfWork
 from .discovery import (INDEXNOW_KEY_PATH, PUBLIC_PAGES, SAMPLE_PAGE, announce, indexnow_key, llms_txt, robots_txt,
                         sitemap_xml)
 from .progress import PHASES, depth_of, summarize
 
 log = logging.getLogger(__name__)
+
+# Report pages are served next to the API, so they get a second CSP layer: only the scripts Resurge itself writes may
+# run (the Ask page, the report's print button, and the Ask script of reports from earlier versions).
+LEGACY_SCRIPT_HASHES = ("sha256-27TzDfke4dLEUUH2Ju9MtSuDv4z7HHjk0XDZKs3Rnww=",)
+
+
+def _report_csp() -> str:
+    from ..outputs.ask_page import ASK_HASH
+    from ..outputs.html_report import SCRIPT_HASH
+
+    allowed = " ".join(f"'{h}'" for h in (ASK_HASH, *LEGACY_SCRIPT_HASHES, SCRIPT_HASH.strip(chr(39))))
+    return ("default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; connect-src 'self'; "
+            f"script-src {allowed}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+
+
+REPORT_CSP = _report_csp()
 COOKIE = "resurge_session"
 SECURE_COOKIE = "__Host-resurge_session"  # browsers only accept it over HTTPS, host-only, path=/
 MAX_BODY = 64 * 1024
@@ -84,7 +100,7 @@ STATUS_TEXT = {"queued": "Waiting in line", "running": "Researching", "done": "R
 DOWNLOADS = {"report.pdf": "Full report (PDF)", "report.pptx": "Slide deck"}
 # What a web run produces: the report page, the PDF and the slides, plus the data the app itself reads (report.json,
 # the Ask page). No Markdown: nobody downloads it from the web app.
-HOSTED_FORMATS = {"charts", "html", "pdf", "pptx", "json", "site"}
+HOSTED_FORMATS = {"charts", "html", "pdf", "pptx", "json", "ask"}
 NO_STORE = {"Cache-Control": "no-store"}
 PICTURES = {".png", ".webp", ".avif", ".jpg", ".jpeg", ".gif", ".svg", ".ico"}
 SECURITY_HEADERS = {"X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin", "X-Frame-Options": "DENY",
@@ -280,6 +296,23 @@ class DeleteBody(BaseModel):
     confirm: str = Field("", max_length=50)
 
 
+class ChatTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(..., max_length=4000)
+
+
+class ChatRequest(BaseModel):
+    question: str = Field(..., min_length=1, max_length=500)
+    history: list[ChatTurn] = Field(default_factory=list, max_length=8)
+
+    @field_validator("question")
+    @classmethod
+    def _not_blank(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("question must not be empty")
+        return v
+
+
 class AnalysisBody(BaseModel):
     company: str = Field("", max_length=400)
     competitors: str = Field("", max_length=1000)
@@ -440,8 +473,7 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
         except Exception as e:  # noqa: BLE001
             log.warning("could not drop the chat index of %s: %s", run_id, type(e).__name__)
 
-    from .app import report_csp as _report_csp
-    report_csp = _report_csp()
+    report_csp = REPORT_CSP
 
     # ---------------------------------------------------------------- engine
     async def worker() -> None:
@@ -947,14 +979,15 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
             d = Path(row["report_dir"]) if row.get("report_dir") else None
             if d and (d / "report.json").is_file():
                 rep = ResearchReport.model_validate_json((d / "report.json").read_text())
-                has_site = (d / "site" / "index.html").is_file()
+                has_site = (d / "site" / "index.html").is_file()  # runs made before ask.html existed
                 out["summary"] = {"headline": rep.executive_summary.headline, "summary": rep.executive_summary.summary,
                                   "competitors": [c.name for c in rep.competitors],
                                   "facts": rep.metrics.facts_usable, "quality": rep.metrics.quality_score}
-                # the long report page is the report; runs made before it existed fall back to the old site
+                # runs made before report.html existed fall back to their old site
                 out["report_url"] = (f"/a/{run_id}/report.html" if (d / "report.html").is_file()
                                      else f"/a/{run_id}/site/index.html" if has_site else None)
-                out["ask_url"] = f"/a/{run_id}/site/ask.html" if has_site else None
+                out["ask_url"] = (f"/a/{run_id}/ask.html" if (d / "ask.html").is_file()
+                                  else f"/a/{run_id}/site/ask.html" if has_site else None)
                 out["pdf_url"] = f"/a/{run_id}/report.pdf" if (d / "report.pdf").is_file() else None
                 out["files"] = [{"label": label, "href": f"/a/{run_id}/{name}"} for name, label in DOWNLOADS.items()
                                 if (d / name).is_file()]

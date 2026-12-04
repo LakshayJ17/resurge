@@ -4,9 +4,7 @@
 runs in isolation: a failure is logged and recorded as ``"<fmt>_error"`` while
 the remaining formats are still produced. Builder modules are imported lazily,
 so importing this package is cheap and a missing optional dependency only
-affects its own format. (``notify`` is imported eagerly: the package exports a
-function with the same name as its submodule, and a lazy submodule import
-would rebind the package attribute to the module.)
+affects its own format.
 """
 
 from __future__ import annotations
@@ -15,18 +13,17 @@ import logging
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 
-from resurge.outputs.notify import notify
 from resurge.schemas import ResearchReport
 
 log = logging.getLogger(__name__)
 
-ALL_FORMATS: tuple[str, ...] = ("charts", "site", "html", "md", "pdf", "pptx", "json", "gsheets")
-DEFAULT_FORMATS: frozenset[str] = frozenset(f for f in ALL_FORMATS if f != "gsheets")
-_NEEDS_CHARTS = {"charts", "site", "html", "md", "pdf", "pptx"}
+ALL_FORMATS: tuple[str, ...] = ("charts", "html", "pdf", "pptx", "json", "ask")
+DEFAULT_FORMATS: frozenset[str] = frozenset(ALL_FORMATS)
+_NEEDS_CHARTS = {"charts", "html", "pdf", "pptx"}
 
 FILE_NAMES: dict[str, str] = {
     "html": "report.html",
-    "md": "report.md",
+    "ask": "ask.html",
     "pdf": "report.pdf",
     "pptx": "report.pptx",
 }
@@ -54,24 +51,17 @@ def build_pdf(report: ResearchReport, path: Path, charts: Mapping[str, Path | st
 
 
 def build_html(report: ResearchReport, path: Path, charts: Mapping[str, Path | str] | None = None) -> Path:
-    """Write the self-contained offline HTML report."""
+    """Write the report: one self-contained HTML page."""
     from resurge.outputs.html_report import build_html as impl
 
     return impl(report, path, charts)
 
 
-def build_site(report: ResearchReport, out_dir: Path, charts: Mapping[str, Path | str] | None = None,
-               downloads: Mapping[str, str] | None = None) -> Path:
-    """Write the multi-page report site (index + one page per topic and competitor); returns ``index.html``."""
-    from resurge.outputs.site import build_site as impl
-    return impl(report, out_dir, charts, downloads)
+def build_ask(report: ResearchReport, path: Path) -> Path:
+    """Write the "Ask the research" chat page."""
+    from resurge.outputs.ask_page import build_ask as impl
 
-
-def build_markdown(report: ResearchReport, path: Path, charts: Mapping[str, Path | str] | None = None) -> Path:
-    """Write the GitHub-flavoured Markdown report."""
-    from resurge.outputs.markdown import build_markdown as impl
-
-    return impl(report, path, charts)
+    return impl(report, path)
 
 
 def export_json(report: ResearchReport, out_dir: Path) -> dict[str, Path]:
@@ -81,17 +71,10 @@ def export_json(report: ResearchReport, out_dir: Path) -> dict[str, Path]:
     return impl(report, out_dir)
 
 
-def publish_gsheets(report: ResearchReport) -> str:
-    """Publish the tables to a new Google Sheet; returns its URL (needs service-account env vars)."""
-    from resurge.outputs.gsheets import publish_gsheets as impl
-
-    return impl(report)
-
-
 def _normalise(formats: Iterable[str] | None) -> tuple[list[str], list[str]]:
     """(known formats in canonical order, unknown names)."""
     wanted = set(DEFAULT_FORMATS) if formats is None else {str(f).strip().lower() for f in formats}
-    aliases = {"markdown": "md", "ppt": "pptx", "sheets": "gsheets"}
+    aliases = {"ppt": "pptx"}
     wanted = {aliases.get(f, f) for f in wanted if f}
     return [f for f in ALL_FORMATS if f in wanted], sorted(wanted - set(ALL_FORMATS))
 
@@ -101,7 +84,7 @@ def publish_all(
 ) -> dict[str, Path | str]:
     """Build the requested deliverables into ``out_dir``.
 
-    ``formats`` ⊆ ``ALL_FORMATS``; ``None`` means everything except "gsheets".
+    ``formats`` ⊆ ``ALL_FORMATS``; ``None`` means everything.
     Returns ``{format: path_or_url}``; a failed builder is logged and reported
     as ``{"<fmt>_error": "<message>"}`` without stopping the rest.
     """
@@ -134,12 +117,9 @@ def publish_all(
     def make_json() -> None:
         results["json"] = export_json(report, out)["json"]
 
-    def make_gsheets() -> None:
-        results["gsheets"] = publish_gsheets(report)
-
     file_builders: dict[str, Callable[[Path], Path]] = {
-        "md": lambda path: build_markdown(report, path, charts),
         "html": lambda path: build_html(report, path, charts),
+        "ask": lambda path: build_ask(report, path),
         "pdf": lambda path: build_pdf(report, path, charts),
         "pptx": lambda path: build_pptx(report, path, charts),
     }
@@ -150,19 +130,10 @@ def publish_all(
 
         return action
 
-    for fmt in ("json", "md", "html", "pdf", "pptx", "gsheets"):
+    for fmt in ("json", "html", "ask", "pdf", "pptx"):
         if fmt in selected:
-            run(fmt, make_json if fmt == "json" else make_gsheets if fmt == "gsheets" else make_file(fmt))
+            run(fmt, make_json if fmt == "json" else make_file(fmt))
 
-    def make_site() -> None:  # last, so it can link the other deliverables
-        labels = {"pdf": "Full report (.pdf)", "pptx": "Slide deck (.pptx)", "html": "One-page print version (.html)",
-                  "md": "Markdown (.md)", "json": "Raw data (.json)"}
-        downloads = {label: f"../{Path(str(results[k])).name}" for k, label in labels.items()
-                     if k in results and Path(str(results[k])).is_file()}
-        results["site"] = build_site(report, out / "site", charts, downloads)
-
-    if "site" in selected:
-        run("site", make_site)
     return results
 
 
@@ -171,12 +142,9 @@ __all__ = [
     "DEFAULT_FORMATS",
     "build_charts",
     "build_pdf",
+    "build_ask",
     "build_html",
-    "build_site",
-    "build_markdown",
     "build_pptx",
     "export_json",
-    "notify",
     "publish_all",
-    "publish_gsheets",
 ]

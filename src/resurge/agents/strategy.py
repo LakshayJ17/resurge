@@ -61,8 +61,7 @@ class MarketScout(Agent):
         results = results[:28]
         if not results:
             raise RuntimeError(
-                "Competitor discovery found no search results. Check your internet connection, add a free official "
-                "search key (TAVILY_API_KEY, BRAVE_API_KEY or EXA_API_KEY) for more reliable search, or pass "
+                "Competitor discovery found no search results. Check your internet connection or pass "
                 "--competitors explicitly.")
         user = (
             f"Target: {b.target} - {b.target_description or ctx.target_kind}. Industry: {b.industry or 'unknown'}. "

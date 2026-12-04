@@ -20,7 +20,7 @@ Four ways in, one engine. Agents never call a model or the web directly: every m
 flowchart TB
   subgraph IN["Ways in"]
     direction LR
-    CLI["CLI<br/>resurge run, resurge chat"] ~~~ DASH["Local dashboard<br/>resurge ui"] ~~~ WEB["Hosted web app<br/>resurge serve"] ~~~ MCPS["MCP server<br/>resurge mcp"]
+    CLI["CLI<br/>resurge run, resurge chat"] ~~~ WEB["Hosted web app<br/>resurge serve"] ~~~ MCPS["MCP server<br/>resurge mcp"]
   end
 
   IN --> CHECK["Input checks<br/>rules, Prompt Guard 2, policy model"]
@@ -42,12 +42,12 @@ flowchart TB
 ```
 
 Which checks run where: chat questions get every layer on every surface. Research requests get every layer in the
-hosted app; the local dashboard and MCP server clean them and reject instruction-like text; the CLI is the operator's
+hosted app; the MCP server cleans them and reject instruction-like text; the CLI is the operator's
 own terminal and skips request checks. Web pages are screened separately by the Security Officer on every run.
 
 | Component | Code | What it does |
 |---|---|---|
-| CLI, dashboard, MCP server | [`cli.py`](../src/resurge/cli.py), [`web/app.py`](../src/resurge/web/app.py), [`mcp_server.py`](../src/resurge/mcp_server.py) | Start runs, follow progress, open reports, ask questions |
+| CLI, MCP server | [`cli.py`](../src/resurge/cli.py), [`mcp_server.py`](../src/resurge/mcp_server.py) | Start runs, follow progress, open reports, ask questions |
 | Website | [`frontend/`](../frontend) (React, Next.js) | Landing page and the app: sign-up, dashboard, progress, account, admin |
 | Hosted web app | [`web/hosted.py`](../src/resurge/web/hosted.py), [`web/accounts.py`](../src/resurge/web/accounts.py) | JSON API, serves the website, accounts, sessions, daily limits, run queue, admin and audit log |
 | Input checks | [`input_guard.py`](../src/resurge/input_guard.py), [`guardrails.py`](../src/resurge/guardrails.py) | Shape and rule checks, Prompt Guard 2, acceptable-use policy model, output checks |
@@ -56,10 +56,10 @@ own terminal and skips request checks. Web pages are screened separately by the 
 | Validation | [`agents/quality.py`](../src/resurge/agents/quality.py), [`text.py`](../src/resurge/text.py) | Quote grounding, citation integrity, confidence scores, QA gates, BM25 |
 | Model gateway | [`llm/gateway.py`](../src/resurge/llm/gateway.py), [`llm/ratelimit.py`](../src/resurge/llm/ratelimit.py), [`llm/registry.py`](../src/resurge/llm/registry.py), [`config/models.yaml`](../config/models.yaml) | Picks a model per call, enforces quotas, fails over, repairs JSON, caches |
 | Budget | [`budget.py`](../src/resurge/budget.py) | Per-run limits for model calls, searches and pages, with a reserve for analysis |
-| Search | [`tools/search/`](../src/resurge/tools/search/) | Parallel MCP, Hacker News, Wikipedia, GitHub, plus Tavily, Exa, Jina, Serper, Brave, SearXNG when keyed |
+| Search | [`tools/search/`](../src/resurge/tools/search/) | Parallel MCP, Hacker News, Wikipedia, GitHub (all free, no keys) |
 | Fetching and compliance | [`tools/fetch.py`](../src/resurge/tools/fetch.py), [`tools/compliance.py`](../src/resurge/tools/compliance.py), [`tools/http.py`](../src/resurge/tools/http.py) | robots.txt, site-terms list, per-site throttle, circuit breaker, private-address blocking |
 | Web-content security | [`security.py`](../src/resurge/security.py), [`agents/security_officer.py`](../src/resurge/agents/security_officer.py) | Hidden-text removal, injection quarantine, nonce fences, PII redaction |
-| Outputs | [`outputs/`](../src/resurge/outputs/) | HTML report, PDF, PowerPoint, report site, charts, Markdown, JSON, Sheets, alerts |
+| Outputs | [`outputs/`](../src/resurge/outputs/) | HTML report, chat page, PDF, PowerPoint, charts, JSON |
 | Chat | [`rag/`](../src/resurge/rag/) | Chunking, local embeddings, Qdrant, hybrid retrieval, cited answers |
 | Storage | [`storage.py`](../src/resurge/storage.py), [`cache.py`](../src/resurge/cache.py) | One SQLite file for caches, runs, events, quotas, reputations, knowledge base and playbooks |
 
@@ -102,7 +102,7 @@ flowchart TD
 | 8 QA | QA Reviewer | model (different family from the writer) | Rubric score; sends weak analysis back with concrete issues (1 revision at `standard`, 2 at `deep`) |
 | 9 Risk | Chief Risk Officer | model + code | Risk register, including research-quality and compliance risks |
 | 10 Enablement | Enablement Writer, CEO | model | Sales battlecards, executive summary |
-| 11 Publishing | Publishing Desk, Visualization Designer | code | HTML report, PDF, deck, report site, Markdown, JSON, charts, chat index |
+| 11 Publishing | Publishing Desk, Visualization Designer | code | HTML report, chat page, PDF, deck, JSON, charts, chat index |
 | 12 Learning | Retrospective Analyst, Playbook Curator | model + code | New lessons for the roles that failed, updated reputations |
 
 ## Inside one research round
@@ -173,7 +173,7 @@ specifics: seamless)*: the answer was rejected and rewritten, not lost.
 | | **Security & Compliance Officer** *(code + optional ML)* | Prompt-injection screening, PII redaction, robots.txt and site-terms enforcement | deterministic; Llama Prompt Guard 2 (Groq, free) for borderline text |
 | Design & Comms | **Enablement Writer** | Sales battlecards and objection handling | Mistral Medium, Gemini 3.6 Flash, gpt-oss-120b |
 | | **Visualization Designer** *(code)* | Charts | None |
-| | **Publishing Desk** *(code)* | HTML report, PDF, deck, Markdown, JSON, Sheets, alerts | None |
+| | **Publishing Desk** *(code)* | HTML report, chat page, PDF, deck, JSON | None |
 | Learning & Development | **Retrospective Analyst** | Turns failures into lessons (ACE reflector) | gpt-oss-120b, Nemotron |
 | | **Playbook Curator** *(code)* | Dedupes, caps, prunes lessons; updates reputations | None |
 
@@ -247,8 +247,7 @@ flowchart LR
 | Research strategy | which domains yield verified facts for each dimension | Strategist adds `site:` queries for proven sources |
 | Playbooks (ACE, ICLR 2026) | Reflector reads concrete failures (rejected facts, QA issues, gaps, errors) | Curator stores lessons of up to 30 words **only for roles that actually failed this run**, deduplicated and capped at 12 per role. Helpful/harmful counters are tied to run-quality deltas. Retirement is **evidence-gated**: an LLM's opinion alone cannot delete a lesson with a good track record |
 
-`resurge learn` shows the playbook, the model leaderboard, source reputation and the quality trend. The dashboard has
-the same data. ACE's known weakness is learning from unreliable signals; here the validators supply the outcome
+`resurge learn` shows the playbook, the model leaderboard, source reputation and the quality trend. ACE's known weakness is learning from unreliable signals; here the validators supply the outcome
 signal.
 
 ## Staying free

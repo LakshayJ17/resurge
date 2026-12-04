@@ -2,7 +2,7 @@
 
 Everything an agent produces is one of these Pydantic models, so every hand-off
 between teams is schema-validated. The final deliverable is ``ResearchReport``;
-every output builder (deck, PDF, HTML, Markdown, Sheets) renders from it.
+every output builder (report page, PDF, deck) renders from it.
 
 Design rule: *no source, no claim*. Facts carry evidence IDs + an exact quote;
 analysis items (``Insight``) carry the fact IDs they are derived from.
@@ -140,7 +140,7 @@ class SearchResult(BaseModel):
     title: str = ""
     url: str
     snippet: str = ""
-    backend: str = ""  # ddgs, tavily, parallel_mcp, google_news, hn, wikipedia, github ...
+    backend: str = ""  # ddgs, parallel_mcp, google_news, hn, wikipedia, github ...
     kind: Literal["web", "news", "community", "reference", "code"] = "web"
     published: str | None = None
     rank: int = 0

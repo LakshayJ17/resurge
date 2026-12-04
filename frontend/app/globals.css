@@ -1,4 +1,4 @@
-/* Same design language as the generated report site (src/resurge/outputs/templates/site/style.css):
+/* Same design language as the generated report (src/resurge/outputs/templates/report.html.j2):
    warm paper background, ink text, serif headings, thin rules, one accent. Light and dark follow the system. */
 :root {
   color-scheme: light;

@@ -355,27 +355,7 @@ def test_rate_limiter_memory_is_bounded_and_fast():
     assert len(lim._hits) == 1000 and time.perf_counter() - t < 2  # noqa: SLF001
 
 
-# =========================================================================== local dashboard and MCP
-@pytest.fixture
-def dashboard(tmp_path, monkeypatch):
-    from fastapi.testclient import TestClient
-
-    from resurge.config import Settings
-    from resurge.web import app as dash
-
-    monkeypatch.setattr(dash, "load_settings", lambda: Settings(home=tmp_path))
-    return TestClient(dash.create_app(), base_url="http://127.0.0.1:8765")
-
-
-def test_local_dashboard_refuses_rebinding_and_cross_site_requests(dashboard):
-    body = {"target": "Victim Corp"}
-    assert dashboard.post("/api/runs", json=body, headers={"Host": "rebind.evil.example:8765",
-                                                          "Origin": "http://rebind.evil.example:8765"}).status_code == 421
-    assert dashboard.post("/api/runs", json=body, headers={"Origin": "https://evil.example"}).status_code == 403
-    assert dashboard.get("/api/org", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
-    assert dashboard.get("/api/runs").status_code == 200
-
-
+# =========================================================================== MCP
 def test_mcp_over_http_needs_the_token():
     from starlette.applications import Starlette
     from starlette.responses import PlainTextResponse
@@ -614,18 +594,6 @@ def test_dollar_signs_in_chart_labels_are_text(tmp_path):
     r.feature_matrix.features[0] = "AI $\\foo$ assistant"
     out = build_charts(r, tmp_path)
     assert "feature_matrix" in out and out["feature_matrix"].stat().st_size > 10_000
-
-
-def test_markdown_contents_escape_the_company_name():
-    from resurge.outputs.markdown import render_markdown
-    from resurge.sample_report import make_sample_report
-
-    r = make_sample_report()
-    r.brief.target = "Acme](javascript:alert(1)) <img src=x onerror=alert(1)>"
-    md = render_markdown(r)
-    import re
-
-    assert not re.search(r"(?<!\\)\]\(javascript:", md) and "<img src=x" not in md  # only escaped forms remain
 
 
 def test_live_feed_never_shows_server_paths():

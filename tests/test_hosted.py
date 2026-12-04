@@ -26,7 +26,7 @@ INLINE = "self.__next_f=[1]"  # stands in for the inline scripts a Next.js expor
 
 def fake_run_factory():
     async def fake_run(self, brief, *, run_id=None, **kw):
-        from resurge.outputs.site import build_site
+        from resurge.outputs import build_ask, build_html
 
         try:
             from tests.fixtures.sample_report import make_sample_report
@@ -40,7 +40,8 @@ def fake_run_factory():
         (out / "report.json").write_text(report.model_dump_json())
         (out / "report.pptx").write_bytes(b"deck")
         (out / "report.pdf").write_bytes(b"%PDF-1.4 full report")
-        build_site(report, out / "site")
+        build_html(report, out / "report.html")
+        build_ask(report, out / "ask.html")
         self.storage.update_run(run_id, status="done", report_dir=str(out), finished_at=time.time())
     return fake_run
 
@@ -265,14 +266,14 @@ def test_analysis_runs_and_only_its_owner_can_see_it(make_client):
         job = wait_done(app, run_id)
         assert job["status"] == "done"
         d = client.get(f"/api/analyses/{run_id}").json()
-        assert d["status"] == "done" and d["report_url"] == f"/a/{run_id}/site/index.html"
+        assert d["status"] == "done" and d["report_url"] == f"/a/{run_id}/report.html"
         assert d["summary"]["facts"] > 0 and {"label": "Slide deck", "href": f"/a/{run_id}/report.pptx"} in d["files"]
-        assert d["ask_url"].endswith("/site/ask.html") and d["pdf_url"] == f"/a/{run_id}/report.pdf"
+        assert d["ask_url"] == f"/a/{run_id}/ask.html" and d["pdf_url"] == f"/a/{run_id}/report.pdf"
         assert d["files"][0] == {"label": "Full report (PDF)", "href": f"/a/{run_id}/report.pdf"}
         pdf = client.get(d["pdf_url"])
         assert pdf.content.startswith(b"%PDF") and pdf.headers["content-type"] == "application/pdf"
         assert pdf.headers["content-disposition"] == 'attachment; filename="Nimbus-Notes-competitor-report.pdf"'
-        assert client.get(f"/a/{run_id}/site/index.html").status_code == 200
+        assert client.get(f"/a/{run_id}/report.html").status_code == 200
         assert client.get(f"/a/{run_id}/report.pptx").content == b"deck"
         assert client.get(f"/a/{run_id}/report.json").status_code == 404  # raw data stays private
         listed = client.get("/api/analyses").json()["jobs"]
@@ -280,11 +281,11 @@ def test_analysis_runs_and_only_its_owner_can_see_it(make_client):
         assert "brief" not in listed[0] and "ip" not in listed[0]
 
         client.post("/api/logout", headers=ORIGIN)
-        r = client.get(f"/a/{run_id}/site/index.html", follow_redirects=False)
-        assert r.status_code == 303 and r.headers["location"] == f"/login?next=/a/{run_id}/site/index.html"
+        r = client.get(f"/a/{run_id}/report.html", follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"] == f"/login?next=/a/{run_id}/report.html"
         signup(client, "eve@example.com")
         assert client.get(f"/api/analyses/{run_id}").status_code == 404
-        assert client.get(f"/a/{run_id}/site/index.html").status_code == 404
+        assert client.get(f"/a/{run_id}/report.html").status_code == 404
         assert client.post(f"/api/runs/{run_id}/chat", json={"question": "Hi?"}, headers=ORIGIN).status_code == 404
 
 
@@ -456,4 +457,4 @@ def test_the_long_report_is_the_report_and_only_pdf_and_slides_are_offered(make_
         assert d["report_url"] == f"/a/{run_id}/report.html"
         assert [f["label"] for f in d["files"]] == ["Full report (PDF)", "Slide deck"]
         assert client.get("/api/analyses").json()["jobs"][0]["report_url"] == f"/a/{run_id}/report.html"
-    assert seen["formats"] == hosted.HOSTED_FORMATS and not {"xlsx", "md", "gsheets"} & seen["formats"]
+    assert seen["formats"] == hosted.HOSTED_FORMATS and not {"xlsx", "md", "gsheets", "site"} & seen["formats"]

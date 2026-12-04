@@ -319,7 +319,7 @@ def test_redirect_hops_are_checked_too():
     assert client.event_hooks["request"] == [_guard_hook]  # httpx runs request hooks for every redirect hop
     with pytest.raises(BlockedAddressError):
         asyncio.run(_guard_hook(httpx.Request("GET", "http://169.254.169.254/latest/meta-data/")))
-    assert make_client(profile="api").event_hooks["request"] == []  # configured API hosts (e.g. local SearXNG)
+    assert make_client(profile="api").event_hooks["request"] == []  # fixed, known API hosts
 
 
 def test_fetcher_never_reads_cloud_metadata():

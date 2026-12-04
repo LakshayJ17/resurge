@@ -65,7 +65,7 @@ ORG: dict[str, AgentProfile] = {p.key: p for p in [
     AgentProfile("visualization", "Visualization Designer", COMMS, None,
                  "Turns structured findings into charts (pricing, features, positioning, risk, coverage)."),
     AgentProfile("publisher", "Publishing Desk", COMMS, None,
-                 "Ships the report page, PDF, slide deck (PPTX), Markdown, JSON, Google Sheets and alerts."),
+                 "Ships the report page, chat page, PDF, slide deck (PPTX) and JSON."),
     AgentProfile("reflector", "Retrospective Analyst", LEARNING, "reflector",
                  "Turns validator feedback and run telemetry into reusable lessons (ACE reflector)."),
     AgentProfile("curator", "Playbook Curator", LEARNING, None,

@@ -64,30 +64,25 @@ def test_minimal_report_still_builds(tmp_path):
     assert out.read_bytes().startswith(b"%PDF")
 
 
-def test_pdf_is_a_default_deliverable_and_listed_on_the_site(tmp_path):
+def test_pdf_is_a_default_deliverable(tmp_path):
     from resurge.outputs import DEFAULT_FORMATS, publish_all
 
     assert "pdf" in DEFAULT_FORMATS
-    res = publish_all(make_sample_report(), tmp_path, {"pdf", "site"})
+    res = publish_all(make_sample_report(), tmp_path, {"pdf"})
     assert res["pdf"].name == "report.pdf" and res["pdf"].is_file()
-    assert "../report.pdf" in (tmp_path / "site" / "about.html").read_text()
 
 
-def test_site_and_markdown_open_with_an_introduction_to_the_client(tmp_path):
+def test_report_answers_the_clients_questions(tmp_path):
     from resurge.outputs import publish_all
 
     report = make_sample_report()
     report.executive_summary.scope = "Most evidence covers the consumer business."
     report.executive_summary.answers = [QuestionAnswer(question="Who is cheapest?", answer="Sprout Wiki.",
                                                        fact_ids=[], answered=False)]
-    publish_all(report, tmp_path, {"site", "md"})
-    target = report.brief.target
-    index = (tmp_path / "site" / "index.html").read_text()
-    assert f"About {target}" in index and "Most evidence covers the consumer business." in index
-    assert "Your questions" in index and "not answered by the research" in index
-    md = (tmp_path / "report.md").read_text()
-    assert md.index(f"## About {target}") < md.index("## Executive summary")
-    assert "### Answers to your questions" in md
+    publish_all(report, tmp_path, {"html"})
+    page = (tmp_path / "report.html").read_text()
+    assert "Most evidence covers the consumer business." in page
+    assert "Answers to your questions" in page and "not answered by the research" in page
 
 
 def test_one_battlecard_per_competitor_keeps_the_complete_one():

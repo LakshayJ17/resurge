@@ -387,45 +387,6 @@ async def test_rag_unavailable_when_deps_missing(env, monkeypatch):
 # interfaces
 # --------------------------------------------------------------------------- #
 @needs_qdrant
-def test_web_chat_endpoints(env, monkeypatch):
-    pytest.importorskip("fastapi")
-    from fastapi.testclient import TestClient
-
-    from resurge.web.app import create_app
-
-    r = make_sample_report()
-    register(env, r)
-    pending = make_minimal_report().model_copy(update={"run_id": "run-pending"})
-    Storage(env.db_path).create_run("run-pending", "X", {})
-    llm = FakeLLM()
-
-    async def fake_gateway(settings, run_id):
-        return llm
-
-    monkeypatch.setattr(rag, "make_gateway", fake_gateway)
-    client = TestClient(create_app(), base_url="http://127.0.0.1:8765")  # the dashboard answers local names only
-    base = f"/api/runs/{r.run_id}/chat"
-    assert client.get(base + "/status").json() == {"indexed": False, "chunks": 0, "backend": "qdrant-local"}
-    res = client.post(base, json={"question": "What does Atlas Docs charge?",
-                                  "history": [{"role": "user", "content": "hi"}]})
-    assert res.status_code == 200 and set(res.json()) == CHAT_KEYS and res.json()["grounded"]
-    assert res.headers["cache-control"] == "no-store"
-    st = client.get(base + "/status").json()
-    assert st["indexed"] and st["chunks"] == len(build_chunks(r))
-    for bad in ({"question": ""}, {"question": "   "}, {"question": "x" * 501}, {},
-                {"question": "ok?", "history": [{"role": "user", "content": "a"}] * 9},
-                {"question": "ok?", "history": [{"role": "system", "content": "a"}]}):
-        assert client.post(base, json=bad).status_code == 422, bad
-    assert client.post("/api/runs/nope/chat", json={"question": "hi?"}).status_code == 404
-    assert client.get("/api/runs/nope/chat/status").status_code == 404
-    assert client.post("/api/runs/run-pending/chat", json={"question": "hi?"}).status_code == 409
-    assert client.post(base, json={"question": "hi?"}, headers={"Origin": "https://evil.example"}).status_code == 403
-    monkeypatch.setattr(rag, "available", lambda: False)
-    res = client.post(base, json={"question": "hi?"})
-    assert res.status_code == 503 and "pip install" in res.json()["detail"]
-    assert pending.run_id == "run-pending"
-
-
 async def test_mcp_exposes_ask_research():
     from resurge.mcp_server import build_server
 

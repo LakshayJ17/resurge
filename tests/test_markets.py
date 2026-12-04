@@ -432,12 +432,11 @@ def sample_with_investors():
 
 
 def test_every_format_has_the_investor_section(tmp_path):
-    from resurge.outputs import build_html, build_markdown, build_pdf, build_site
+    from resurge.outputs import build_html, build_pdf
 
     report, comp = sample_with_investors()
-    index = build_site(report, tmp_path / "site")
-    page = (tmp_path / "site" / "investors.html").read_text()
-    assert 'href="investors.html"' in index.read_text()
+    page = build_html(report, tmp_path / "r.html").read_text()
+    assert 'id="investors"' in page
     assert "https://www.google.com/finance/quote/TEAM:NASDAQ" in page and "$181.50 (+1.2%) on 2026-11-27" in page
     assert "$6.57 bn" in page and "+26%" in page and "3 insider trading reports" in page
     assert "not investment advice" in page
@@ -445,13 +444,6 @@ def test_every_format_has_the_investor_section(tmp_path):
     assert "Quarterly revenue" in page and "2026-09-30" in page and "+32% → +28% → +24%" in page
     assert "total minus the first three quarters" in page
     assert "<b>" not in page.split("through its parent")[1][:60]  # a Wikidata label is text, never markup
-    md = build_markdown(report, tmp_path / "r.md").read_text()
-    assert "## For investors" in md and "[Nasdaq: TEAM](https://www.google.com/finance/quote/TEAM:NASDAQ)" in md
-    assert "### Profit and cash" in md and "### Quarterly revenue" in md and "+32% → +28% → +24%" in md
-    assert "not investment advice" in md
-    html = build_html(report, tmp_path / "r.html").read_text()
-    assert 'id="investors"' in html and "not investment advice" in html
-    assert "Profit and cash" in html and "+32% → +28% → +24%" in html
     assert build_pdf(report, tmp_path / "r.pdf").stat().st_size > 10_000
     from pptx import Presentation
 
@@ -465,13 +457,12 @@ def test_every_format_has_the_investor_section(tmp_path):
 
 
 def test_no_investor_page_when_nothing_is_listed(tmp_path):
-    from resurge.outputs import build_site
+    from resurge.outputs import build_html
     from resurge.sample_report import make_sample_report
 
     report = make_sample_report()
     report.investors = InvestorView(companies=[InvestorProfile(company=report.brief.target, is_target=True)])
-    build_site(report, tmp_path / "site")
-    assert not (tmp_path / "site" / "investors.html").exists()
+    assert 'id="investors"' not in build_html(report, tmp_path / "r.html").read_text()
 
 
 def test_the_chat_can_answer_from_the_investor_data_and_refuses_advice():

@@ -1,6 +1,6 @@
 """Shared MCP-client plumbing (``mcp`` 2.x) for MCP-backed search/fetch tools.
 
-* :class:`MCPServerSpec` describes a server reachable over streamable HTTP, SSE or stdio.
+* :class:`MCPServerSpec` describes a server reachable over streamable HTTP.
 * :class:`MCPConnection` keeps one live session in a dedicated *owner task*
   (anyio scopes must be entered and exited by the same task), so many
   concurrent callers can share it; it closes itself after an idle period.
@@ -18,9 +18,7 @@ import contextlib
 import hashlib
 import json
 import logging
-import os
 import re
-import sys
 import time
 from collections.abc import Iterable, Mapping, Sequence
 from contextlib import AsyncExitStack
@@ -29,9 +27,7 @@ from typing import Any, Literal
 
 import anyio
 import httpx2
-from mcp import Client, StdioServerParameters
-from mcp.client.sse import sse_client
-from mcp.client.stdio import stdio_client
+from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 from mcp.types import Implementation
 
@@ -40,7 +36,7 @@ from .http import BOT_VERSION, LoopLocal, user_agent
 log = logging.getLogger(__name__)
 
 _CLIENT_INFO = Implementation(name="ResurgeBot", version=BOT_VERSION)
-Transport = Literal["http", "sse", "stdio"]
+Transport = Literal["http"]
 
 
 class MCPBridgeError(Exception):
@@ -63,30 +59,18 @@ class MCPServerSpec:
     transport: Transport = "http"
     url: str | None = None
     headers: tuple[tuple[str, str], ...] = ()
-    command: str | None = None
-    args: tuple[str, ...] = ()
-    env: tuple[tuple[str, str], ...] = ()
-    cwd: str | None = None
     connect_timeout_s: float = 15.0
     call_timeout_s: float = 60.0
     idle_timeout_s: float = 300.0
-    log_stderr: bool = False
 
     @classmethod
     def http(cls, name: str, url: str, headers: Mapping[str, str] | None = None, **kw: Any) -> MCPServerSpec:
         return cls(name=name, transport="http", url=url, headers=tuple(sorted((headers or {}).items())), **kw)
 
-    @classmethod
-    def stdio(
-        cls, name: str, command: str, args: Sequence[str] = (), env: Mapping[str, str] | None = None, **kw: Any
-    ) -> MCPServerSpec:
-        return cls(name=name, transport="stdio", command=command, args=tuple(args),
-                   env=tuple(sorted((env or {}).items())), **kw)
-
     @property
     def key(self) -> str:
         """Pool identity (secrets only enter as part of a hash)."""
-        material = json.dumps([self.transport, self.url, self.headers, self.command, self.args, self.env, self.cwd])
+        material = json.dumps([self.transport, self.url, self.headers])
         return f"{self.name}:{hashlib.sha256(material.encode()).hexdigest()[:16]}"
 
 
@@ -229,19 +213,9 @@ class MCPConnection:
 
     async def _transport(self, stack: AsyncExitStack) -> Any:
         spec = self.spec
-        if spec.transport == "stdio":
-            if not spec.command:
-                raise MCPBridgeError(f"{spec.name}: stdio transport needs a command")
-            params = StdioServerParameters(command=spec.command, args=list(spec.args),
-                                           env=dict(spec.env) or None, cwd=spec.cwd)
-            errlog = sys.stderr if spec.log_stderr else stack.enter_context(open(os.devnull, "w"))  # noqa: SIM115
-            return stdio_client(params, errlog=errlog)
         if not spec.url:
             raise MCPBridgeError(f"{spec.name}: {spec.transport} transport needs a url")
         headers = {"User-Agent": user_agent(), **dict(spec.headers)}
-        if spec.transport == "sse":
-            return sse_client(spec.url, headers=headers, timeout=spec.connect_timeout_s,
-                              sse_read_timeout=max(spec.call_timeout_s, 60.0))
         http = httpx2.AsyncClient(headers=headers, timeout=httpx2.Timeout(spec.connect_timeout_s, read=spec.call_timeout_s))
         await stack.enter_async_context(http)
         return streamable_http_client(spec.url, http_client=http)

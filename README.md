@@ -3,14 +3,14 @@
 **Free, multi-agent competitor research where every finding is tied to a source and checked by a second model.**
 
 Give Resurge a company name. A team of 22 AI agents finds its competitors, researches them on the public web,
-verifies every claim against its source, and delivers a report site, a PDF, a slide deck and a chat that answers
+verifies every claim against its source, and delivers a one-page report, a PDF, a slide deck and a chat that answers
 follow-up questions from the research. It runs entirely on free model tiers, so a report costs $0.
 
 ```bash
 resurge run "Notion" --competitors "Coda,ClickUp,Confluence"
 ```
 
-![A report site produced by Resurge (from `resurge demo`; every company and number is fictional)](docs/images/report-site.png)
+![A report produced by Resurge (from `resurge demo`; every company and number is fictional)](docs/images/report.png)
 
 ## Highlights
 
@@ -42,7 +42,7 @@ resurge init                        # creates .env and lists where to get free A
 resurge doctor                      # checks your keys and search backends
 resurge demo                        # sample deliverables with fictional data, no keys needed
 resurge run "Linear" --depth quick  # competitors are found automatically
-resurge ui                          # local dashboard at http://127.0.0.1:8765
+resurge chat                        # ask questions about the latest report
 ```
 
 **API keys.** One free key is enough to start: Groq, Gemini (Google AI Studio) or OpenRouter. More keys add
@@ -50,8 +50,7 @@ capacity and model variety, which strengthens cross-model checking. With no keys
 `ollama pull qwen2.5:7b`, then add `--local` (private and unlimited, but lower quality).
 
 **Search** needs no keys: it uses Parallel's free hosted MCP server and the official Hacker News, Wikipedia and GitHub
-APIs. Tavily, Exa, Jina, Serper, Brave or your own SearXNG are used automatically when their keys are set. Set
-`RESURGE_CONTACT` so sites know who is crawling.
+APIs. Set `RESURGE_CONTACT` so sites know who is crawling.
 
 ## How it works
 
@@ -87,14 +86,13 @@ covered in **[docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md)**.
 
 | Output | Contents |
 |---|---|
-| Report site (`site/`) | A multi-page report: summary, competitors, pricing, features, market, risks, actions, sources, and an **Ask the research** chat page |
 | `report.html` | The whole report on one page; works offline, light and dark, phone-friendly, prints well |
+| `ask.html` | **Ask the research**: a chat page that answers from the report's verified facts (when served by the web app) |
 | `report.pdf` | The complete report as an A4 document (about 25 to 40 pages), with clickable contents, a chapter per competitor and every verified fact with its quote and source |
 | `report.pptx` | A slide deck whose titles state the finding; citations in the speaker notes. Opens in PowerPoint, Keynote and Google Slides |
-| `report.md`, `report.json` | A Markdown copy, and the full report as data |
+| `report.json` | The full report as data |
 | `charts/*.png` | Pricing, cost by team size, feature heatmap, positioning map, risk heatmap and more |
 | For investors | When the company or a competitor is listed: its exchanges and tickers with live-price links, yearly revenue, profit and growth, margins, free cash flow and cash from official annual reports (SEC in the US, ESEF in the EU and UK, Wikidata as a marked fallback), revenue growth for the last four quarters (US), a short comparison of the companies, recent filings and insider trading reports, and the latest results the research found in each company's own announcements. Facts with dates and sources, never buy or sell advice |
-| Google Sheets, Slack, Discord | Optional, with `--sheets` and `--notify` |
 
 Prices on charts come only from cited facts; a price no fact contains is left off.
 
@@ -115,7 +113,6 @@ out unless `RESURGE_SHOW_PRICES=1` says your data plan allows showing them to ot
 | Interface | Start it with | Use it to |
 |---|---|---|
 | Command line | `resurge run`, `resurge chat` | Run analyses and ask questions from the terminal |
-| Local dashboard | `resurge ui` | Launch runs, watch each department's live activity, browse reports, learning data and providers |
 | Hosted web app | `resurge serve` | Let people sign up, type a company and get the report and chat, with nothing to install |
 | MCP server | `resurge mcp` | Use Resurge from Claude Desktop or any MCP client |
 | Monitoring | `resurge watch`, [GitHub Actions workflow](.github/workflows/resurge-watch.yml) | Re-run on a schedule and report what changed, such as a plan's price going from $10 to $12 |
@@ -136,17 +133,17 @@ HTTPS through Caddy; see **[docs/DEPLOY.md](docs/DEPLOY.md)**.
 
 ```
 resurge run TARGET [-c a,b] [--depth quick|standard|deep] [--focus pricing,AI] [-q "question"] [--local] [--private]
-                   [--providers groq,gemini] [--sheets] [--notify] [--reuse-days 3] [-v]
+                   [--providers groq,gemini] [--reuse-days 3] [-v]
 resurge discover TARGET                  # competitive set only
 resurge watch TARGET [--interval-hours 24]   # monitoring + "what changed"
 resurge chat [RUN_ID]                    # ask questions about a run
-resurge publish RUN_ID [--formats pdf] [--sheets] [--notify]
+resurge publish RUN_ID [--formats pdf]
 resurge doctor [--ping]                  # keys, live models, quota used today, search backends
 resurge models [--role fact_checker]
 resurge org | runs | learn | kb "pricing"
 resurge index [RUN_ID]                   # (re)build the chat index
 resurge purge [--knowledge --learning --history --reports]   # data retention
-resurge mcp | ui | serve | init | demo | admin EMAIL
+resurge mcp | serve | init | demo | admin EMAIL
 ```
 
 ## Trust and safety
@@ -188,9 +185,9 @@ src/resurge/
   pipeline/        orchestrator and the shared run context
   llm/             model registry, rate limiter, gateway (routing, failover, JSON repair)
   tools/           search backends, polite fetcher, compliance, safe HTTP, MCP client
-  outputs/         report site, HTML, PDF, slides, charts, Markdown, JSON, Sheets, alerts
+  outputs/         the report page, chat page, PDF, slides, charts, JSON
   rag/             chat over a run: chunking, local embeddings, Qdrant, cited answers
-  web/             local dashboard and the hosted web app
+  web/             the hosted web app
   security.py, input_guard.py, guardrails.py   web-content screening and guardrails
 frontend/          the website (React + Next.js, exported as static files)
 tests/             offline unit and end-to-end tests, plus optional live tests

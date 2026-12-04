@@ -3,7 +3,7 @@
 Besides the headline figures, it works out (by arithmetic only, never by a model) each company's margins, free cash
 flow and quarterly revenue trend, and a few plain comparisons between the companies ("highlights").
 
-Every format (report site, single-page HTML, PDF, Markdown) prints these same rows, so the wording, the number
+Every format (the report page, PDF and slides) prints these same rows, so the wording, the number
 format and the disclaimer stay identical everywhere. All values are facts from open data (see resurge.tools.markets)
 with their date and source; none is an opinion on a stock.
 """

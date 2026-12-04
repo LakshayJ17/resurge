@@ -6,8 +6,7 @@ clients. That may conflict with those engines' terms of service and quickly
 gets IP addresses rate-limited or blocked, so Resurge only uses it when the
 operator opts in with ``RESURGE_ALLOW_UNOFFICIAL_SEARCH=1`` - and never through
 a proxy (``DDGS_PROXY`` makes it refuse to run). Sanctioned
-alternatives: Parallel's free MCP, keyed APIs (Tavily, Exa, Serper, Brave,
-Jina), a self-hosted SearXNG.
+alternative: Parallel's free MCP.
 
 When enabled, calls run in a worker thread with a small per-loop concurrency
 cap, >= 2 s pacing and brief exponential backoff on its rate-limit/timeout

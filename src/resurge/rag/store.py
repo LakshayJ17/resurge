@@ -7,7 +7,7 @@
 * Re-indexing a run is idempotent: point IDs are deterministic (uuid5 of run_id + chunk_id); new points are upserted,
   then every other point of that run is deleted - no window in which the run looks empty.
 * Local mode stores data under ``<data_dir>/qdrant`` and holds the folder lock only for the duration of one
-  operation, so ``resurge ui`` and a CLI run can share it (short retries on contention).
+  operation, so the web app and a CLI run can share it (short retries on contention).
 
 Secrets: the API key is read from the environment only and is never logged or put in error messages.
 """

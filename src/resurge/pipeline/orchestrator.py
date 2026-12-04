@@ -66,22 +66,12 @@ class ResurgeCompany:
         return Registry.load(self.settings.models_file)
 
     def _search_router(self) -> SearchRouter:
-        cache = self.storage if self.settings.use_cache else None
-        backends = None
-        mcp_file = self.settings.mcp_servers_file
-        if mcp_file.exists():
-            try:
-                from ..tools import default_backends, load_mcp_backends
-                backends = load_mcp_backends(mcp_file) + default_backends()
-            except Exception:  # noqa: BLE001 - a bad MCP config must not block research
-                backends = None
-        return SearchRouter(backends=backends, cache=cache)
+        return SearchRouter(cache=self.storage if self.settings.use_cache else None)
 
     # ------------------------------------------------------------------ run
     async def run(self, brief: ResearchBrief, *, out_dir: Path | None = None, formats: set[str] | None = None,
                   on_event: Callable[[Event], None] | None = None, run_id: str | None = None,
-                  reuse_days: float = 3.0, publish: bool = True, sheets: bool = False,
-                  notify: bool = False) -> RunResult:
+                  reuse_days: float = 3.0, publish: bool = True) -> RunResult:
         t_start = time.time()
         run_id = run_id or new_run_id(brief.target)
         events = EventBus(self.storage, run_id)
@@ -111,7 +101,7 @@ class ResurgeCompany:
                     f"{sum(1 for m in registry.models.values() if m.provider in llm.active)} models routable")
         try:
             report, new_lessons, artifacts, final_dir = await self._run_stages(ctx, out_dir, formats, reuse_days,
-                                                                              publish, sheets, notify, t_start)
+                                                                              publish, t_start)
         except (asyncio.CancelledError, KeyboardInterrupt):
             self.storage.update_run(run_id, status="cancelled", error="interrupted", finished_at=time.time())
             events.emit(EXEC, "COO", "warn", "Engagement cancelled")
@@ -165,7 +155,7 @@ class ResurgeCompany:
             ctx.stage_timings[name] = round(time.time() - t0, 1)
         return None
 
-    async def _run_stages(self, ctx: RunContext, out_dir, formats, reuse_days, publish, sheets, notify, t_start):
+    async def _run_stages(self, ctx: RunContext, out_dir, formats, reuse_days, publish, t_start):
         b, budget, st = ctx.brief, ctx.budget, ctx.storage
         scout, strategist = MarketScout(ctx), ResearchStrategist(ctx)
 
@@ -269,8 +259,7 @@ class ResurgeCompany:
             msg = ("No sources could be retrieved for any company. Likely causes: no internet connection, the free "
                    "search service is rate-limiting, or every result was a site Resurge may not fetch"
                    + (f" ({', '.join(f'{k}: {v}' for k, v in refused.items())})" if refused else "")
-                   + ". Fixes: check connectivity, add a free official search key (TAVILY_API_KEY / BRAVE_API_KEY / "
-                     "EXA_API_KEY), or retry later.")
+                   + ". Fixes: check connectivity, or retry later.")
             ctx.errors.append(msg)
             ctx.events.emit(RESEARCH, "Research Lead", "error", msg)
 
@@ -395,8 +384,7 @@ class ResurgeCompany:
         final_dir = Path(out_dir) if out_dir else (self.settings.reports_dir / ctx.run_id)
         artifacts: dict[str, Any] = {}
         if publish:
-            artifacts = await self._stage(ctx, "Publishing", COMMS, lambda: self._publish(ctx, report, final_dir, formats,
-                                                                                         sheets, notify)) or {}
+            artifacts = await self._stage(ctx, "Publishing", COMMS, lambda: self._publish(ctx, report, final_dir, formats)) or {}
             await self._index_for_chat(ctx, report)
         # 12 Learning ----------------------------------------------------------------------
         new_lessons = await self._stage(ctx, "Retrospective & learning", LEARNING,
@@ -561,12 +549,9 @@ class ResurgeCompany:
         except Exception as e:  # noqa: BLE001 - chat is a bonus, never fail the run over it
             ctx.errors.append(f"chat index: {type(e).__name__}: {e}")
 
-    async def _publish(self, ctx: RunContext, report: ResearchReport, out_dir: Path, formats, sheets: bool,
-                       notify: bool) -> dict[str, Any]:
+    async def _publish(self, ctx: RunContext, report: ResearchReport, out_dir: Path, formats) -> dict[str, Any]:
         from .. import outputs
         fmts = set(formats) if formats else None
-        if sheets:
-            fmts = (fmts or set(outputs.DEFAULT_FORMATS)) | {"gsheets"}
         artifacts = await asyncio.to_thread(outputs.publish_all, report, out_dir, fmts)
         for k, v in artifacts.items():
             if k.endswith("_error"):  # the error text can name server paths: the exception type is enough here
@@ -575,10 +560,6 @@ class ResurgeCompany:
                                 f"Could not build the {k.removesuffix('_error')} file ({str(v).split(':', 1)[0][:40]})")
             else:
                 ctx.events.emit(COMMS, ORG["publisher"].title, "info", f"{k}: {v}")
-        if notify:
-            sent = await asyncio.to_thread(outputs.notify, report, artifacts)
-            if sent:
-                ctx.events.emit(COMMS, ORG["publisher"].title, "info", f"Notified: {', '.join(sent)}")
         return artifacts
 
 

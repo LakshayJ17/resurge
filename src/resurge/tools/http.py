@@ -268,7 +268,7 @@ def make_client(
     elif not isinstance(timeout, httpx.Timeout):
         timeout = httpx.Timeout(float(timeout), connect=min(10.0, float(timeout)))
     # Page fetches go to addresses found on the open web (search results, redirects): guard every hop against SSRF.
-    # API clients talk to fixed, configured hosts (some legitimately local, e.g. SearXNG). Injected test transports
+    # API clients talk to fixed, known hosts (Wikidata, SEC EDGAR, the search APIs). Injected test transports
     # never touch the network.
     # Page clients also ignore proxy settings from the environment: a proxy would make the address checks moot.
     limits = httpx.Limits(max_connections=32, max_keepalive_connections=16)

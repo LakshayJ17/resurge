@@ -86,7 +86,7 @@ resurge chat                      # latest finished run; or: resurge chat <run_i
 Indexing is lazy anyway: the first question about a run indexes it automatically.
 
 **Local mode (default, private).** With no extra configuration, Qdrant runs embedded in the Resurge process and stores
-data in `data/qdrant`. The store is locked only for the duration of each operation, so `resurge ui` and a CLI command
+data in `data/qdrant`. The store is locked only for the duration of each operation, so the web app and a CLI command
 can share it. Local mode is meant for up to roughly 20,000 chunks (about 100 runs).
 
 **Qdrant Cloud (free 1 GB cluster).** Create a free cluster at <https://cloud.qdrant.io>, then add its URL and API key
@@ -117,7 +117,7 @@ fact claims, quotes, URLs and the analysis built from them. Your questions are n
 ## Interfaces
 
 * **CLI:** `resurge index [RUN_ID]`, `resurge chat [RUN_ID]`
-* **Web dashboard** (`resurge ui`):
+* **Web app** (`resurge serve`, the report's Ask page; signed in, own runs only):
   * `GET /api/runs/{run_id}/chat/status` returns `{indexed, chunks, backend}`.
   * `POST /api/runs/{run_id}/chat` takes `{"question": str (up to 500 chars), "history": [{"role": "user"|"assistant",
     "content": str}] (up to 8 turns)}`.

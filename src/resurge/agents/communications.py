@@ -1,6 +1,6 @@
 """Design & Communications: Enablement Writer (battlecards) + methodology text.
 
-Charts, deck, PDF, HTML/Markdown, Sheets and alerts are produced by the
+Charts, deck, PDF and the HTML report are produced by the
 deterministic Publishing Desk in ``resurge.outputs`` from the final report.
 """
 

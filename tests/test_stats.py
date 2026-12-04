@@ -65,18 +65,15 @@ def published(tmp_path_factory) -> Path:
     from resurge.outputs import publish_all
 
     out = tmp_path_factory.mktemp("pub")
-    publish_all(make_sample_report(), out, {"md", "site", "pptx", "pdf"})
+    publish_all(make_sample_report(), out, {"html", "pptx", "pdf"})
     return out
 
 
 def test_every_format_shows_the_numbers_and_new_charts(published: Path):
     from pptx import Presentation
 
-    md = (published / "report.md").read_text()
-    assert "## By the numbers" in md and "charts/cost_curve.png" in md and "charts/impact_effort.png" in md
-    index = (published / "site" / "index.html").read_text()
-    assert "By the numbers" in index and "What customers say" in index and 'class="num-tile"' in index
-    assert "Where to act first" in (published / "site" / "actions.html").read_text()
+    page = (published / "report.html").read_text()
+    assert "By the numbers" in page and 'class="num-tile"' in page and "Action plan" in page
     titles = []
     for slide in Presentation(str(published / "report.pptx")).slides:
         titles += [s.text_frame.text for s in slide.shapes if s.has_text_frame]

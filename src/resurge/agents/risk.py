@@ -90,7 +90,7 @@ class RiskOfficer(Agent):
             out.append(Risk(id="", category="research_quality", title=f"Coverage gaps in {len(gaps)} research areas",
                             description="No verified facts for: " + ", ".join(f"{s}/{d}" for s, d in gaps[:12]),
                             likelihood=5 if share > 0.3 else 3, impact=3,
-                            mitigation="Treat these areas as unknown, not absent; run a deep pass or add a premium search key.",
+                            mitigation="Treat these areas as unknown, not absent; run a deep pass.",
                             owner="Research"))
         usable = [f for f in facts if f.is_usable]
         single = [f for f in usable if f.corroborations == 0]

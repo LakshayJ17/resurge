@@ -4,29 +4,16 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import json
 import re
-import zipfile
 from pathlib import Path
 
-import httpx
 import pytest
 from pptx import Presentation
 
 import resurge.outputs as outputs
 from resurge.outputs import tables as T
 from resurge.outputs.charts import CHARTS, COMPETITOR_PALETTE, TARGET_COLOR, build_charts, entity_colors
-from resurge.outputs.gsheets import a1_sheet, build_requests, load_config, publish_gsheets, spreadsheet_title
 from resurge.outputs.html_report import CONTENT_SECURITY_POLICY, SCRIPT_HASH, render_html
-from resurge.outputs.markdown import md_table, md_text, render_markdown
-from resurge.outputs.notify import (
-    discord_payload,
-    generic_payload,
-    make_digest,
-    neutralize_mentions,
-    notify as notify_impl,
-    slack_payload,
-)
 from resurge.outputs.pptx_builder import fit_paras, para
 from resurge.sample_report import HOSTILE_URLS, INJECTION_PAYLOADS, make_adversarial_report
 from resurge.schemas import Insight, ResearchReport, Source
@@ -40,8 +27,7 @@ SECTION_IDS = [
     "summary", "landscape", "features", "pricing", "positioning", "profiles", "swot", "market",
     "recommendations", "risks", "battlecards", "changes", "quality", "sources", "facts",
 ]
-DEFAULT_KEYS = {"charts", "html", "md", "pdf", "pptx", "json"}
-WEBHOOK_VARS = ("SLACK_WEBHOOK_URL", "DISCORD_WEBHOOK_URL", "RESURGE_WEBHOOK_URL")
+DEFAULT_KEYS = {"charts", "html", "ask", "pdf", "pptx", "json"}
 
 
 @pytest.fixture(scope="module")
@@ -89,7 +75,6 @@ def test_publish_all_builds_every_default_format(which: str, request: pytest.Fix
     _, out, results = request.getfixturevalue(which)
     assert DEFAULT_KEYS <= set(results)
     assert not [k for k in results if k.endswith("_error")], results
-    assert "gsheets" not in results
     for key in DEFAULT_KEYS - {"charts"}:
         path = Path(results[key])
         assert path.is_file() and path.stat().st_size > 0, key
@@ -102,10 +87,10 @@ def test_publish_all_isolates_a_failing_builder(tmp_path: Path, monkeypatch: pyt
         raise ValueError("deck exploded")
 
     monkeypatch.setattr(outputs, "build_pptx", boom)
-    results = outputs.publish_all(make_minimal_report(), tmp_path, {"pptx", "md", "json", "nonsense"})
+    results = outputs.publish_all(make_minimal_report(), tmp_path, {"pptx", "html", "json", "nonsense"})
     assert results["pptx_error"] == "ValueError: deck exploded"
     assert "unknown format" in str(results["nonsense_error"])
-    assert Path(results["md"]).is_file() and Path(results["json"]).is_file()
+    assert Path(results["html"]).is_file() and Path(results["json"]).is_file()
     assert "pptx" not in results
 
 
@@ -115,12 +100,6 @@ def test_workbook_and_csv_are_no_longer_made(full: tuple, tmp_path: Path) -> Non
     results = outputs.publish_all(make_minimal_report(), tmp_path, {"xlsx", "csv", "json"})
     assert "unknown format" in str(results["xlsx_error"]) and "unknown format" in str(results["csv_error"])
     assert [p.name for p in tmp_path.iterdir()] == ["report.json"]
-
-
-def test_publish_all_gsheets_without_config_reports_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("GOOGLE_SERVICE_ACCOUNT_FILE", raising=False)
-    results = outputs.publish_all(make_minimal_report(), tmp_path, {"gsheets"})
-    assert "GOOGLE_SERVICE_ACCOUNT_FILE" in str(results["gsheets_error"])
 
 
 # --------------------------------------------------------------------------- #
@@ -298,33 +277,6 @@ def test_html_escapes_untrusted_text() -> None:
 
 
 # --------------------------------------------------------------------------- #
-# Markdown
-# --------------------------------------------------------------------------- #
-def test_markdown_full_report(full: tuple) -> None:
-    report, out, results = full
-    md = Path(results["md"]).read_text(encoding="utf-8")
-    assert md.startswith("# ")
-    assert "| --- |" in md or "| --- | --- |" in md
-    assert "](charts/pricing.png)" in md
-    cited = set(re.findall(r"\]\(#(f-[0-9a-z_-]+)\)", md))
-    anchors = set(re.findall(r'<a id="(f-[0-9a-z_-]+)"></a>', md))
-    assert cited and cited <= anchors
-    assert len(anchors) == len(report.facts)
-    for heading in ("## Executive summary", "## Risk register", "## Facts", "## Methodology & quality"):
-        assert heading in md
-    for match in re.findall(r"!\[[^\]]*\]\(([^)]+)\)", md):
-        assert (out / match).is_file()
-
-
-def test_markdown_minimal_and_escaping() -> None:
-    assert "No executive summary" in render_markdown(make_minimal_report())
-    md = render_markdown(hostile_report())
-    assert "<script>" not in md
-    table = md_table(["A", "B"], [["x \\| y", "z"]])
-    assert table.splitlines()[1] == "| --- | --- |"
-
-
-# --------------------------------------------------------------------------- #
 # JSON
 # --------------------------------------------------------------------------- #
 @pytest.mark.parametrize("which", ["full", "minimal"])
@@ -335,35 +287,8 @@ def test_json_round_trip(which: str, request: pytest.FixtureRequest) -> None:
 
 
 # --------------------------------------------------------------------------- #
-# Tables
+# Formatting helpers
 # --------------------------------------------------------------------------- #
-@pytest.mark.parametrize("factory", [make_sample_report, make_minimal_report, hostile_report])
-def test_tables_are_rectangular(factory) -> None:
-    tables = T.build_tables(factory())
-    assert tuple(tables) == T.TABLE_NAMES
-    for name, table in tables.items():
-        assert table.name == name and table.headers
-        for row in table.rows:
-            assert len(row) == len(table.headers), name
-            assert all(isinstance(cell, (str, int, float)) for cell in row), name
-
-
-def test_table_contents_for_sample_report() -> None:
-    report = make_sample_report()
-    tables = T.build_tables(report)
-    fm = tables["feature_matrix"]
-    assert fm.headers == ["Feature", "Atlas Docs", "Quill Workspace", "Sprout Wiki", "Notes"]
-    assert len(fm.rows) == 8 and {c for r in fm.rows for c in r[1:4]} <= {"yes", "no", "partial", "unknown"}
-    assert len(tables["pricing"].rows) == sum(len(p.pricing) for p in report.profiles)
-    assert len(tables["facts"].rows) == len(report.facts)
-    scores = [row[tables["risks"].headers.index("Score")] for row in tables["risks"].rows]
-    assert scores == sorted(scores, reverse=True)
-    sections = {row[0] for row in tables["quality"].rows}
-    assert sections == {"Run metrics", "Model usage", "Stage review"}
-    assert len(tables["org_chart"].rows) == len(report.org_chart)
-    assert any(row[1] == "Headline" for row in tables["summary"].rows)
-
-
 def test_formatting_helpers() -> None:
     assert T.clip("hello wonderful world", 18) == "hello wonderful..."
     assert T.clip("hello wonderful world", 12) == "hello won..."  # boundary too far back: hard cut
@@ -377,89 +302,6 @@ def test_formatting_helpers() -> None:
     assert T.safe_url("javascript:alert(1)") is None and T.safe_url("https://a.example/x")
     assert T.clean("a\x00b\x0bc") == "abc"
     assert T.pretty_dimension("products_features") == "Products & features"
-
-
-# --------------------------------------------------------------------------- #
-# Google Sheets (non-network parts)
-# --------------------------------------------------------------------------- #
-def test_gsheets_requires_configuration(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    with pytest.raises(RuntimeError, match="GOOGLE_SERVICE_ACCOUNT_FILE"):
-        load_config({})
-    with pytest.raises(RuntimeError, match="does not exist"):
-        load_config({"GOOGLE_SERVICE_ACCOUNT_FILE": str(tmp_path / "missing.json")})
-    key = tmp_path / "key.json"
-    key.write_text("{}")
-    config = load_config({"GOOGLE_SERVICE_ACCOUNT_FILE": str(key), "GOOGLE_SHEETS_SHARE_WITH": " me@example.com "})
-    assert config.key_file == key and config.share_with == "me@example.com" and config.folder_id is None
-    monkeypatch.delenv("GOOGLE_SERVICE_ACCOUNT_FILE", raising=False)
-    with pytest.raises(RuntimeError):
-        publish_gsheets(make_minimal_report())
-
-
-def test_gsheets_batch_requests() -> None:
-    report = make_sample_report()
-    tables = T.build_tables(report)
-    requests, data = build_requests(tables, first_sheet_id=0)
-    kinds = [next(iter(r)) for r in requests]
-    assert kinds.count("updateSheetProperties") == 1
-    assert kinds.count("addSheet") == len(tables) - 1
-    assert kinds.count("setBasicFilter") == len(tables)
-    assert sum(1 for r in requests if "repeatCell" in r and r["repeatCell"]["range"]["endRowIndex"] == 1) == len(tables)
-    sheet_ids = [r["addSheet"]["properties"]["sheetId"] for r in requests if "addSheet" in r]
-    assert len(set(sheet_ids)) == len(sheet_ids) and 0 not in sheet_ids
-    assert [d["range"] for d in data][3] == "'Feature Matrix'!A1"
-    assert all(d["values"][0] == t.headers for d, t in zip(data, tables.values()))
-    assert a1_sheet("Bob's") == "'Bob''s'"
-    assert spreadsheet_title(report) == "Resurge - Nimbus Notes: Competitive Landscape, Q4 2026 - 2026-11-15"
-
-
-# --------------------------------------------------------------------------- #
-# Notifications
-# --------------------------------------------------------------------------- #
-def test_notify_is_noop_without_webhooks(monkeypatch: pytest.MonkeyPatch) -> None:
-    for var in WEBHOOK_VARS:
-        monkeypatch.delenv(var, raising=False)
-    assert outputs.notify(make_sample_report(), {"html": "report.html"}) == []
-    assert notify_impl(make_sample_report(), {}, env={}) == []
-
-
-def test_notify_posts_to_every_channel_and_survives_failures() -> None:
-    report = make_sample_report()
-    env = {
-        "SLACK_WEBHOOK_URL": "https://hooks.example.com/slack",
-        "DISCORD_WEBHOOK_URL": "https://hooks.example.com/discord",
-        "RESURGE_WEBHOOK_URL": "https://hooks.example.com/generic",
-    }
-    seen: dict[str, dict] = {}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        import json
-
-        seen[request.url.path] = json.loads(request.content)
-        return httpx.Response(500 if request.url.path.endswith("discord") else 200)
-
-    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
-        sent = notify_impl(report, {"html": "/tmp/report.html", "pptx_error": "boom"}, env=env, client=client)
-    assert sent == ["slack", "webhook"]
-    generic = seen["/generic"]
-    assert generic["headline"] == report.executive_summary.headline
-    assert len(generic["key_findings"]) == 3 and generic["top_threats"]
-    assert generic["artifacts"] == {"html": "/tmp/report.html"}
-    assert "Key findings" in str(seen["/slack"]["blocks"])
-
-    def unreachable(request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError("no route to host", request=request)
-
-    with httpx.Client(transport=httpx.MockTransport(unreachable)) as client:
-        assert notify_impl(report, {}, env=env, client=client) == []
-
-
-def test_slack_payload_escapes_markup() -> None:
-    report = make_sample_report().model_copy(deep=True)
-    report.executive_summary.headline = "Use <!channel> & <script>"
-    payload = slack_payload(make_digest(report, {}))
-    blocks = json.dumps(payload["blocks"], ensure_ascii=False)
-    assert "<!channel>" not in blocks and "&lt;\u200b!channel&gt;" in blocks and "&lt;script&gt;" in blocks
 
 
 # --------------------------------------------------------------------------- #
@@ -483,46 +325,6 @@ def test_safe_url_allows_only_http() -> None:
         assert T.safe_url(url) is None, url
     assert T.safe_url("https://ok.example/a b") == "https://ok.example/a%20b"
     assert T.domain_of("https://user:pw@www.evil.example:8443/x") == "evil.example"
-
-
-def test_gsheets_writes_raw_values(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    import gspread
-
-    calls: dict[str, object] = {}
-
-    class FakeSheet:
-        id = 0
-
-    class FakeSpreadsheet:
-        sheet1 = FakeSheet()
-        url = "https://docs.google.com/spreadsheets/d/fake"
-
-        def batch_update(self, body: dict) -> None:
-            calls["batch_update"] = body
-
-        def values_batch_update(self, body: dict) -> None:
-            calls["values"] = body
-
-        def share(self, email: str, **kwargs: object) -> None:
-            calls["share"] = (email, kwargs)
-
-    class FakeClient:
-        def create(self, title: str, folder_id: str | None = None) -> FakeSpreadsheet:
-            calls["create"] = (title, folder_id)
-            return FakeSpreadsheet()
-
-    key = tmp_path / "key.json"
-    key.write_text("{}")
-    monkeypatch.setenv("GOOGLE_SERVICE_ACCOUNT_FILE", str(key))
-    monkeypatch.setenv("GOOGLE_SHEETS_SHARE_WITH", "analyst@example.com")
-    monkeypatch.delenv("GOOGLE_DRIVE_FOLDER_ID", raising=False)
-    monkeypatch.setattr(gspread, "service_account", lambda filename: FakeClient())
-    assert publish_gsheets(make_adversarial_report()).startswith("https://docs.google.com/")
-    values = calls["values"]
-    assert values["valueInputOption"] == "RAW"  # Sheets never parses the text as formulas
-    written = [c for block in values["data"] for row in block["values"] for c in row]
-    assert FORMULA in written and CMD in written
-    assert calls["share"][0] == "analyst@example.com"
 
 
 def test_html_neutralises_injection(adversarial: tuple) -> None:
@@ -550,20 +352,6 @@ def test_html_neutralises_injection(adversarial: tuple) -> None:
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html
 
 
-def test_markdown_neutralises_injection(adversarial: tuple) -> None:
-    _, _, results = adversarial
-    md = Path(results["md"]).read_text(encoding="utf-8")
-    assert "<script" not in md and "<img" not in md
-    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in md
-    assert md_text(MD_LINK) in md and "\\[click\\](javascript:alert(1))" in md
-    destinations = re.findall(r"(?<!\\)\]\(([^)]*)\)", md)
-    assert destinations
-    for dest in destinations:
-        assert dest.startswith(("#", "https://", "http://", "charts/")), dest
-    assert "](javascript:" not in md.replace("\\](javascript:", "")
-    assert "%5Bclick%5D%28javascript" in md  # a crafted URL cannot break out of its link
-
-
 def test_pptx_hyperlinks_are_http_only(adversarial: tuple) -> None:
     _, _, results = adversarial
     prs = Presentation(str(results["pptx"]))
@@ -577,36 +365,3 @@ def test_pptx_hyperlinks_are_http_only(adversarial: tuple) -> None:
                 if line.startswith("    "):  # cited URL lines
                     assert line.strip().startswith(("http://", "https://")), line
     assert links and all(link.startswith(("http://", "https://")) for link in links)
-
-
-def test_notifications_neutralise_mentions_and_links() -> None:
-    report = make_adversarial_report()
-    env = {
-        "SLACK_WEBHOOK_URL": "https://hooks.example.com/slack",
-        "DISCORD_WEBHOOK_URL": "https://hooks.example.com/discord",
-        "RESURGE_WEBHOOK_URL": "https://hooks.example.com/generic",
-    }
-    seen: dict[str, dict] = {}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen[request.url.path] = json.loads(request.content)
-        return httpx.Response(200)
-
-    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
-        assert notify_impl(report, {"html": "/tmp/@everyone/report.html"}, env=env, client=client) == [
-            "slack", "discord", "webhook"]
-    for path, payload in seen.items():
-        text = json.dumps(payload, ensure_ascii=False)
-        for mention in ("@everyone", "@here", "<!channel>", "<!here>", "<@U024BE7LH>", "<@&1234"):
-            assert mention not in text, (path, mention)
-    slack = seen["/slack"]
-    assert "<script>" not in json.dumps(slack, ensure_ascii=False)  # "<" is markup in Slack mrkdwn
-    assert slack["unfurl_links"] is False and slack["unfurl_media"] is False
-    assert "&lt;script&gt;" in json.dumps(slack["blocks"])
-    discord = seen["/discord"]
-    assert discord["allowed_mentions"] == {"parse": []}
-    assert "[click](" not in json.dumps(discord) and "\\\\[click\\\\]" in json.dumps(discord)
-    digest = make_digest(report, {})
-    assert generic_payload(digest)["headline"] == digest.headline
-    assert neutralize_mentions("ping @everyone <!here>") == "ping @\u200beveryone <\u200b!here>"
-    assert discord_payload(digest)["embeds"][0]["title"]

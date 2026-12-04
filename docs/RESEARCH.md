@@ -32,18 +32,13 @@ flags.
 | Wikipedia | Free, no key | Company overviews |
 | GitHub REST | 60 req/h keyless, 5K with token | Open-source footprint |
 | Jina Reader (`r.jina.ai`) | Keyless at low rate; 10M tokens per free key | Fetch fallback for JS-heavy pages |
-| Tavily | 1,000 credits/month | Premium web search if a key is present |
-| Exa | $10 credit/month | Premium web search |
-| Serper | 2,500 one-time queries | Google results |
-| Brave | Free plan replaced by $5 monthly credit (Feb 2026), card required | Optional |
-| SearXNG | Self-hosted, unlimited | Optional |
 | Google CSE | Closed to new customers | Not used |
 
-Results from several backends are merged with Reciprocal Rank Fusion and deduplicated by normalised URL.
+Paid search APIs (Tavily, Exa, Serper, Brave) were supported once and removed, since the free sources above cover what
+the research needs. Results from several backends are merged with Reciprocal Rank Fusion and deduplicated by normalised URL.
 
 Verified live on 2026-11-15: ddgs text and news, Google News RSS, Hacker News, Wikipedia, GitHub, Parallel MCP search and
-fetch, keyless Jina Reader, and direct fetch with trafilatura extraction. Key-based backends (Tavily, Exa, Serper, Brave,
-Jina search, SearXNG) are implemented from their documented payloads and unit-tested against sample responses.
+fetch, keyless Jina Reader, and direct fetch with trafilatura extraction.
 `robots.txt` is always honoured, and sites whose terms forbid automated collection (Reddit, LinkedIn, G2, Crunchbase, paywalled news and others) are snippet-only. See [COMPLIANCE.md](COMPLIANCE.md).
 Jina Reader is asked for rendered HTML and extracted locally with trafilatura, because Jina's own markdown carried about
 3× more navigation boilerplate.
@@ -84,7 +79,7 @@ Commercial CI platforms (Klue, Crayon, Kompyte) centre on **battlecards**, **cha
 tracking**. Intelligence goes stale fast, so Resurge adds:
 * battlecards with objection handling for sales enablement;
 * `resurge watch`, which re-runs and reports *new facts since the last engagement*, with a free GitHub Actions
-  schedule and webhook alerts;
+  schedule;
 * a knowledge base for incremental, cheaper re-runs and for MCP follow-up questions;
 * a risk office that also audits the research's own blind spots.
 

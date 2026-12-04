@@ -6,11 +6,11 @@
     resurge discover "Linear"         # just the competitive set
     resurge org | models | runs | learn | kb "pricing"
     resurge watch "Notion" --interval-hours 24
-    resurge publish <run_id> --sheets
+    resurge publish <run_id>          # re-render a run's files
     resurge index [RUN_ID]            # index a finished run (or all) for RAG chat
     resurge chat [RUN_ID]             # ask questions about a run, answers cite verified facts
     resurge mcp                       # expose Resurge as an MCP server (Claude, Cursor, ...)
-    resurge ui                        # local web dashboard
+    resurge serve                     # the web app
 """
 
 from __future__ import annotations
@@ -112,14 +112,12 @@ def run(
     max_competitors: int = typer.Option(4, "--max", "-n", help="Max competitors to auto-discover"),
     audience: str = typer.Option("executive team", help="Who reads the deliverables"),
     out: Optional[Path] = typer.Option(None, help="Output directory (default reports/<run_id>)"),
-    formats: str = typer.Option("", help="Subset: charts,site,html,md,pdf,pptx,json (default all)"),
+    formats: str = typer.Option("", help="Subset: charts,html,ask,pdf,pptx,json (default all)"),
     local: bool = typer.Option(False, help="Use only local Ollama models (100% private, unlimited)"),
     private: bool = typer.Option(False, help="Exclude providers whose free tier may train on prompts"),
     providers: str = typer.Option("", help="Restrict to providers, e.g. 'groq,gemini'"),
     no_cache: bool = typer.Option(False, help="Bypass caches"),
     reuse_days: float = typer.Option(3.0, help="Reuse verified KB facts younger than N days (0 = off)"),
-    sheets: bool = typer.Option(False, help="Also publish to Google Sheets (needs service account)"),
-    notify: bool = typer.Option(False, help="Send Slack/Discord/webhook summary"),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Show every LLM call"),
     keep_awake: bool = typer.Option(True, help="macOS: stop idle sleep from stalling the run (caffeinate)"),
 ):
@@ -152,7 +150,7 @@ def run(
         console.print("[dim]Keeping the Mac awake while this run is active (lid-close still sleeps).[/dim]")
     try:
         result = asyncio.run(company.run(brief, out_dir=out, formats=set(_split(formats)) or None,
-                                         on_event=_printer(verbose), reuse_days=reuse_days, sheets=sheets, notify=notify))
+                                         on_event=_printer(verbose), reuse_days=reuse_days))
     except RuntimeError as e:
         console.print(f"[bold red]✗ {e}[/bold red]")
         raise typer.Exit(1) from e
@@ -190,10 +188,10 @@ def _summary(result) -> None:
             console.print(f"  [dim]{lesson.id}[/dim] ({lesson.role}) {lesson.text}")
     if r.changes_since_last_run:
         console.print(f"[yellow]{len(r.changes_since_last_run)} changes since last run[/yellow] (see report)")
-    page = result.artifacts.get("html") or result.artifacts.get("site")  # the long report page is the report
+    page = result.artifacts.get("html")
     if page and not str(page).endswith("_error"):
         console.print(f"\n[bold]Open the report:[/bold] {Path(str(page)).resolve().as_uri()}")
-        console.print(f"[bold]Ask it questions:[/bold] resurge chat {r.run_id}   (or the Ask page via `resurge ui`)")
+        console.print(f"[bold]Ask it questions:[/bold] resurge chat {r.run_id}")
 
 
 # --------------------------------------------------------------------------- #
@@ -397,9 +395,8 @@ def kb(query: str, limit: int = 20):
 
 
 @app.command()
-def publish(run_id: str, formats: str = typer.Option("", help="Subset of formats"),
-            sheets: bool = False, notify: bool = False):
-    """Re-render deliverables from a saved run (e.g. push to Google Sheets later)."""
+def publish(run_id: str, formats: str = typer.Option("", help="Subset of formats")):
+    """Re-render deliverables from a saved run (e.g. after an update to the report design)."""
     from . import outputs
     from .schemas import ResearchReport
     from .storage import Storage
@@ -414,12 +411,7 @@ def publish(run_id: str, formats: str = typer.Option("", help="Subset of formats
         console.print(f"[red]Run {run_id} has no report.json (status: {run_row.get('status')}); nothing to publish.[/red]")
         raise typer.Exit(1)
     report = ResearchReport.model_validate_json((out_dir / "report.json").read_text())
-    fmts = set(_split(formats)) or None
-    if sheets:
-        fmts = (fmts or set(outputs.DEFAULT_FORMATS)) | {"gsheets"}
-    arts = outputs.publish_all(report, out_dir, fmts)
-    if notify:
-        outputs.notify(report, arts)
+    arts = outputs.publish_all(report, out_dir, set(_split(formats)) or None)
     for k, v in arts.items():
         console.print(f"[cyan]{k}[/cyan]: {v}")
 
@@ -544,7 +536,7 @@ def chat(run_id: Optional[str] = typer.Argument(None, help="Run to chat with (de
 @app.command()
 def watch(target: str, competitors: str = typer.Option("", "--competitors", "-c"),
           interval_hours: float = typer.Option(0, help="Repeat every N hours (0 = run once and exit)"),
-          depth: Depth = Depth.quick, notify: bool = True, local: bool = False):
+          depth: Depth = Depth.quick, local: bool = False):
     """Competitor monitoring: re-run and report what changed since the last engagement."""
     from .pipeline.orchestrator import ResurgeCompany
 
@@ -553,7 +545,7 @@ def watch(target: str, competitors: str = typer.Option("", "--competitors", "-c"
     while True:
         brief = ResearchBrief(target=target, competitors=_split(competitors), depth=depth)
         try:
-            result = asyncio.run(company.run(brief, on_event=_printer(False), reuse_days=0, notify=notify))
+            result = asyncio.run(company.run(brief, on_event=_printer(False), reuse_days=0))
             changes = result.report.changes_since_last_run
             console.print(Panel("\n".join(changes) or "No material changes detected.",
                                 title=f"Changes since last run ({len(changes)})", border_style="yellow"))
@@ -592,8 +584,7 @@ def init():
     for p in reg.providers.values():
         t.add_row(p.name, " | ".join(p.api_key_env) or "(local)", p.notes, p.signup)
     console.print(t)
-    console.print("Search works with no keys (DuckDuckGo, Parallel MCP, Google News, HN, Wikipedia, GitHub). "
-                  "Optional keys: TAVILY_API_KEY, EXA_API_KEY, JINA_API_KEY, SERPER_API_KEY, BRAVE_API_KEY.")
+    console.print("Search needs no keys (Parallel MCP, Hacker News, Wikipedia, GitHub).")
 
 
 @app.command()
@@ -602,20 +593,6 @@ def mcp(transport: str = typer.Option("stdio", help="stdio | http"), port: int =
     from .mcp_server import serve
 
     serve(transport=transport, port=port)
-
-
-@app.command()
-def ui(host: str = "127.0.0.1", port: int = 8765):
-    """Launch the local web dashboard."""
-    try:
-        import uvicorn
-    except ImportError as e:
-        console.print("[red]Install the web extra: pip install 'resurge[web]'[/red]")
-        raise typer.Exit(1) from e
-    from .web.app import create_app
-
-    console.print(f"[magenta]Resurge dashboard[/magenta]: http://{host}:{port}")
-    uvicorn.run(create_app(), host=host, port=port, log_level="warning")
 
 
 @app.command()
