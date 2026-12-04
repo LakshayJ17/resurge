@@ -24,7 +24,7 @@ flowchart TB
   end
 
   IN --> CHECK["Input checks<br/>rules, Prompt Guard 2, policy model"]
-  CHECK --> COO["COO orchestrator<br/>12 stages, shared run context, CFO budget"]
+  CHECK --> COO["COO orchestrator (LangGraph)<br/>12 stages, saved after each step,<br/>shared run context, CFO budget"]
   CHECK --> CHAT["Chat (RAG)<br/>hybrid retrieval, cited answers"]
   COO --> AGENTS["22 agents in 10 departments<br/>Validation Engine checks every hand-off"]
 
@@ -51,7 +51,7 @@ own terminal and skips request checks. Web pages are screened separately by the 
 | Website | [`frontend/`](../frontend) (React, Next.js) | Landing page and the app: sign-up, dashboard, progress, account, admin |
 | Hosted web app | [`web/hosted.py`](../src/resurge/web/hosted.py), [`web/accounts.py`](../src/resurge/web/accounts.py) | JSON API, serves the website, accounts, sessions, daily limits, run queue, admin and audit log |
 | Input checks | [`input_guard.py`](../src/resurge/input_guard.py), [`guardrails.py`](../src/resurge/guardrails.py) | Shape and rule checks, Prompt Guard 2, acceptable-use policy model, output checks |
-| Orchestrator | [`pipeline/orchestrator.py`](../src/resurge/pipeline/orchestrator.py), [`pipeline/context.py`](../src/resurge/pipeline/context.py) | Runs the 12 stages; the run context is the shared blackboard every agent reads and writes |
+| Orchestrator | [`pipeline/orchestrator.py`](../src/resurge/pipeline/orchestrator.py), [`pipeline/graph.py`](../src/resurge/pipeline/graph.py), [`pipeline/context.py`](../src/resurge/pipeline/context.py) | Runs the 12 stages as a LangGraph graph saved after every step, so interrupted runs resume; the run context is the shared blackboard every agent reads and writes |
 | Agents | [`agents/`](../src/resurge/agents/) (org chart in [`org.py`](../src/resurge/agents/org.py)) | One module per department; each agent has a job title, a mission and a model role |
 | Validation | [`agents/quality.py`](../src/resurge/agents/quality.py), [`text.py`](../src/resurge/text.py) | Quote grounding, citation integrity, confidence scores, QA gates, BM25 |
 | Model gateway | [`llm/gateway.py`](../src/resurge/llm/gateway.py), [`llm/ratelimit.py`](../src/resurge/llm/ratelimit.py), [`llm/registry.py`](../src/resurge/llm/registry.py), [`config/models.yaml`](../config/models.yaml) | Picks a model per call, enforces quotas, fails over, repairs JSON, caches |
@@ -104,6 +104,17 @@ flowchart TD
 | 10 Enablement | Enablement Writer, CEO | model | Sales battlecards, executive summary |
 | 11 Publishing | Publishing Desk, Visualization Designer | code | HTML report, chat page, PDF, deck, JSON, charts, chat index |
 | 12 Learning | Retrospective Analyst, Playbook Curator | model + code | New lessons for the roles that failed, updated reputations |
+
+**Saved after every step.** The stages run as a [LangGraph](https://github.com/langchain-ai/langgraph) state graph
+([`pipeline/graph.py`](../src/resurge/pipeline/graph.py)): one node per step, with the gap-closing rounds and the QA
+send-back as conditional edges. After each node, the run's state is saved to a SQLite checkpoint. If the process dies
+(a crash, running out of memory, a reboot), running the same run again continues from the next step: finished
+searches and model calls are not repeated. The hosted app does this by itself after a restart (at most twice per run);
+on the command line it is `resurge resume RUN_ID`. Only plain data is saved (brief, facts, evidence, the analysis so
+far, budget and usage counters); the model gateway, search, fetcher and database connections are rebuilt. Only the
+newest checkpoint of a run is kept, and it is deleted when the run ends. Everything that makes the research
+trustworthy (model routing across free tiers, quotas, grounding, cross-family checks, guardrails) is Resurge's own
+code inside the nodes: LangGraph only runs the steps and saves the progress.
 
 ## Inside one research round
 

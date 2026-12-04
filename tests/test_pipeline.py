@@ -7,6 +7,7 @@ validation, analysis, risk, publishing and learning all run for real.
 
 from __future__ import annotations
 
+import asyncio
 import re
 
 import pytest
@@ -195,7 +196,7 @@ def company(tmp_path, monkeypatch):
 
 async def test_full_engagement_offline(company, tmp_path):
     brief = ResearchBrief(target="Nimbus Notes", depth=Depth.standard, max_competitors=2)
-    res = await company.run(brief, formats={"json", "md"})
+    res = await company.run(brief, formats={"json", "html"})
     r = res.report
     assert [c.name for c in r.competitors] == ["Atlas Docs", "Quill Workspace"]
     assert {p.name for p in r.profiles} == {"Atlas Docs", "Quill Workspace", "Nimbus Notes"}  # target baseline included
@@ -235,3 +236,55 @@ async def test_full_engagement_offline(company, tmp_path):
                              formats={"json"}, reuse_days=3)
     reused = [f for f in res3.report.facts if "[reused" in (f.verification_notes or "")]
     assert reused and res3.report.metrics.llm_calls < res2.report.metrics.llm_calls
+
+
+async def test_an_interrupted_run_resumes_from_its_last_finished_step(company, monkeypatch):
+    """A run stopped mid-way (server restart, deploy) continues from the saved step: nothing finished is redone."""
+    from resurge.agents.analysis import StrategyAnalyst
+    from resurge.agents.strategy import ResearchStrategist
+    from resurge.pipeline import graph
+
+    calls = {"plan": 0, "market": 0}
+    real_plan, real_market = ResearchStrategist.plan, StrategyAnalyst.market
+    model_calls = []
+
+    async def counted(self, *a, **k):
+        model_calls.append(k.get("role"))
+        return await fake_complete_json(self, *a, **k)
+    monkeypatch.setattr(LLMGateway, "complete_json", counted)
+    stopped = asyncio.Event()
+
+    async def plan(self):
+        calls["plan"] += 1
+        return await real_plan(self)
+
+    async def market_then_stop(self, *a, **k):
+        calls["market"] += 1
+        stopped.set()
+        await asyncio.sleep(3600)  # the server stops while this step runs
+
+    monkeypatch.setattr(ResearchStrategist, "plan", plan)
+    monkeypatch.setattr(StrategyAnalyst, "market", market_then_stop)
+    brief = ResearchBrief(target="Nimbus Notes", depth=Depth.quick, competitors=["Atlas Docs", "Quill Workspace"])
+    task = asyncio.create_task(company.run(brief, run_id="run-resume", formats={"json"}, reuse_days=0))
+    await stopped.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert company.storage.get_run("run-resume")["status"] == "cancelled"
+    assert await graph.has_checkpoint(company.checkpoint_db, "run-resume")
+    before_stop = len(model_calls)
+
+    monkeypatch.setattr(StrategyAnalyst, "market", real_market)  # a new process: the same run id continues
+    res = await company.run(brief, run_id="run-resume", formats={"json"}, reuse_days=0)
+    r = res.report
+    assert calls == {"plan": 1, "market": 1}  # planning and research were not repeated (the stopped step re-ran below)
+    assert company.storage.get_run("run-resume")["status"] == "done"
+    assert r.run_id == "run-resume" and {p.name for p in r.profiles} >= {"Atlas Docs", "Quill Workspace"}
+    assert r.metrics.facts_usable > 0 and r.market.summary and r.executive_summary.headline
+    after_resume = len(model_calls) - before_stop
+    assert r.metrics.llm_calls > after_resume  # calls of the steps finished before the stop are still counted
+    messages = [e["message"] for e in company.storage.get_events("run-resume")]
+    assert any("Resuming the engagement at 'analysis'" in m for m in messages)
+    assert not await graph.has_checkpoint(company.checkpoint_db, "run-resume")  # deleted once the run finished
+

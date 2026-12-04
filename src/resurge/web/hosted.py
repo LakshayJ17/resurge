@@ -472,6 +472,12 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
             rag.forget_run(settings, run_id)
         except Exception as e:  # noqa: BLE001
             log.warning("could not drop the chat index of %s: %s", run_id, type(e).__name__)
+        try:
+            from ..pipeline import graph
+
+            asyncio.run(graph.forget(settings.data_dir / "checkpoints.db", run_id))  # a saved, unfinished run
+        except Exception as e:  # noqa: BLE001
+            log.warning("could not drop the saved progress of %s: %s", run_id, type(e).__name__)
 
     report_csp = REPORT_CSP
 

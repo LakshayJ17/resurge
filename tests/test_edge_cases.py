@@ -164,11 +164,18 @@ async def test_no_sources_at_all_explains_why(company, monkeypatch):
 async def test_cancelled_runs_are_marked_cancelled(company, monkeypatch):
     from resurge.agents.strategy import ResearchStrategist
 
-    async def boom(self):
-        raise asyncio.CancelledError()
-    monkeypatch.setattr(ResearchStrategist, "plan", boom)
+    started = asyncio.Event()
+
+    async def hang(self):
+        started.set()
+        await asyncio.sleep(3600)
+    monkeypatch.setattr(ResearchStrategist, "plan", hang)
+    task = asyncio.create_task(
+        company.run(ResearchBrief(target="Nimbus Notes", competitors=["Atlas Docs"], depth=Depth.quick)))
+    await started.wait()
+    task.cancel()  # what a server stop or Ctrl+C does
     with pytest.raises(asyncio.CancelledError):
-        await company.run(ResearchBrief(target="Nimbus Notes", competitors=["Atlas Docs"], depth=Depth.quick))
+        await task
     assert company.storage.list_runs()[0]["status"] == "cancelled"
 
 

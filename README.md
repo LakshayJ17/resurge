@@ -26,6 +26,8 @@ resurge run "Notion" --competitors "Coda,ClickUp,Confluence"
   citations, and says so when the research doesn't cover a question.
 - **Polite and safe by design.** robots.txt and site terms are always honoured, web text is screened for prompt
   injection, and requests and answers pass layered guardrails.
+- **Survives restarts.** The stages run as a LangGraph graph that saves its progress after every step, so a run
+  interrupted by a crash or reboot continues where it stopped instead of starting over.
 - **Improves with every run.** Validated outcomes update model rankings, source reliability, search strategy and
   per-agent lessons.
 
@@ -136,6 +138,7 @@ resurge run TARGET [-c a,b] [--depth quick|standard|deep] [--focus pricing,AI] [
                    [--providers groq,gemini] [--reuse-days 3] [-v]
 resurge discover TARGET                  # competitive set only
 resurge watch TARGET [--interval-hours 24]   # monitoring + "what changed"
+resurge resume RUN_ID                    # continue a stopped run from its last finished step
 resurge chat [RUN_ID]                    # ask questions about a run
 resurge publish RUN_ID [--formats pdf]
 resurge doctor [--ping]                  # keys, live models, quota used today, search backends
@@ -182,7 +185,7 @@ Full policy: [docs/COMPLIANCE.md](docs/COMPLIANCE.md).
 config/            models, quotas and role routing (models.yaml); sites never fetched (compliance.yaml)
 src/resurge/
   agents/          the org chart and one module per department
-  pipeline/        orchestrator and the shared run context
+  pipeline/        orchestrator, the LangGraph step graph (saved after each step) and the shared run context
   llm/             model registry, rate limiter, gateway (routing, failover, JSON repair)
   tools/           search backends, polite fetcher, compliance, safe HTTP, MCP client
   outputs/         the report page, chat page, PDF, slides, charts, JSON

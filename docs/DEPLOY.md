@@ -178,6 +178,11 @@ access to the server; the server pulls. Turn it on once:
 (crontab -l 2>/dev/null; echo '*/5 * * * * $HOME/resurge/deploy/auto-deploy.sh >> $HOME/resurge/deploy.log 2>&1') | crontab -
 ```
 
+**Restarts don't lose analyses.** A run's progress is saved after every step (`data/checkpoints.db`). If the app stops
+mid-run (a crash, running out of memory, a reboot, `docker compose restart`), it puts the run back at the front of the
+queue when it starts again and continues from the last finished step. A run interrupted three times is marked failed,
+in case it is what makes the server fall over.
+
 `tail ~/resurge/deploy.log` shows each deploy (the script is silent when there is nothing to do). To pause it, run
 `crontab -e` and put `#` in front of the line.
 

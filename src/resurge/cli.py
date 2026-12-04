@@ -5,6 +5,7 @@
     resurge run "Notion" -c "Coda,ClickUp" --depth standard
     resurge discover "Linear"         # just the competitive set
     resurge org | models | runs | learn | kb "pricing"
+    resurge resume <run_id>           # continue a stopped run from its last finished step
     resurge watch "Notion" --interval-hours 24
     resurge publish <run_id>          # re-render a run's files
     resurge index [RUN_ID]            # index a finished run (or all) for RAG chat
@@ -122,7 +123,7 @@ def run(
     keep_awake: bool = typer.Option(True, help="macOS: stop idle sleep from stalling the run (caffeinate)"),
 ):
     """Run a full competitive-intelligence engagement."""
-    from .pipeline.orchestrator import ResurgeCompany
+    from .pipeline.orchestrator import ResurgeCompany, new_run_id
 
     s = _settings(local, private, providers, no_cache)
     data: dict = {}
@@ -148,14 +149,40 @@ def run(
                             + (", [green]private[/green]" if s.private_mode else ""), border_style="magenta"))
     if keep_awake and _keep_awake():
         console.print("[dim]Keeping the Mac awake while this run is active (lid-close still sleeps).[/dim]")
+    run_id = new_run_id(target)
     try:
         result = asyncio.run(company.run(brief, out_dir=out, formats=set(_split(formats)) or None,
-                                         on_event=_printer(verbose), reuse_days=reuse_days))
+                                         on_event=_printer(verbose), reuse_days=reuse_days, run_id=run_id))
     except RuntimeError as e:
         console.print(f"[bold red]✗ {e}[/bold red]")
         raise typer.Exit(1) from e
     except KeyboardInterrupt:
-        console.print("[yellow]Run cancelled - marked as 'cancelled' in `resurge runs`.[/yellow]")
+        console.print(f"[yellow]Run stopped. Continue it from its last finished step with: resurge resume {run_id}"
+                      "[/yellow]")
+        raise typer.Exit(130) from None
+    _summary(result)
+
+
+@app.command()
+def resume(run_id: str, verbose: bool = typer.Option(False, "--verbose", "-v", help="Show every LLM call"),
+           local: bool = False, private: bool = False, providers: str = ""):
+    """Continue a stopped run from its last finished step (finished searches and model calls are not repeated)."""
+    from .pipeline import graph
+    from .pipeline.orchestrator import ResurgeCompany
+
+    company = ResurgeCompany(_settings(local, private, providers))
+    row = company.storage.get_run(run_id)
+    if not row or not asyncio.run(graph.has_checkpoint(company.checkpoint_db, run_id)):
+        console.print(f"[red]No stopped run {run_id} to resume (finished and failed runs are not kept).[/red]")
+        raise typer.Exit(1)
+    brief = ResearchBrief.model_validate(row["brief"])
+    try:
+        result = asyncio.run(company.run(brief, run_id=run_id, on_event=_printer(verbose)))
+    except RuntimeError as e:
+        console.print(f"[bold red]✗ {e}[/bold red]")
+        raise typer.Exit(1) from e
+    except KeyboardInterrupt:
+        console.print(f"[yellow]Run stopped again. Continue it with: resurge resume {run_id}[/yellow]")
         raise typer.Exit(130) from None
     _summary(result)
 

@@ -1,7 +1,8 @@
 """The COO: runs the Resurge company end-to-end with quality gates.
 
-Stage flow (each stage is isolated - a failure degrades the deliverable
-instead of killing the run, and every degradation is recorded as a risk):
+The stages run as a LangGraph state graph (``pipeline.graph``) that is saved after every step, so a run interrupted by
+a restart resumes where it stopped. Each stage is isolated: a failure degrades the deliverable instead of killing the
+run, and every degradation is recorded as a risk.
 
  1 Intake ............ Chief of Staff        6 Gap closing ...... Strategist + Research + QA
  2 Competitive set ... Market Scout          7 Analysis ......... Data + Strategy Analysts
@@ -22,18 +23,16 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
-from ..agents.analysis import DataAnalyst, StrategyAnalyst, profile_digest
-from ..agents.communications import EnablementWriter, methodology_text
-from ..agents.executive import CEO, ChiefOfStaff
-from ..agents.learning import LearningDepartment, compute_scorecard
-from ..agents.org import ORG, TARGET_DIMENSIONS
-from ..agents.quality import FactChecker, QAReviewer, citation_checks, score_confidence
-from ..agents.research import ResearchDepartment
-from ..agents.risk import RiskOfficer
-from ..agents.strategy import MarketScout, ResearchStrategist
+from ..agents.analysis import profile_digest
+from ..agents.communications import methodology_text
+from ..agents.executive import ChiefOfStaff
+from ..agents.learning import compute_scorecard
+from ..agents.org import ORG
+from ..agents.quality import citation_checks
+from ..agents.strategy import MarketScout
 from ..budget import Budget, BudgetExceeded
 from ..config import Settings, load_settings
-from ..events import ANALYSIS, COMMS, EXEC, FINANCE, INFRA, LEARNING, QA, RESEARCH, RISK, STRATEGY, Event, EventBus
+from ..events import ANALYSIS, COMMS, EXEC, FINANCE, INFRA, Event, EventBus
 from ..llm import LLMGateway, Registry
 from ..schemas import (
     AgentInfo, Competitor, Depth, Fact, Lesson, ResearchBrief, ResearchReport, Source, StageReview,
@@ -41,6 +40,7 @@ from ..schemas import (
 from ..storage import Storage
 from ..text import slugify, tokenize, truncate
 from ..tools import PRIOR_RELIABILITY, PageFetcher, SearchRouter, domain_of
+from . import graph
 from .context import RunContext
 
 log = logging.getLogger(__name__)
@@ -61,6 +61,11 @@ class ResurgeCompany:
         self.settings = settings or load_settings()
         self.settings.ensure_dirs()
         self.storage = storage or Storage(self.settings.db_path)
+
+    @property
+    def checkpoint_db(self) -> Path:
+        """Where each run's progress is saved after every step (see ``pipeline.graph``)."""
+        return self.settings.data_dir / "checkpoints.db"
 
     def new_registry(self) -> Registry:
         return Registry.load(self.settings.models_file)
@@ -90,21 +95,26 @@ class ResurgeCompany:
         ctx = RunContext(run_id=run_id, brief=brief, settings=self.settings, storage=self.storage, registry=registry,
                          llm=llm, search=self._search_router(), fetcher=PageFetcher(cache=cache), events=events,
                          budget=budget)
-        self.storage.create_run(run_id, brief.target, brief.model_dump(mode="json"))
-        events.emit(EXEC, "COO", "start", f"Engagement opened: {brief.target} ({brief.depth.value})", run_id=run_id)
-        lim = budget.limits
-        events.emit(FINANCE, ORG["cfo"].title, "info",
-                    f"Budget approved: up to {lim.llm_calls} LLM calls, {lim.searches} searches and {lim.pages} pages. "
-                    "Spend: $0 (free tiers + cache)")
+        db = self.checkpoint_db
+        if await graph.has_checkpoint(db, run_id):  # an interrupted run: continue it (graph.run_engagement)
+            self.storage.update_run(run_id, status="running", error=None)
+        else:
+            self.storage.create_run(run_id, brief.target, brief.model_dump(mode="json"))
+            events.emit(EXEC, "COO", "start", f"Engagement opened: {brief.target} ({brief.depth.value})", run_id=run_id)
+            lim = budget.limits
+            events.emit(FINANCE, ORG["cfo"].title, "info",
+                        f"Budget approved: up to {lim.llm_calls} LLM calls, {lim.searches} searches and {lim.pages} "
+                        "pages. Spend: $0 (free tiers + cache)")
         events.emit(INFRA, ORG["cto"].title, "info",
                     f"{len(llm.active)} providers online ({', '.join(sorted(llm.active))}), "
                     f"{sum(1 for m in registry.models.values() if m.provider in llm.active)} models routable")
+        eng = graph.Engagement(self, ctx, out_dir=out_dir, formats=formats, reuse_days=reuse_days, publish=publish,
+                               t_start=t_start)
         try:
-            report, new_lessons, artifacts, final_dir = await self._run_stages(ctx, out_dir, formats, reuse_days,
-                                                                              publish, t_start)
+            report, new_lessons, artifacts, final_dir = await graph.run_engagement(eng, db)
         except (asyncio.CancelledError, KeyboardInterrupt):
             self.storage.update_run(run_id, status="cancelled", error="interrupted", finished_at=time.time())
-            events.emit(EXEC, "COO", "warn", "Engagement cancelled")
+            events.emit(EXEC, "COO", "warn", "Engagement interrupted - it can resume from its last finished step")
             raise
         except Exception as e:
             self.storage.update_run(run_id, status="failed", error=str(e)[:500], finished_at=time.time())
@@ -154,248 +164,6 @@ class ResurgeCompany:
         finally:
             ctx.stage_timings[name] = round(time.time() - t0, 1)
         return None
-
-    async def _run_stages(self, ctx: RunContext, out_dir, formats, reuse_days, publish, t_start):
-        b, budget, st = ctx.brief, ctx.budget, ctx.storage
-        scout, strategist = MarketScout(ctx), ResearchStrategist(ctx)
-
-        # 1 Intake ------------------------------------------------------------------
-        await self._stage(ctx, "Intake", EXEC, ChiefOfStaff(ctx).intake)
-
-        # 2 Competitive set ----------------------------------------------------------
-        if b.competitors:
-            seen: set[str] = set()
-            target_key = _name_key(b.target)
-            for c in b.competitors:
-                key = _name_key(c)
-                if not key or key in seen:
-                    continue
-                if key == target_key:
-                    ctx.events.emit(STRATEGY, "COO", "warn", f"'{c}' is the client itself - researched as the baseline, "
-                                                              "not as a competitor")
-                    continue
-                seen.add(key)
-                ctx.competitors.append(Competitor(name=c.strip(), rationale="Specified by client"))
-            ctx.competitors = ctx.competitors[:8]
-
-            async def resolve():
-                await asyncio.gather(*(scout.resolve_website(c) for c in ctx.competitors))
-            await self._stage(ctx, "Competitor websites", STRATEGY, resolve)
-        else:
-            n = max(1, min(b.max_competitors, budget.limits.competitors))
-            ctx.competitors = await self._stage(ctx, "Competitor discovery", STRATEGY, lambda: scout.discover(n),
-                                                required=True) or []
-        if not ctx.competitors:
-            raise RuntimeError("No competitors could be identified - pass --competitors explicitly.")
-        wanted = len(b.competitors) or max(1, min(b.max_competitors, budget.limits.competitors))
-        no_site = [c.name for c in ctx.competitors if not c.website]
-        set_score = round(10 * min(1.0, len(ctx.competitors) / wanted) - 1.5 * len(no_site), 1)
-        ctx.reviews.append(StageReview(
-            stage="competitive_set", reviewer="Validation Engine (deterministic)", score=max(0.0, set_score),
-            verdict="pass" if set_score >= 7 else "revise",
-            issues=[f"{len(ctx.competitors)}/{wanted} competitors qualified (each grounded in search results)"]
-                   + [f"no official website resolved for {n}" for n in no_site]))
-        # The client is researched as a baseline at every depth: head-to-head, pricing and feature comparisons
-        # need evidence about "us" too, not just about the competitors.
-        if ctx.target_kind != "market":
-            ctx.target_subject = Competitor(name=b.target, website=b.target_url, category="direct",
-                                            rationale="Client baseline")
-        for s in ctx.subjects():
-            if s.website:
-                ctx.official_domains[s.name] = domain_of(s.website)
-
-        # Investor view: listings, official filings and financials, by code from open data (no model involved).
-        # Before planning, so listed companies without SEC figures get a research question about their results.
-        if self.settings.market_data:
-            ctx.investors = await self._stage(ctx, "Investor data", ANALYSIS, lambda: self._investor_view(ctx))
-
-        # 3 Knowledge reuse (incremental research) -----------------------------------
-        if reuse_days and reuse_days > 0:
-            for s in ctx.subjects():
-                for d in st.get_facts(competitor=s.name, max_age_s=reuse_days * 86400):
-                    d = {k: v for k, v in d.items() if not k.startswith("_")}
-                    f = Fact.model_validate(d)
-                    if f.id not in ctx.facts:
-                        f.verification_notes = ((f.verification_notes or "") + " [reused from knowledge base]").strip()
-                        ctx.facts[f.id] = f
-                        ctx.kb_reused += 1
-            if ctx.kb_reused:
-                ctx.events.emit(RESEARCH, "Knowledge Base", "info",
-                                f"Reusing {ctx.kb_reused} verified facts < {reuse_days:g} days old (saves quota)")
-
-        # 4 Plan ----------------------------------------------------------------------
-        ctx.plan = await self._stage(ctx, "Research planning", STRATEGY, strategist.plan, required=True)
-        if ctx.kb_reused:
-            cov = ctx.coverage()
-            before = len(ctx.plan.questions)
-            ctx.plan.questions = [q for q in ctx.plan.questions if cov.get(q.competitor, {}).get(q.dimension, 0) < 2]
-            ctx.notes.append(f"Knowledge base covered {before - len(ctx.plan.questions)} research questions")
-
-        # 5 Research + verification ------------------------------------------------------
-        dept = ResearchDepartment(ctx)
-        checker = FactChecker(ctx)
-        budget.reserved_llm_calls = 16
-
-        async def research_round(questions):
-            sem = asyncio.Semaphore(2)
-            share = max(2, budget.remaining("searches") // max(1, len(ctx.subjects())))  # fair share per company
-
-            async def one(subj):
-                qs = [q for q in questions if q.competitor == subj.name]
-                async with sem:
-                    return await dept.research_subject(subj, qs, max_searches=share)
-            await asyncio.gather(*(one(s) for s in ctx.subjects()))
-            pending = [f for f in ctx.facts.values() if f.status == "pending"]
-            await checker.verify(pending)
-            ctx.notes[:] = [n for n in ctx.notes if not n.startswith("Conflict")]
-            ctx.notes.extend(score_confidence(ctx, list(ctx.facts.values())))
-
-        await self._stage(ctx, "Research & verification", RESEARCH, lambda: research_round(ctx.plan.questions))
-        ctx.reviews.append(self._research_review(ctx, "research"))
-        if not ctx.evidence and not ctx.kb_reused:
-            web = _web_compliance_stats(ctx)
-            refused = {k.removeprefix("web_"): v for k, v in web.items() if v and any(
-                s in k for s in ("robots", "denied", "tos", "circuit", "rate_limited", "legal"))}
-            msg = ("No sources could be retrieved for any company. Likely causes: no internet connection, the free "
-                   "search service is rate-limiting, or every result was a site Resurge may not fetch"
-                   + (f" ({', '.join(f'{k}: {v}' for k, v in refused.items())})" if refused else "")
-                   + ". Fixes: check connectivity, or retry later.")
-            ctx.errors.append(msg)
-            ctx.events.emit(RESEARCH, "Research Lead", "error", msg)
-
-        # 6 Gap closing ---------------------------------------------------------------
-        for rnd in range(budget.limits.follow_up_rounds):
-            cov = ctx.coverage()
-            priority = set(ctx.plan.dimensions[:6])
-            gaps = [(s, d) for s, row in cov.items() for d, n in row.items()
-                    if n == 0 and d in priority and (not ctx.is_target(s) or d in TARGET_DIMENSIONS)]
-            if not gaps or budget.llm_pressure() > 0.75 or budget.remaining("searches") < 6:
-                break
-            follow = await self._stage(ctx, f"Gap closing (round {rnd + 1})", STRATEGY,
-                                       lambda: strategist.follow_up(gaps[:10], dept.tried_queries()))
-            if not follow:
-                break
-            ctx.plan.questions.extend(follow)
-            await self._stage(ctx, f"Follow-up research (round {rnd + 1})", RESEARCH, lambda: research_round(follow))
-        budget.reserved_llm_calls = 0
-
-        # 7 Analysis -------------------------------------------------------------------
-        usable = ctx.usable_facts()
-        ctx.events.emit(ANALYSIS, "COO", "handoff", f"{len(usable)} verified facts handed to Analysis")
-        analyst, strat = DataAnalyst(ctx), StrategyAnalyst(ctx)
-        profiles = []
-
-        async def build_profiles():
-            sem = asyncio.Semaphore(2)
-
-            async def one(subj):
-                async with sem:
-                    try:
-                        return await analyst.build_profile(subj, ctx.usable_facts(subj.name), ctx.is_target(subj.name))
-                    except Exception as e:  # noqa: BLE001
-                        ctx.errors.append(f"profile {subj.name}: {e}")
-                        from ..schemas import CompetitorProfile
-                        return CompetitorProfile(name=subj.name, website=subj.website, summary="Profile unavailable.",
-                                                 category="target" if ctx.is_target(subj.name) else subj.category)
-            return await asyncio.gather(*(one(s) for s in ctx.subjects()))
-        profiles = await self._stage(ctx, "Competitor profiles", ANALYSIS, build_profiles) or []
-        cov = ctx.coverage()
-        for p in profiles:
-            p.coverage = cov.get(p.name, {})
-        comp_profiles = [p for p in profiles if not ctx.is_target(p.name)]
-        target_profile = next((p for p in profiles if ctx.is_target(p.name)), None)
-        ordered = ([target_profile] if target_profile else []) + comp_profiles
-
-        from ..schemas import FeatureMatrix, MarketAnalysis, PositioningMap
-        matrix, h2h, positioning, market, recs = FeatureMatrix(), [], PositioningMap(), MarketAnalysis(), []
-        if usable and ordered:
-            matrix = await self._stage(ctx, "Feature matrix", ANALYSIS, lambda: strat.feature_matrix(ordered, usable)) or matrix
-            sp = await self._stage(ctx, "Head-to-head & positioning", ANALYSIS, lambda: strat.head_to_head(ordered, usable))
-            if sp:
-                h2h, positioning = sp
-            mk = await self._stage(ctx, "Market analysis", ANALYSIS, lambda: strat.market(ordered, usable))
-            if mk:
-                market, recs = mk
-
-            # 8 QA gate with revision loop --------------------------------------------
-            qa = QAReviewer(ctx)
-            producer = ctx.artifact_producers.get("market", ("", ""))[1]
-            producer_family = registry_family(ctx, producer)
-            for attempt in range(1, budget.limits.revision_rounds + 2):
-                content, checks = self._analysis_for_review(ctx, ordered, matrix, h2h, positioning, market, recs, usable)
-                review = await self._stage(ctx, "QA review" + (f" (attempt {attempt})" if attempt > 1 else ""), QA,
-                                           lambda: qa.review("analysis", content, checks, avoid_families={producer_family}))
-                if not review:
-                    break
-                review.attempt = attempt
-                ctx.reviews.append(review)
-                if review.verdict == "pass" or attempt > budget.limits.revision_rounds or budget.llm_pressure() > 0.85:
-                    break
-                feedback = "\n".join(f"- {i}" for i in review.issues + review.suggestions)
-                ctx.events.emit(QA, ORG["qa_reviewer"].title, "handoff",
-                                f"Sent back to Analysis for revision ({len(review.issues)} issues)")
-                sp = await self._stage(ctx, "Head-to-head & positioning (revision)", ANALYSIS,
-                                       lambda: strat.head_to_head(ordered, usable, feedback))
-                if sp:
-                    h2h, positioning = sp
-                mk = await self._stage(ctx, "Market analysis (revision)", ANALYSIS, lambda: strat.market(ordered, usable, feedback))
-                if mk:
-                    market, recs = mk
-        else:
-            ctx.events.emit(ANALYSIS, "COO", "warn", "No verified facts - analysis skipped")
-
-        # 9 Risk ---------------------------------------------------------------------------
-        risk_officer = RiskOfficer(ctx)
-        risks = await self._stage(ctx, "Risk register", RISK, lambda: risk_officer.assess(ordered, market, usable)) \
-            if ordered else None
-        if risks is None:
-            risks = risk_officer.research_quality_risks(list(ctx.facts.values()))
-            for i, r in enumerate(risks, 1):
-                r.id = f"R-{i:02d}"
-
-        # 10 Enablement + executive summary ----------------------------------------------
-        battlecards = []
-        if ctx.target_kind != "market" and comp_profiles and usable:
-            battlecards = await self._stage(ctx, "Battlecards", COMMS,
-                                            lambda: EnablementWriter(ctx).battlecards(target_profile, comp_profiles, usable)) or []
-        from ..schemas import ExecutiveSummary
-        exec_summary = ExecutiveSummary()
-        if usable:
-            digest = self._digest(ordered, matrix, market, recs, risks)
-            exec_summary = await self._stage(ctx, "Executive summary", EXEC,
-                                             lambda: CEO(ctx).executive_summary(digest, usable)) or exec_summary
-            ids = [(k.text, k.fact_ids) for k in exec_summary.key_findings]
-            checks = citation_checks(ids, {f.id for f in usable}, "key findings")
-            cited = sum(1 for _, x in ids if x)
-            ctx.reviews.append(StageReview(stage="executive_summary", reviewer="Validation Engine (deterministic)",
-                                           score=round(10 * cited / max(1, len(ids)), 1),
-                                           verdict="pass" if cited >= max(1, len(ids) // 2) else "revise", issues=checks))
-
-        # 11 Assemble ----------------------------------------------------------------------
-        report = self._assemble(ctx, ordered, matrix, h2h, positioning, market, recs, risks, battlecards,
-                                exec_summary, t_start)
-        report.investors = ctx.investors
-        from ..guardrails import guard_report
-
-        fixed = guard_report(report)  # output guardrails: secrets, personal data, instruction residue, script links
-        if fixed:
-            ctx.events.emit(RISK, ORG["security_officer"].title, "warn", "Output guardrails cleaned the report: "
-                            + ", ".join(f"{k.replace('_', ' ')} {v}" for k, v in sorted(fixed.items())))
-        final_dir = Path(out_dir) if out_dir else (self.settings.reports_dir / ctx.run_id)
-        artifacts: dict[str, Any] = {}
-        if publish:
-            artifacts = await self._stage(ctx, "Publishing", COMMS, lambda: self._publish(ctx, report, final_dir, formats)) or {}
-            await self._index_for_chat(ctx, report)
-        # 12 Learning ----------------------------------------------------------------------
-        new_lessons = await self._stage(ctx, "Retrospective & learning", LEARNING,
-                                        lambda: LearningDepartment(ctx).retrospective(report)) or []
-        st.save_facts(ctx.run_id, b.target, [f.model_dump(mode="json") for f in report.facts])
-        st.update_run(ctx.run_id, status="done", report_dir=str(final_dir), finished_at=time.time(),
-                      metrics=report.metrics.model_dump(mode="json"), quality=report.metrics.quality_score)
-        ctx.events.emit(EXEC, "COO", "done",
-                        f"Engagement closed: quality {report.metrics.quality_score}/100, {report.metrics.facts_usable} "
-                        f"verified facts, {report.metrics.llm_calls} LLM calls, $0.00 spent")
-        return report, new_lessons, artifacts, final_dir
 
     # --------------------------------------------------------------- helpers
     async def _investor_view(self, ctx: RunContext):

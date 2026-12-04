@@ -88,8 +88,9 @@ MIGRATIONS = [
     ("users", "email_canonical", "TEXT"), ("users", "failed_logins", "INTEGER NOT NULL DEFAULT 0"),
     ("users", "locked_until", "REAL NOT NULL DEFAULT 0"), ("users", "last_login", "REAL"),
     ("users", "password_changed", "REAL"), ("sessions", "last_seen", "REAL"), ("jobs", "owner_key", "TEXT"),
-    ("users", "account_fail_since", "REAL NOT NULL DEFAULT 0"),
+    ("users", "account_fail_since", "REAL NOT NULL DEFAULT 0"), ("jobs", "restarts", "INTEGER NOT NULL DEFAULT 0"),
 ]
+MAX_RESTARTS = 2  # times a run interrupted by a server restart is resumed before it is given up
 
 
 class AccountError(ValueError):
@@ -521,9 +522,12 @@ class Accounts:
                              (job["created_at"],))["n"])
 
     def recover_after_restart(self) -> list[dict]:
-        """Jobs that were running when the server stopped cannot resume: mark them failed. Queued jobs stay queued."""
+        """Jobs that were running when the server stopped go back in the queue and resume from their last finished
+        step (pipeline.graph). One interrupted more than MAX_RESTARTS times (it may be what crashes the server) fails.
+        Queued jobs stay queued, in their original order."""
         self._exec("UPDATE jobs SET status='failed', error='Interrupted by a server restart. Please start it again.', "
-                   "finished_at=? WHERE status='running'", (time.time(),))
+                   "finished_at=? WHERE status='running' AND restarts>=?", (time.time(), MAX_RESTARTS))
+        self._exec("UPDATE jobs SET status='queued', restarts=restarts+1 WHERE status='running'")
         self._exec("DELETE FROM jobs WHERE status='checking'")  # never got past the request checks
         return self.queued_jobs()
 

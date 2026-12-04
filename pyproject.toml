@@ -21,6 +21,8 @@ dependencies = [
   "mcp>=2.3,<3",
   "tld>=0.13",
   "reportlab>=4.2",   # the complete report as a PDF (pure Python)
+  "langgraph>=1.0",
+  "langgraph-checkpoint-sqlite>=3.0",
 ]
 
 [project.optional-dependencies]

@@ -394,8 +394,12 @@ def test_restart_recovery(tmp_path):
     acc.add_job("r-running", u.id, "A", {"target": "A"})
     acc.add_job("r-queued", u.id, "B", {"target": "B"})
     acc.set_job("r-running", status="running")
-    pending = acc.recover_after_restart()
-    assert [j["run_id"] for j in pending] == ["r-queued"]
+    for restart in (1, 2):  # an interrupted run goes back in the queue (ahead of later ones) and resumes
+        pending = acc.recover_after_restart()
+        assert [j["run_id"] for j in pending] == ["r-running", "r-queued"]
+        assert acc.job("r-running")["restarts"] == restart
+        acc.set_job("r-running", status="running")
+    assert [j["run_id"] for j in acc.recover_after_restart()] == ["r-queued"]  # given up after two restarts
     assert acc.job("r-running")["status"] == "failed" and "restart" in acc.job("r-running")["error"]
 
 
