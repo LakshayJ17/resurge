@@ -1141,13 +1141,14 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
         path = sample_report.folder(settings.data_dir) / name
         if not about or not path.is_file():
             return frontend.not_found(origin=site_origin(request))
-        resp = FileResponse(path)
-        resp.headers["Cache-Control"] = "public, max-age=3600"
-        if name == "report.html":  # report text comes from the web: the same CSP as every other report
+        if name == "report.html":  # the report with the sample banner; report text comes from the web: same CSP
+            resp: Response = Response(sample_report.page(settings.data_dir), media_type="text/html; charset=utf-8")
             resp.headers["Content-Security-Policy"] = report_csp
         else:
+            resp = FileResponse(path)
             stem = re.sub(r"[^A-Za-z0-9]+", "-", about["target"]).strip("-")[:60] or "sample"
             resp.headers["Content-Disposition"] = f'attachment; filename="{stem}-sample-competitor-report{path.suffix}"'
+        resp.headers["Cache-Control"] = "public, max-age=3600"
         return resp
 
     @app.api_route(SAMPLE_PAGE, methods=["GET", "HEAD"], include_in_schema=False)

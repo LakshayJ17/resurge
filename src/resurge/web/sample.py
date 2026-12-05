@@ -18,18 +18,13 @@ FILES = ("report.html", "report.pdf", "report.pptx")
 DOWNLOADS = ("report.pdf", "report.pptx")
 
 # Shown at the top of the sample, so a visitor who lands on it from a search knows what it is and where to go next.
-BANNER = """<style>.resurge-sample{background:#111827;color:#f9fafb;padding:12px 16px;text-align:center;
-font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}.resurge-sample p{margin:0 0 10px}
-.resurge-sample a{color:#93c5fd}.resurge-sample .rs-row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
-.resurge-sample .rs-btn{display:inline-block;padding:7px 14px;border-radius:6px;border:1px solid #4b5563;
-color:#f9fafb;text-decoration:none;font-weight:600}.resurge-sample .rs-btn:hover{border-color:#f9fafb}
-.resurge-sample .rs-main{background:#f9fafb;color:#111827;border-color:#f9fafb}
+# Added when the page is served (see page()), so changing it needs no new sample.
+BANNER = """<style>.resurge-sample{background:#111827;color:#f9fafb;padding:10px 16px;text-align:center;
+font:15px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}.resurge-sample a{color:#93c5fd}
 @media print{.resurge-sample{display:none}}</style>
-<div class="resurge-sample"><p>This is a sample report made by <a href="/">Resurge</a>, a free AI competitor analysis
-tool. Every account also gets the same report as a PDF and slides, and a chat that answers questions about it.</p>
-<div class="rs-row"><a class="rs-btn" href="/sample/report.pdf">Download the PDF</a>
-<a class="rs-btn" href="/sample/report.pptx">Download the slides</a>
-<a class="rs-btn rs-main" href="/signup">Make your own for free</a></div></div>
+<div class="resurge-sample">This is a sample report made by <a href="/">Resurge</a>, a free AI competitor analysis
+tool. <a href="/signup">Make your own for free</a> &middot; Download it as a <a href="/sample/report.pdf">PDF</a> or
+<a href="/sample/report.pptx">slide deck</a></div>
 """
 
 
@@ -49,13 +44,17 @@ def info(data_dir: Path) -> dict | None:
 
 
 def with_banner(html: str) -> str:
-    """The report page with the sample banner as the first thing in its body."""
+    """The report page with the sample banner as the first thing in its body (samples published before the banner
+    was added at serving time already carry one, and keep it)."""
+    if 'class="resurge-sample"' in html:
+        return html
     done, n = re.subn(r"(<body\b[^>]*>)", lambda m: m.group(1) + "\n" + BANNER, html, count=1, flags=re.IGNORECASE)
     return done if n else BANNER + html
 
 
 def publish(data_dir: Path, run_dir: Path, target: str, run_id: str) -> Path:
     """Copy a finished run's report page, PDF and slides into the sample folder, replacing any earlier sample.
+    The report is copied as it is; the banner is added when it is served.
     The new copy is built beside the old one and swapped in, so /sample never serves half a sample."""
     run_dir = Path(run_dir)
     if not (run_dir / "report.html").is_file():
@@ -65,8 +64,7 @@ def publish(data_dir: Path, run_dir: Path, target: str, run_id: str) -> Path:
     for d in (new, old):
         shutil.rmtree(d, ignore_errors=True)
     new.mkdir(parents=True)
-    (new / "report.html").write_text(with_banner((run_dir / "report.html").read_text(encoding="utf-8")),
-                                     encoding="utf-8")
+    shutil.copyfile(run_dir / "report.html", new / "report.html")
     for name in DOWNLOADS:
         if (run_dir / name).is_file():
             shutil.copyfile(run_dir / name, new / name)
@@ -79,6 +77,21 @@ def publish(data_dir: Path, run_dir: Path, target: str, run_id: str) -> Path:
     return dest
 
 
+_page_cache: dict[str, tuple[float, bytes]] = {}
+
+
+def page(data_dir: Path) -> bytes:
+    """The sample page as served: the report with the banner on top (cached until the sample changes)."""
+    path = folder(data_dir) / "report.html"
+    mtime = path.stat().st_mtime
+    hit = _page_cache.get(str(path))
+    if hit and hit[0] == mtime:
+        return hit[1]
+    body = with_banner(path.read_text(encoding="utf-8")).encode()
+    _page_cache[str(path)] = (mtime, body)
+    return body
+
+
 def remove(data_dir: Path) -> bool:
     dest = folder(data_dir)
     if not dest.exists():
@@ -87,4 +100,4 @@ def remove(data_dir: Path) -> bool:
     return True
 
 
-__all__ = ["DOWNLOADS", "folder", "info", "publish", "remove", "with_banner"]
+__all__ = ["DOWNLOADS", "folder", "info", "page", "publish", "remove", "with_banner"]

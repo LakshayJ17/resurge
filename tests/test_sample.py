@@ -38,6 +38,8 @@ def test_the_sample_is_public_with_its_downloads_and_nothing_else(make_client, t
         page = client.get("/sample")  # no log-in needed
         assert page.status_code == 200 and page.headers["content-type"].startswith("text/html")
         assert "<h1>Acme Corp</h1>" in page.text and "This is a sample report made by" in page.text
+        assert 'href="/sample/report.pdf"' in page.text and page.text.count('class="resurge-sample"') == 1
+        assert "resurge-sample" not in (sample.folder(data) / "report.html").read_text()  # added when served
         assert page.headers["content-security-policy"].startswith("default-src 'none'")  # the report CSP
         assert "x-robots-tag" not in page.headers  # search engines may list it
         assert page.headers["cache-control"] == "public, max-age=3600"
@@ -75,6 +77,7 @@ def test_the_banner_goes_first_in_the_body():
     out = sample.with_banner("<html><BODY class=x><p>hi</p></BODY></html>")
     assert out.index("<BODY class=x>") < out.index("resurge-sample") < out.index("<p>hi</p>")
     assert sample.with_banner("<p>no body</p>").endswith("<p>no body</p>")
+    assert sample.with_banner(out) == out  # a sample published with the banner already in it keeps just that one
 
 
 def test_the_sample_command_lists_publishes_and_removes(tmp_path, monkeypatch):
