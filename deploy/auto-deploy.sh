@@ -5,7 +5,7 @@
 # - Only versions that passed the tests are deployed: GitHub builds an image (tagged sha-<commit>) only after the
 #   tests pass, so the newest commit that has an image is the one to run. Commits without one (still building, tests
 #   failed, documentation only) are skipped.
-# - Never interrupts an analysis: waits until none is running or queued (a restart would fail it).
+# - Never interrupts an analysis: waits until none is running or queued (a restart would pause it until it resumes).
 # - Rolls back if the new version is not healthy within 3 minutes.
 # - Pulls from GitHub; nothing on GitHub can log in to this server. Silent when there is nothing to do.
 set -euo pipefail

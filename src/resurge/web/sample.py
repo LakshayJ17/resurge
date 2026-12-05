@@ -18,12 +18,18 @@ FILES = ("report.html", "report.pdf", "report.pptx")
 DOWNLOADS = ("report.pdf", "report.pptx")
 
 # Shown at the top of the sample, so a visitor who lands on it from a search knows what it is and where to go next.
-BANNER = """<style>.resurge-sample{background:#111827;color:#f9fafb;padding:10px 16px;text-align:center;
-font:15px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}.resurge-sample a{color:#93c5fd}
+BANNER = """<style>.resurge-sample{background:#111827;color:#f9fafb;padding:12px 16px;text-align:center;
+font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}.resurge-sample p{margin:0 0 10px}
+.resurge-sample a{color:#93c5fd}.resurge-sample .rs-row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.resurge-sample .rs-btn{display:inline-block;padding:7px 14px;border-radius:6px;border:1px solid #4b5563;
+color:#f9fafb;text-decoration:none;font-weight:600}.resurge-sample .rs-btn:hover{border-color:#f9fafb}
+.resurge-sample .rs-main{background:#f9fafb;color:#111827;border-color:#f9fafb}
 @media print{.resurge-sample{display:none}}</style>
-<div class="resurge-sample">This is a sample report made by <a href="/">Resurge</a>, a free AI competitor analysis
-tool. <a href="/signup">Make your own for free</a> &middot; Download it as a <a href="/sample/report.pdf">PDF</a> or
-<a href="/sample/report.pptx">slide deck</a></div>
+<div class="resurge-sample"><p>This is a sample report made by <a href="/">Resurge</a>, a free AI competitor analysis
+tool. Every account also gets the same report as a PDF and slides, and a chat that answers questions about it.</p>
+<div class="rs-row"><a class="rs-btn" href="/sample/report.pdf">Download the PDF</a>
+<a class="rs-btn" href="/sample/report.pptx">Download the slides</a>
+<a class="rs-btn rs-main" href="/signup">Make your own for free</a></div></div>
 """
 
 
