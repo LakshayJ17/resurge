@@ -8,7 +8,7 @@ import { Logo } from "./Logo";
 import { useSession } from "./SessionProvider";
 
 export function SiteHeader() {
-  const { session, setSession } = useSession();
+  const { session, setSession, loading } = useSession();
   const router = useRouter();
   const path = usePathname();
   const user = session?.user;
@@ -30,7 +30,8 @@ export function SiteHeader() {
           <Logo />
           Resurge
         </Link>
-        <nav className="nav" aria-label="Main">
+        {/* hidden (but holding its space) until the login state is known, so it doesn't flash "Sign up" */}
+        <nav className={loading ? "nav pending" : "nav"} aria-label="Main" aria-hidden={loading || undefined}>
           {user ? (
             <>
               <Link href="/dashboard" aria-current={here("/dashboard")}>New analysis</Link>

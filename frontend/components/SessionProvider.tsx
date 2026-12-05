@@ -7,12 +7,13 @@ import type { Session } from "@/lib/types";
 type Ctx = {
   session: Session | null; // null while loading
   error: string;
+  loading: boolean; // the login state isn't known yet: show neither the logged-in nor the logged-out controls
   refresh: () => Promise<Session | null>;
   setSession: (s: Session) => void;
 };
 
 const SessionContext = createContext<Ctx>({
-  session: null, error: "", refresh: async () => null, setSession: () => {},
+  session: null, error: "", loading: true, refresh: async () => null, setSession: () => {},
 });
 
 export function SessionProvider({ children }: { children: React.ReactNode }) {
@@ -35,7 +36,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     void refresh();
   }, [refresh]);
 
-  return <SessionContext.Provider value={{ session, error, refresh, setSession }}>{children}</SessionContext.Provider>;
+  const loading = session === null && !error; // if the check fails, fall back to the logged-out controls
+  return (
+    <SessionContext.Provider value={{ session, error, loading, refresh, setSession }}>{children}</SessionContext.Provider>
+  );
 }
 
 export const useSession = () => useContext(SessionContext);

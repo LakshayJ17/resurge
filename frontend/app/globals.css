@@ -80,6 +80,7 @@ section > h2, .sec-title { padding-top: 24px; border-top: 1px solid var(--rule);
 .btn.danger { background: transparent; color: var(--danger); border-color: var(--danger); }
 .btn.danger:hover { background: var(--danger); color: var(--bg); opacity: 1; }
 .btn-row { display: flex; gap: 12px; flex-wrap: wrap; margin: 20px 0; }
+.pending { visibility: hidden; } /* login state still loading: keep the space, show nothing */
 .link-btn { font: inherit; font-size: inherit; color: var(--ink-2); background: none; border: 0; padding: 0; cursor: pointer;
   text-decoration: underline; text-decoration-color: var(--rule-2); text-underline-offset: 3px; }
 .link-btn:hover { color: var(--ink); text-decoration-color: var(--ink); }

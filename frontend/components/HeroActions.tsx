@@ -4,11 +4,12 @@ import Link from "next/link";
 import { useSession } from "./SessionProvider";
 
 export function HeroActions({ secondary = true }: { secondary?: boolean }) {
-  const { session } = useSession();
+  const { session, loading } = useSession();
   const user = session?.user;
   const sample = session?.config.sample;
   return (
-    <div className="btn-row">
+    // While the login state loads, the buttons keep their space but stay invisible, so they don't flash the wrong set
+    <div className={loading ? "btn-row pending" : "btn-row"} aria-hidden={loading || undefined}>
       {user
         ? <Link className="btn" href="/dashboard">Start a new analysis</Link>
         : <Link className="btn" href="/signup">Start free research</Link>}
