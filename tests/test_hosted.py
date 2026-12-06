@@ -374,6 +374,24 @@ def test_chat_limit_and_owner_check(make_client, monkeypatch):
         assert r.status_code == 429
 
 
+def test_only_admins_can_choose_deep(make_client):
+    client, app = make_client()
+    with client:
+        signup(client)
+        assert client.get("/api/session").json()["config"]["depths"] == ["quick", "standard"]
+        r = client.post("/api/analyses", json={"company": "Nimbus Notes", "depth": "deep"}, headers=ORIGIN)
+        assert r.status_code == 400
+        client.post("/api/logout", headers=ORIGIN)
+        assert client.get("/api/session").json()["config"]["depths"] == ["quick", "standard"]
+        app.state.accounts.make_admin("boss@example.com", PW)
+        login(client, "boss@example.com")
+        assert client.get("/api/session").json()["config"]["depths"] == ["quick", "standard", "deep"]
+        r = client.post("/api/analyses", json={"company": "Nimbus Notes", "depth": "deep"}, headers=ORIGIN)
+        assert r.status_code == 201, r.text
+        job = wait_done(app, r.json()["run_id"])
+        assert job["status"] == "done"
+
+
 def test_admin_api_is_admin_only(make_client):
     client, app = make_client()
     with client:

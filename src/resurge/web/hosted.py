@@ -678,9 +678,15 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
             return None  # no limit
         return max(0, cfg.runs_per_user_day - accounts.jobs_since(start_of_day(), email=user.email))
 
+    def depths_for(user: User | None) -> list[str]:
+        """The depths a user may pick: admins can always run deep (it uses about six quick runs' worth of quota)."""
+        if user and user.is_admin:
+            return [d.value for d in Depth if d.value in cfg.allowed_depths or d is Depth.deep]
+        return cfg.allowed_depths
+
     def session_view(user: User | None) -> dict:
         conf = {"signup_open": cfg.signup_open, "captcha": cfg.captcha,
-                "depths": cfg.allowed_depths, "runs_per_user_day": cfg.runs_per_user_day,
+                "depths": depths_for(user), "runs_per_user_day": cfg.runs_per_user_day,
                 "chat_per_user_day": cfg.chat_per_user_day, "private_mode": cfg.private_mode,
                 "sample": (sample_report.info(settings.data_dir) or {}).get("target")}
         me = None
@@ -914,7 +920,7 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
         ip = client_ip(request)
         if paused(user):
             return fail(PAUSED_MSG, 429)
-        if body.depth not in cfg.allowed_depths:
+        if body.depth not in depths_for(user):
             return fail("Choose one of the offered research depths.")
         try:
             site = website_input(body.company)  # "linear.app" -> ("Linear", "https://linear.app")
