@@ -20,7 +20,7 @@ PHASES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Read and check sources", ("Research & verification", "Gap closing", "Follow-up research")),
     ("Analyse", ("Competitor profiles", "Feature matrix", "Head-to-head", "SWOT", "Market analysis", "QA review",
                  "Risk register")),
-    ("Write the report", ("Battlecards", "Executive summary")),
+    ("Write the report", ("Battlecards", "Risk & battlecard", "Executive summary")),
     ("Publish", ("Publishing", "Retrospective")),
 )
 # Typical seconds per step for a quick run (medians of real runs); deeper runs take proportionally longer.
@@ -46,6 +46,8 @@ STEP_TEXT = {
     "QA review": "A reviewer is scoring the draft",
     "Risk register": "Listing the risks",
     "Battlecards": "Writing sales battlecards",
+    "Risk & battlecard review": "A reviewer is checking the risks and battlecards",
+    "Risk & battlecard revision": "Fixing the risks and battlecards the reviewer flagged",
     "Executive summary": "Writing the summary and answering your questions",
     "Publishing": "Building the report, PDF and slides",
     "Retrospective": "Wrapping up",
@@ -94,6 +96,11 @@ def step_text(stage: str) -> str:
     if "(revision)" in stage or (m and int(m.group(1)) > 1):
         return f"{text} (second pass)"
     return text
+
+
+def typical_seconds(depth: str) -> float:
+    """How long a whole run of this depth usually takes."""
+    return sum(TYPICAL_S) * DEPTH_SCALE.get(depth, 1.0)
 
 
 def depth_of(brief_json: str | None) -> str:

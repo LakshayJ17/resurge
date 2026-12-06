@@ -9,7 +9,7 @@ is itself a cost optimisation: never spend tokens on what code can do.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from ..events import ANALYSIS, COMMS, EXEC, FINANCE, INFRA, LEARNING, QA, RESEARCH, RISK, STRATEGY
 from ..schemas import Depth
@@ -170,10 +170,3 @@ def match_dimension(text: str) -> str | None:
         if needle in t:
             return dim
     return None
-
-
-@dataclass
-class OrgSnapshot:
-    """Org chart enriched with the models each role actually used in a run."""
-
-    rows: list[dict] = field(default_factory=list)

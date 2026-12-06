@@ -406,6 +406,25 @@ def test_admin_api_is_admin_only(make_client):
         assert all("pw_hash" not in u and "signup_ip" not in u for u in data["users"])
 
 
+def test_queued_runs_show_their_place_and_a_rough_wait(make_client):
+    from resurge.web.progress import typical_seconds
+
+    client, app = make_client()
+    signup(client)
+    acc = app.state.accounts
+    uid = acc.authenticate("ana@example.com", PW).id
+    acc.add_job("r-now", uid, "A", {"target": "A", "depth": "standard"})
+    acc.set_job("r-now", status="running", started_at=time.time() - 600)  # ten minutes in
+    acc.add_job("r-ahead", uid, "B", {"target": "B", "depth": "quick"})
+    time.sleep(0.01)
+    acc.add_job("r-mine", uid, "C", {"target": "C", "depth": "quick"})
+    data = client.get("/api/analyses/r-mine").json()
+    expected = round((typical_seconds("standard") - 600 + typical_seconds("quick")) / 60)
+    assert data["position"] == 2 and abs(data["wait_minutes"] - expected) <= 1
+    assert data["status_text"].startswith("2nd in line, about ")
+    assert client.get("/api/analyses/r-now").json()["wait_minutes"] is None
+
+
 def test_restart_recovery(tmp_path):
     acc = Accounts(tmp_path / "a.db")
     u = acc.create_user("ana@example.com", PW)

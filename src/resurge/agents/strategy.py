@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import re
-from collections import Counter
 from datetime import date
 
 from ..llm import LLMModel
@@ -301,7 +300,3 @@ class ResearchStrategist(Agent):
                 specialist=spec.specialist if spec else "researcher_product"))
         self.emit("done", f"Follow-up plan: {len(questions)} gap questions")
         return questions
-
-
-def dimension_counter(questions: list[ResearchQuestion]) -> Counter:
-    return Counter(q.dimension for q in questions)

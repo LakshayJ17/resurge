@@ -45,13 +45,3 @@ class MemoryCache:
     async def set(self, namespace: str, key: str, value: Any, ttl_s: int | None = None) -> None:
         expires = time.time() + ttl_s if ttl_s else None
         self._data[(namespace, key)] = (expires, value)
-
-
-class NullCache:
-    """Cache that never stores anything (use with --no-cache)."""
-
-    async def get(self, namespace: str, key: str) -> Any | None:
-        return None
-
-    async def set(self, namespace: str, key: str, value: Any, ttl_s: int | None = None) -> None:
-        return None

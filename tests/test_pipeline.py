@@ -288,3 +288,37 @@ async def test_an_interrupted_run_resumes_from_its_last_finished_step(company, m
     assert any("Resuming the engagement at 'analysis'" in m for m in messages)
     assert not await graph.has_checkpoint(company.checkpoint_db, "run-resume")  # deleted once the run finished
 
+
+
+async def test_qa_reviews_risks_and_battlecards_and_sends_weak_ones_back(company, monkeypatch):
+    """Risks and battlecards are written after the analysis review, so QA checks them too; a weak score on standard
+    sends them back once with the reviewer's issues, then they are reviewed again."""
+    prompts: dict[str, list[str]] = {"risk": [], "review": []}
+
+    async def strict_reviewer(self, *a, **k):
+        name, user = k["schema"].__name__, k["user"]
+        if name == "RiskRegisterOut":
+            prompts["risk"].append(user)
+        if name == "ReviewOutput" and "UNDER REVIEW: risks_battlecards" in user:
+            prompts["review"].append(user)
+            if len(prompts["review"]) == 1:  # the first review finds a problem
+                data = {"score": 5.0, "verdict": "revise", "issues": ["R-01 cites no fact for the price cut"]}
+                return k["schema"].model_validate(data), LLMResponse(text="{}", model_id="fake/qa", provider="fake",
+                                                                      family="fake")
+        return await fake_complete_json(self, *a, **k)
+    monkeypatch.setattr(LLMGateway, "complete_json", strict_reviewer)
+    brief = ResearchBrief(target="Nimbus Notes", depth=Depth.standard, competitors=["Atlas Docs", "Quill Workspace"])
+    r = (await company.run(brief, formats={"json"}, reuse_days=0)).report
+    checks = [x for x in r.reviews if x.stage == "risks_battlecards"]
+    assert [(x.attempt, x.verdict) for x in checks] == [(1, "revise"), (2, "pass")]
+    assert "RISKS" in prompts["review"][0] and "BATTLECARDS" in prompts["review"][0]
+    assert len(prompts["risk"]) == 2 and "R-01 cites no fact for the price cut" in prompts["risk"][1]
+    assert r.risks and r.battlecards
+    events = [e["message"] for e in company.storage.get_events(r.run_id)]
+    assert any("Sent risks and battlecards back for revision" in m for m in events)
+
+
+async def test_quick_runs_review_risks_once_without_a_rewrite(company):
+    r = (await company.run(ResearchBrief(target="Nimbus Notes", depth=Depth.quick, competitors=["Atlas Docs"]),
+                           formats={"json"}, reuse_days=0)).report
+    assert [x.attempt for x in r.reviews if x.stage == "risks_battlecards"] == [1]

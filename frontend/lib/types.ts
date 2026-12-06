@@ -53,6 +53,7 @@ export type FeedEvent = { id: number; ts: number; agent: string; kind: string; t
 
 export type AnalysisDetail = Job & {
   position: number;
+  wait_minutes: number | null;
   now?: number; // server clock, to correct the viewer's
   depth?: Depth;
   typical?: string;

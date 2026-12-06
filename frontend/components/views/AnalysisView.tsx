@@ -88,6 +88,7 @@ function Analysis() {
             <span className="live-dot" aria-hidden="true" />
             {waiting
               ? (data.position > 1 ? `${ordinal(data.position)} in line` : "Next in line")
+                + (data.wait_minutes && data.wait_minutes > 1 ? `, starts in about ${data.wait_minutes} min` : "")
               : active >= 0 ? `Step ${active + 1} of ${phases.length}: ${phases[active].title}` : data.status_text}
           </p>
         </header>

@@ -82,6 +82,7 @@ def test_given_competitors_skip_discovery_and_rounds_are_named():
     assert p["current"] == 3 and p["phases"][3]["step"] == "Looking for what is still missing (round 1)"
     assert step_text("QA review (attempt 2)") == "A reviewer is scoring the draft (second pass)"
     assert step_text("Market analysis (revision)") == "Market trends, gaps and recommendations (second pass)"
+    assert step_text("Risk & battlecard review (attempt 2)") == "A reviewer is checking the risks and battlecards (second pass)"
     assert step_text("Something new") == "Something new"
 
 

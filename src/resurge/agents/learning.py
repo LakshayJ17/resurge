@@ -91,8 +91,8 @@ class LearningDepartment(Agent):
             st.add_model_quality(role, model, sum(vals) / len(vals))
         review_by_stage = {r.stage: r for r in report.reviews}
         for artifact, (role, model) in ctx.artifact_producers.items():
-            stage = "analysis" if artifact in ("feature_matrix", "swot_positioning", "market") or artifact.startswith("profile:") \
-                else artifact
+            stage = "analysis" if artifact in ("feature_matrix", "head_to_head", "market") or artifact.startswith("profile:") \
+                else "risks_battlecards" if artifact in ("risks", "battlecards") else artifact
             r = review_by_stage.get(stage)
             if r and model != "cache" and role:
                 st.add_model_quality(role, model, r.score / 10)

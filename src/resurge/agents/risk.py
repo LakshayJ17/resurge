@@ -39,7 +39,7 @@ class RiskRegisterOut(LLMModel):
 class RiskOfficer(Agent):
     key = "risk_officer"
 
-    async def assess(self, profiles, market, facts) -> list[Risk]:
+    async def assess(self, profiles, market, facts, feedback: str = "") -> list[Risk]:
         ctx = self.ctx
         allowed = {f.id for f in facts}
         names = [p.name for p in profiles]
@@ -53,7 +53,8 @@ class RiskOfficer(Agent):
                   "category. For each: likelihood 1-5, impact 1-5, description (what happens and why it hurts, with "
                   "numbers), mitigation = the first concrete counter-move, owner (Product, Sales, Marketing, Leadership "
                   "or Engineering), related competitors, 2-3 early-warning signals to watch for (observable events, "
-                  "e.g. 'Asana announces per-agent pricing'), and supporting fact IDs. No generic risks.")
+                  "e.g. 'Asana announces per-agent pricing'), and supporting fact IDs. No generic risks."
+                + (f"\n\nREVIEWER FEEDBACK TO ADDRESS:\n{feedback}" if feedback else ""))
 
         def check(o: RiskRegisterOut) -> list[str]:
             bad = jargon(" ".join(f"{r.title} {r.description} {r.mitigation}" for r in o.risks))
@@ -69,6 +70,7 @@ class RiskOfficer(Agent):
                                   fact_ids=valid_ids(r.fact_ids, allowed),
                                   signals=[x.strip()[:160] for x in r.signals[:3] if x.strip()]))
             model = resp.signature
+            ctx.artifact_producers["risks"] = (self.profile.role or "", resp.model_id)
         except Exception as e:  # noqa: BLE001
             ctx.errors.append(f"risk officer: {e}")
             model = "deterministic only"

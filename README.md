@@ -78,6 +78,7 @@ flowchart LR
 4. **Analysis.** Analysts build profiles, pricing tables, the feature matrix, head-to-head comparisons and an action
    plan from verified facts only. A QA Reviewer scores the work and sends weak sections back.
 5. **Delivery.** The Risk Office, Enablement Writer and CEO add the risk register, battlecards and executive summary.
+   The QA Reviewer checks the risks and battlecards too (on standard and deep it sends weak ones back once).
    The Publishing Desk builds every format and indexes the run for chat.
 6. **Learning.** A retrospective turns this run's failures into lessons and updates model and source reputations.
 

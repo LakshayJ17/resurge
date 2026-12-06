@@ -117,7 +117,6 @@ RED_DARK = "#B91C1C"
 TEAL_DARK = "#0F766E"
 AMBER_DARK = "#B45309"
 LINK = "#1D4ED8"
-NAVY_SOFT = "#2B3757"
 INK = NAVY  # titles and figures
 PANEL = SLATE[50]  # light card fill
 HAIR = SLATE[200]  # hairlines

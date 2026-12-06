@@ -36,7 +36,7 @@ class BattlecardsOut(LLMModel):
 class EnablementWriter(Agent):
     key = "report_writer"
 
-    async def battlecards(self, target_profile, competitor_profiles, facts) -> list[Battlecard]:
+    async def battlecards(self, target_profile, competitor_profiles, facts, feedback: str = "") -> list[Battlecard]:
         ctx = self.ctx
         allowed = {f.id for f in facts}
         out_cards: list[Battlecard] = []
@@ -50,7 +50,8 @@ class EnablementWriter(Agent):
                       "landmine questions to plant, 3 objections with crisp responses, a pricing talk track, and the "
                       "fact IDs used. Be truthful - never claim capabilities the profiles don't support. Be concrete: "
                       "quote prices, plan names, numbers and named features; every line must be something a seller "
-                      "can say on a call.")
+                      "can say on a call."
+                    + (f"\n\nREVIEWER FEEDBACK TO ADDRESS:\n{feedback}" if feedback else ""))
             try:
                 out, resp = await self.ask(BattlecardsOut, user, temperature=0.4)
             except Exception as e:  # noqa: BLE001
@@ -65,6 +66,7 @@ class EnablementWriter(Agent):
                     their_weaknesses=bc.their_weaknesses[:5], why_we_win=bc.why_we_win[:5], landmines=bc.landmines[:4],
                     objections=[ObjectionHandler(objection=o.objection[:200], response=o.response[:400]) for o in bc.objections[:4]],
                     pricing_talk_track=bc.pricing_talk_track[:500], fact_ids=valid_ids(bc.fact_ids, allowed)))
+            ctx.artifact_producers["battlecards"] = (self.profile.role or "", resp.model_id)
             self.emit("done", f"Battlecards: {', '.join(p.name for p in group)}", model=resp.signature)
         return best_battlecards(out_cards)
 

@@ -70,7 +70,7 @@ from .accounts import AccountError, Accounts, RateLimiter, TokenBucket, User, ca
 from .captcha import DEFAULT_MAX_NUMBER, ProofOfWork
 from .discovery import (INDEXNOW_KEY_PATH, PUBLIC_PAGES, SAMPLE_PAGE, announce, indexnow_key, llms_txt, robots_txt,
                         sitemap_xml)
-from .progress import PHASES, depth_of, summarize
+from .progress import PHASES, depth_of, summarize, typical_seconds
 
 log = logging.getLogger(__name__)
 
@@ -695,13 +695,29 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
                   "paused": paused(user)}
         return {"user": me, "config": conf}
 
+    def wait_minutes(job: dict) -> int | None:
+        """Rough wait before a queued run starts: what is left of the runs going now plus the usual length of each
+        queued run ahead of it, shared across the workers."""
+        if job["status"] != "queued":
+            return None
+        now, left = time.time(), 0.0
+        for j in accounts.running_jobs():
+            left += max(60.0, typical_seconds(depth_of(j.get("brief"))) - (now - (j.get("started_at") or now)))
+        for j in accounts.queued_jobs():
+            if j["created_at"] >= job["created_at"]:
+                break
+            left += typical_seconds(depth_of(j.get("brief")))
+        return max(1, round(left / cfg.max_concurrent / 60))
+
     def status_text(job: dict) -> str:
         if job["status"] == "queued":
             pos = accounts.queue_position(job["run_id"])
+            wait = wait_minutes(job)
+            about = f", about {wait} min" if wait and wait > 1 else ""
             if pos <= 1:
-                return "Next in line"
+                return "Next in line" + about
             suffix = "th" if 10 <= pos % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(pos % 10, "th")
-            return f"{pos}{suffix} in line"
+            return f"{pos}{suffix} in line{about}"
         return STATUS_TEXT.get(job["status"], job["status"])
 
     def job_view(job: dict) -> dict:
@@ -976,7 +992,7 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
         user = require_user(request)
         job = owned_job(user, run_id, request)
         out = job_view(job)
-        out["position"] = accounts.queue_position(run_id)
+        out["position"], out["wait_minutes"] = accounts.queue_position(run_id), wait_minutes(job)
         depth = depth_of(job.get("brief"))
         prog = summarize(storage.get_events(run_id, after_id=0, limit=5000), job["status"], depth)
         if job["status"] == "running":

@@ -1,7 +1,7 @@
 """The engagement as a LangGraph state graph, saved after every step so an interrupted run can resume.
 
     intake -> competitors -> investors -> knowledge -> plan -> research -> [gaps]* -> profiles
-           -> analysis -> [qa -> revise]* -> risk -> battlecards -> summary -> finish
+           -> analysis -> [qa -> revise]* -> risk -> battlecards -> [check -> rework]* -> summary -> finish
 
 Each node is one stage of the COO's playbook (see ``orchestrator``). After a node finishes, LangGraph saves the graph
 state to a SQLite checkpoint (``data/checkpoints.db``, one thread per run id). If the process dies - a server restart,
@@ -63,6 +63,7 @@ from ..schemas import (
     Risk,
     StageReview,
 )
+from ..text import truncate
 from ..tools import domain_of
 from .context import RunContext
 
@@ -118,6 +119,9 @@ class Snapshot(BaseModel):
     qa_done: bool = False
     qa_avoid_family: str = ""
     feedback: str = ""
+    check_attempt: int = 0
+    check_done: bool = False
+    check_feedback: str = ""
     risks: list[Risk] = Field(default_factory=list)
     battlecards: list[Battlecard] = Field(default_factory=list)
     exec_summary: ExecutiveSummary = Field(default_factory=ExecutiveSummary)
@@ -127,7 +131,8 @@ CTX_FIELDS = ("target_kind", "competitors", "target_subject", "plan", "evidence"
               "official_domains", "alt_domains", "identities", "fetched_urls", "investors", "fact_producers",
               "artifact_producers", "lessons_used", "notes", "errors", "security_log", "stage_timings", "kb_reused")
 WORK_FIELDS = ("gap_round", "gaps_done", "profiles", "analysed", "matrix", "h2h", "positioning", "market", "recs",
-               "qa_attempt", "qa_done", "qa_avoid_family", "feedback", "risks", "battlecards", "exec_summary")
+               "qa_attempt", "qa_done", "qa_avoid_family", "feedback", "check_attempt", "check_done", "check_feedback",
+               "risks", "battlecards", "exec_summary")
 
 
 class State(TypedDict):
@@ -203,19 +208,21 @@ class Engagement:
         steps = [("intake", self.intake), ("competitors", self.competitors), ("investors", self.investors),
                  ("knowledge", self.knowledge), ("plan", self.plan), ("research", self.research), ("gaps", self.gaps),
                  ("profiles", self.profiles), ("analysis", self.analysis), ("qa", self.qa), ("revise", self.revise),
-                 ("risk", self.risk), ("battlecards", self.battlecards), ("summary", self.summary),
+                 ("risk", self.risk), ("battlecards", self.battlecards), ("check", self.check), ("rework", self.rework),
+                 ("summary", self.summary),
                  ("finish", self.finish)]
         for name, fn in steps:
             g.add_node(name, self.node(fn))
         g.add_edge(START, "intake")
         for a, b in [("intake", "competitors"), ("competitors", "investors"), ("investors", "knowledge"),
                      ("knowledge", "plan"), ("plan", "research"), ("profiles", "analysis"), ("revise", "qa"),
-                     ("risk", "battlecards"), ("battlecards", "summary"), ("summary", "finish")]:
+                     ("risk", "battlecards"), ("battlecards", "check"), ("rework", "check"), ("summary", "finish")]:
             g.add_edge(a, b)
         g.add_conditional_edges("research", self.after_research, ["gaps", "profiles"])
         g.add_conditional_edges("gaps", self.after_research, ["gaps", "profiles"])
         g.add_conditional_edges("analysis", lambda _s: "qa" if self.work.analysed else "risk", ["qa", "risk"])
         g.add_conditional_edges("qa", lambda _s: "risk" if self.work.qa_done else "revise", ["revise", "risk"])
+        g.add_conditional_edges("check", lambda _s: "summary" if self.work.check_done else "rework", ["rework", "summary"])
         g.add_edge("finish", END)
         return g.compile(checkpointer=saver)
 
@@ -336,7 +343,7 @@ class Engagement:
         from .orchestrator import _web_compliance_stats
 
         ctx = self.ctx
-        ctx.budget.reserved_llm_calls = 16  # held back so analysis and reporting can always finish
+        ctx.budget.reserved_llm_calls = 18  # held back so analysis and reporting can always finish
         await self.stage("Research & verification", RESEARCH, lambda: self.research_round(ctx.plan.questions))
         ctx.reviews.append(self.company._research_review(ctx, "research"))
         if not ctx.evidence and not ctx.kb_reused:
@@ -357,7 +364,7 @@ class Engagement:
     async def gaps(self) -> None:
         """One gap-closing round: research the empty (company, topic) cells that matter most."""
         ctx, w, budget = self.ctx, self.work, self.ctx.budget
-        budget.reserved_llm_calls = 16
+        budget.reserved_llm_calls = 18
         w.gap_round += 1
         cov = ctx.coverage()
         priority = set(ctx.plan.dimensions[:6])
@@ -475,6 +482,50 @@ class Engagement:
             self.work.battlecards = await self.stage(
                 "Battlecards", COMMS, lambda: EnablementWriter(ctx).battlecards(target, comps, usable)) or []
 
+    async def check(self) -> None:
+        """QA review of the risks and battlecards, which are written after the analysis review. On standard and deep
+        a weak review sends them back once (rework); quick only records the score."""
+        ctx, w = self.ctx, self.work
+        risks = [r for r in w.risks if r.category != "research_quality"]
+        if not (risks or w.battlecards):
+            w.check_done = True
+            return
+        w.check_attempt += 1
+        attempt = w.check_attempt
+        content, checks = review_content(risks, w.battlecards, ctx.usable_facts())
+        from .orchestrator import registry_family
+
+        avoid = {registry_family(ctx, ctx.artifact_producers.get(k, ("", ""))[1]) for k in ("risks", "battlecards")}
+        review = await self.stage("Risk & battlecard review" + (f" (attempt {attempt})" if attempt > 1 else ""),
+                                  QA, lambda: QAReviewer(ctx).review("risks_battlecards", content, checks,
+                                                                     avoid_families=avoid - {""}))
+        if not review:
+            w.check_done = True
+            return
+        review.attempt = attempt
+        ctx.reviews.append(review)
+        if review.verdict == "pass" or attempt > min(1, ctx.budget.limits.revision_rounds) \
+                or ctx.budget.llm_pressure() > 0.85:
+            w.check_done = True
+            return
+        w.check_feedback = "\n".join(f"- {i}" for i in review.issues + review.suggestions)
+        ctx.events.emit(QA, ORG["qa_reviewer"].title, "handoff",
+                        f"Sent risks and battlecards back for revision ({len(review.issues)} issues)")
+
+    async def rework(self) -> None:
+        ctx, w = self.ctx, self.work
+        ordered, target, comps = self.ordered()
+        usable = ctx.usable_facts()
+
+        async def redo() -> None:
+            risks = await RiskOfficer(ctx).assess(ordered, w.market, usable, w.check_feedback)
+            if any(r.category != "research_quality" for r in risks):  # keep the old ones if the rewrite failed
+                w.risks = list(risks)
+            if w.battlecards:
+                w.battlecards = await EnablementWriter(ctx).battlecards(target, comps, usable, w.check_feedback) \
+                    or w.battlecards
+        await self.stage("Risk & battlecard revision", RISK, redo)
+
     async def summary(self) -> None:
         ctx, w = self.ctx, self.work
         usable = ctx.usable_facts()
@@ -556,3 +607,21 @@ async def forget(db: Path, run_id: str) -> None:
     if db.is_file():
         async with checkpointer(db) as saver:
             await saver.adelete_thread(run_id)
+
+
+def review_content(risks: list[Risk], cards: list[Battlecard], usable: list[Fact]) -> tuple[str, list[str]]:
+    """What the QA reviewer reads for the risks and battlecards, plus the deterministic citation checks."""
+    allowed = {f.id for f in usable}
+    checks = citation_checks([(r.title, r.fact_ids) for r in risks], allowed, "risks") if risks else []
+    if cards:
+        checks += citation_checks([(c.one_liner, c.fact_ids) for c in cards], allowed, "battlecards")
+    facts_txt = "\n".join(f"[{f.id}] {truncate(f.claim, 140)}" for f in sorted(usable, key=lambda f: -f.confidence)[:60])
+    content = ("RISKS\n" + "\n".join(
+        f"- {r.title} (likelihood {r.likelihood}, impact {r.impact}): {r.description} | mitigation: {r.mitigation} "
+        f"| signals: {'; '.join(r.signals)} {r.fact_ids}" for r in risks)
+        + "\n\nBATTLECARDS\n" + "\n".join(
+        f"{c.competitor}: {c.one_liner} | why we win: {'; '.join(c.why_we_win)} | landmines: {'; '.join(c.landmines)} "
+        f"| objections: {'; '.join(f'{o.objection} -> {o.response}' for o in c.objections)} "
+        f"| pricing: {c.pricing_talk_track} {c.fact_ids}" for c in cards)
+        + "\n\nVERIFIED FACTS (for checking)\n" + facts_txt)
+    return content, checks

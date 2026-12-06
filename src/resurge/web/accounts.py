@@ -511,6 +511,9 @@ class Accounts:
         return [dict(r) for r in self._all("SELECT * FROM jobs WHERE user_id!=0 ORDER BY created_at DESC LIMIT ?",
                                            (limit,))]
 
+    def running_jobs(self) -> list[dict]:
+        return [dict(r) for r in self._all("SELECT * FROM jobs WHERE status='running' ORDER BY started_at")]
+
     def queued_jobs(self) -> list[dict]:
         return [dict(r) for r in self._all("SELECT * FROM jobs WHERE status='queued' ORDER BY created_at")]
 
