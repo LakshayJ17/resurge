@@ -9,7 +9,7 @@ from ..llm import LLMModel
 from ..schemas import ExecutiveSummary, Insight, QuestionAnswer
 from ..security import spotlight_rules
 from ..tools import domain_of
-from .base import Agent, client_block, fact_line, jargon, valid_ids
+from .base import Agent, client_block, fact_line, jargon, reader_block, valid_ids
 from .common import plausible_official, render_results, safe_search
 
 
@@ -115,7 +115,7 @@ class CEO(Agent):
             f"Engagement: competitive analysis for {self.ctx.brief.target} "
             f"({self.ctx.brief.target_description or self.ctx.target_kind}).\n\n"
             f"ANALYSIS DIGEST:\n{digest}\n\nTOP VERIFIED FACTS:\n" + "\n".join(fact_line(f, 160) for f in top)
-            + (f"\n\nREVIEWER FEEDBACK TO ADDRESS:\n{feedback}" if feedback else "")
+            + (f"\n\nREVIEWER FEEDBACK TO ADDRESS:\n{feedback}" if feedback else "") + reader_block(self.ctx.brief)
             + "\n\nWrite the executive summary of the full report:\n"
               "- headline: the single most important takeaway in <= 12 words, naming a competitor or a number.\n"
               f"- summary: two short paragraphs separated by a blank line, 120-180 words in total. First: open with "

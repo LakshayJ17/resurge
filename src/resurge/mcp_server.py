@@ -49,6 +49,8 @@ def untrusted_brief(**fields) -> ResearchBrief:
     def clean(v, limit):
         return clean_snippet(v, limit) if isinstance(v, str) else v
 
+    fields.pop("feedback_history", None)  # set only by the hosted app from the person's own ratings
+    fields.pop("preferences", None)
     target = clean(fields.get("target") or "", 160)
     if not target or scan(fields.get("target") or "").quarantine:
         raise ValueError("target must be a plain company, product or market name")

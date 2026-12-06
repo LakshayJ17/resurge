@@ -14,7 +14,7 @@ from ..outputs.tables import pretty_dimension
 
 # (title, the pipeline stages that belong to it). Order matters: it is the order a run moves through.
 PHASES: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("Understand the request", ("Intake",)),
+    ("Understand the request", ("Intake", "Reader preferences")),
     ("Find competitors", ("Competitor websites", "Competitor discovery")),
     ("Plan the research", ("Research planning",)),
     ("Read and check sources", ("Research & verification", "Gap closing", "Follow-up research")),
@@ -32,6 +32,7 @@ DEPTH_SLOW_S = {"quick": 25 * 60, "standard": 50 * 60, "deep": 80 * 60}  # past 
 # What each pipeline stage is doing, in words a visitor understands
 STEP_TEXT = {
     "Intake": "Reading your request",
+    "Reader preferences": "Using your feedback on earlier reports",
     "Competitor websites": "Finding the competitors' websites",
     "Competitor discovery": "Searching for the closest competitors",
     "Research planning": "Writing questions for each company",

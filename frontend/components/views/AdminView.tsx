@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, ApiError, post } from "@/lib/api";
 import { when } from "@/lib/format";
 import type { AdminData } from "@/lib/types";
+import { UsageCharts } from "../AdminCharts";
 import { Loading } from "../Loading";
 import { Problem, RequireUser } from "../RequireUser";
 
@@ -43,17 +44,24 @@ function Admin() {
     }
   }
 
-  if (!data) return <div className="wrap page"><Problem message={error} />{!error && <Loading label="Loading usage" screen />}</div>;
+  if (!data) return <div className="wrap page"><Problem message={error} />{!error && <Loading label="Loading the dashboard" screen />}</div>;
   const { stats } = data;
   return (
     <div className="wrap page reveal">
       <header className="page-head">
-        <h1>Usage</h1>
+        <p className="eyebrow">Admin</p>
+        <h1>Dashboard</h1>
         <p className="meta">
           {stats.users} accounts; {stats.today} of {stats.cap} analyses used today; {stats.queued} waiting in line.
         </p>
+        <nav className="admin-nav" aria-label="Sections">
+          <a href="#overview">Overview</a><a href="#feedback">Feedback</a><a href="#recent">Recent analyses</a>
+          <a href="#accounts">Accounts</a><a href="#events">Security events</a>
+        </nav>
       </header>
       <Problem message={error} />
+
+      <UsageCharts usage={data.usage} />
 
       <section aria-labelledby="recent">
         <h2 id="recent">Recent analyses</h2>

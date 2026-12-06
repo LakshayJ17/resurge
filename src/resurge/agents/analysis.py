@@ -17,7 +17,7 @@ from ..schemas import (
     PricingTier, Recommendation,
 )
 from ..text import tokenize, truncate
-from .base import Agent, client_block, fact_line, has_specifics, jargon, valid_ids
+from .base import Agent, client_block, fact_line, has_specifics, jargon, reader_block, valid_ids
 from .common import InsightOut
 
 
@@ -346,7 +346,7 @@ class StrategyAnalyst(Agent):
         by_id = {f.id: f for f in facts}
         client = self.ctx.brief.target
         user = ("PROFILES:\n" + "\n".join(profile_digest(p) for p in profiles) + "\n\nKEY FACTS:\n" + self._facts_block(facts, 50)
-                + (f"\n\nREVIEWER FEEDBACK TO ADDRESS:\n{feedback}" if feedback else "")
+                + (f"\n\nREVIEWER FEEDBACK TO ADDRESS:\n{feedback}" if feedback else "") + reader_block(self.ctx.brief)
                 + f"\n\n1) head_to_head: for each competitor ({', '.join(comps)}) compared with {client}, from a BUYER'S "
                   f"point of view: they_win = 2-4 concrete reasons a buyer would pick the competitor over {client}; "
                   f"we_win = 2-4 concrete reasons to pick {client} instead. Each item names the capability, price or "
@@ -396,7 +396,7 @@ class StrategyAnalyst(Agent):
         user = (f"CLIENT: {b.target} - {b.target_description or self.ctx.target_kind}.\n{client_block(b, focus=False)}"
                 f"\n\nPROFILES:\n" + "\n".join(profile_digest(p) for p in profiles)
                 + "\n\nKEY FACTS:\n" + self._facts_block(facts, 60)
-                + (f"\n\nREVIEWER FEEDBACK TO ADDRESS:\n{feedback}" if feedback else "")
+                + (f"\n\nREVIEWER FEEDBACK TO ADDRESS:\n{feedback}" if feedback else "") + reader_block(b)
                 + f"\n\nProduce the market read-out and an action plan for {b.target}.")
         names = [p.name for p in profiles]
 

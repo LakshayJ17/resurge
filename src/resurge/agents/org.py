@@ -29,6 +29,8 @@ ORG: dict[str, AgentProfile] = {p.key: p for p in [
                  "Owns the client outcome: frames the narrative, writes the executive summary, signs off."),
     AgentProfile("chief_of_staff", "Chief of Staff", EXEC, "chief_of_staff",
                  "Turns a loose client request into a precise research brief."),
+    AgentProfile("client_success", "Client Success Manager", EXEC, "client_success",
+                 "Reads the client's ratings of earlier reports and tells the writers what this reader values."),
     AgentProfile("cfo", "Chief Financial Officer", FINANCE, None,
                  "Sets per-run budgets and keeps every call inside free-tier quotas (cost = $0)."),
     AgentProfile("cto", "Chief Technology Officer (Model Router)", INFRA, None,

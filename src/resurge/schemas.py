@@ -65,6 +65,20 @@ Timeframe = Literal["now", "next", "later"]
 # --------------------------------------------------------------------------- #
 # Intake & planning
 # --------------------------------------------------------------------------- #
+class PastFeedback(BaseModel):
+    """One rating the same person gave an earlier report (hosted app only)."""
+
+    target: str = ""
+    rating: int = 0  # 1 = useful, -1 = not useful
+    reasons: list[str] = Field(default_factory=list)  # keys of agents.client_success.REASONS
+    comment: str = ""
+
+    @field_validator("target", "comment", mode="before")
+    @classmethod
+    def _cap(cls, v, info):
+        return " ".join(_strip_invisible(str(v or "")).split())[: 160 if info.field_name == "target" else 500]
+
+
 class ResearchBrief(BaseModel):
     """What the client asked for. Produced by the CEO at intake."""
 
@@ -80,6 +94,9 @@ class ResearchBrief(BaseModel):
     depth: Depth = Depth.standard
     audience: str = "executive team"
     notes: str | None = None
+    # the person's ratings of earlier reports, and what the Client Success Manager made of them (hosted app only)
+    feedback_history: list[PastFeedback] = Field(default_factory=list, exclude=True)  # never saved with a report
+    preferences: list[str] = Field(default_factory=list)
 
     @field_validator("target", "industry", "region", "audience", "target_url", "target_description", "notes",
                      mode="before")
@@ -99,6 +116,16 @@ class ResearchBrief(BaseModel):
         caps = {"competitors": 10, "focus_areas": 8, "questions": 6}
         cleaned = [" ".join(_strip_invisible(str(x)).split())[:limit] for x in items]
         return [x for x in cleaned if x][: caps[info.field_name]]
+
+    @field_validator("feedback_history", mode="before")
+    @classmethod
+    def _cap_history(cls, v):
+        return list(v or [])[:8]
+
+    @field_validator("preferences", mode="before")
+    @classmethod
+    def _cap_preferences(cls, v):
+        return [" ".join(_strip_invisible(str(x)).split())[:200] for x in (v or []) if str(x).strip()][:5]
 
     @field_validator("max_competitors")
     @classmethod

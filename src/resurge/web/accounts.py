@@ -82,6 +82,10 @@ CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit(ts);
 CREATE INDEX IF NOT EXISTS idx_audit_user ON audit(user_id, ts);
 CREATE TABLE IF NOT EXISTS login_failures(
   key TEXT PRIMARY KEY, fails INTEGER NOT NULL, locked_until REAL NOT NULL, last_fail REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS feedback(
+  run_id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, rating INTEGER NOT NULL, reasons TEXT NOT NULL,
+  comment TEXT NOT NULL DEFAULT '', created_at REAL NOT NULL, updated_at REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_feedback_user ON feedback(user_id, updated_at);
 """
 # columns added after the first release: (table, column, declaration)
 MIGRATIONS = [
@@ -385,7 +389,8 @@ class Accounts:
         self._exec("UPDATE jobs SET user_id=0, target='', brief='{}', error=NULL, status=CASE WHEN status IN "
                    "('done','failed') THEN status ELSE 'cancelled' END WHERE user_id=?", (user_id,))
         self._exec("UPDATE usage SET user_id=? WHERE user_id=?", (-user_id, user_id))
-        for sql in ("DELETE FROM sessions WHERE user_id=?", "DELETE FROM users WHERE id=?"):
+        for sql in ("DELETE FROM sessions WHERE user_id=?", "DELETE FROM feedback WHERE user_id=?",
+                    "DELETE FROM users WHERE id=?"):
             self._exec(sql, (user_id,))
         self.audit("account_deleted", user_id=user_id, ip=ip, detail=f"{len(runs)} analyses removed")
         return runs
@@ -510,6 +515,41 @@ class Accounts:
     def all_jobs(self, limit: int = 100) -> list[dict]:
         return [dict(r) for r in self._all("SELECT * FROM jobs WHERE user_id!=0 ORDER BY created_at DESC LIMIT ?",
                                            (limit,))]
+
+    # --------------------------------------------------------------- feedback
+    def set_feedback(self, run_id: str, user_id: int, rating: int, reasons: list[str], comment: str) -> None:
+        """One rating per report; rating again replaces it."""
+        now = time.time()
+        self._exec("INSERT INTO feedback(run_id,user_id,rating,reasons,comment,created_at,updated_at) "
+                   "VALUES(?,?,?,?,?,?,?) ON CONFLICT(run_id) DO UPDATE SET rating=excluded.rating, "
+                   "reasons=excluded.reasons, comment=excluded.comment, updated_at=excluded.updated_at",
+                   (run_id, user_id, rating, json.dumps(reasons), comment, now, now))
+
+    @staticmethod
+    def _feedback(row: sqlite3.Row) -> dict:
+        out = dict(row)
+        out["reasons"] = json.loads(out.get("reasons") or "[]")
+        return out
+
+    def feedback_for(self, run_id: str) -> dict | None:
+        row = self._one("SELECT * FROM feedback WHERE run_id=?", (run_id,))
+        return self._feedback(row) if row else None
+
+    def feedback_history(self, user_id: int, limit: int = 8) -> list[dict]:
+        """The person's latest ratings with the company each report was about (newest first)."""
+        rows = self._all("SELECT f.*, j.target FROM feedback f JOIN jobs j ON j.run_id=f.run_id "
+                         "WHERE f.user_id=? ORDER BY f.updated_at DESC LIMIT ?", (user_id, limit))
+        return [self._feedback(r) for r in rows]
+
+    def all_feedback(self) -> list[dict]:
+        rows = self._all("SELECT f.*, j.target, u.email FROM feedback f LEFT JOIN jobs j ON j.run_id=f.run_id "
+                         "LEFT JOIN users u ON u.id=f.user_id ORDER BY f.updated_at DESC")
+        return [self._feedback(r) for r in rows]
+
+    def stats_jobs(self) -> list[dict]:
+        """Every job ever recorded, for the admin usage charts (no IP addresses)."""
+        return [dict(r) for r in self._all("SELECT run_id, user_id, target, brief, status, created_at, started_at, "
+                                           "finished_at, error FROM jobs ORDER BY created_at")]
 
     def running_jobs(self) -> list[dict]:
         return [dict(r) for r in self._all("SELECT * FROM jobs WHERE status='running' ORDER BY started_at")]

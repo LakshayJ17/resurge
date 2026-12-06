@@ -180,6 +180,10 @@ class Storage:
         rows = self._query("SELECT * FROM runs WHERE id=?", (run_id,))
         return self._run_row(rows[0]) if rows else None
 
+    def qualities(self) -> dict[str, float]:
+        """Quality score of every finished run, by run id."""
+        return {r["id"]: r["quality"] for r in self._query("SELECT id, quality FROM runs WHERE quality IS NOT NULL")}
+
     def list_runs(self, limit: int = 50) -> list[dict]:
         return [self._run_row(r) for r in self._query("SELECT * FROM runs ORDER BY created_at DESC LIMIT ?", (limit,))]
 

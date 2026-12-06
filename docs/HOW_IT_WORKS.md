@@ -26,7 +26,7 @@ flowchart TB
   IN --> CHECK["Input checks<br/>rules, Prompt Guard 2, policy model"]
   CHECK --> COO["COO orchestrator (LangGraph)<br/>12 stages, saved after each step,<br/>shared run context, CFO budget"]
   CHECK --> CHAT["Chat (RAG)<br/>hybrid retrieval, cited answers"]
-  COO --> AGENTS["22 agents in 10 departments<br/>Validation Engine checks every hand-off"]
+  COO --> AGENTS["23 agents in 10 departments<br/>Validation Engine checks every hand-off"]
 
   AGENTS --> TOOLS["Research tools<br/>search router, polite fetcher, Security Officer"]
   AGENTS --> GW["LLM gateway (CTO)<br/>router, quotas, failover, JSON repair, cache"]

@@ -16,7 +16,7 @@ from typing import Literal
 from ..llm import LLMModel
 from ..schemas import Risk
 from .analysis import profile_digest
-from .base import Agent, jargon, valid_ids
+from .base import Agent, jargon, reader_block, valid_ids
 
 
 class RiskOut(LLMModel):
@@ -54,7 +54,7 @@ class RiskOfficer(Agent):
                   "numbers), mitigation = the first concrete counter-move, owner (Product, Sales, Marketing, Leadership "
                   "or Engineering), related competitors, 2-3 early-warning signals to watch for (observable events, "
                   "e.g. 'Asana announces per-agent pricing'), and supporting fact IDs. No generic risks."
-                + (f"\n\nREVIEWER FEEDBACK TO ADDRESS:\n{feedback}" if feedback else ""))
+                + (f"\n\nREVIEWER FEEDBACK TO ADDRESS:\n{feedback}" if feedback else "") + reader_block(ctx.brief))
 
         def check(o: RiskRegisterOut) -> list[str]:
             bad = jargon(" ".join(f"{r.title} {r.description} {r.mitigation}" for r in o.risks))

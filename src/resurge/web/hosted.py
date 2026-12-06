@@ -56,20 +56,51 @@ from urllib.parse import quote, urlparse
 import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
-from starlette.concurrency import run_in_threadpool
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    RedirectResponse,
+    Response,
+)
 from pydantic import BaseModel, Field, field_validator
+from starlette.concurrency import run_in_threadpool
 
 from .. import guardrails as G
+from ..agents.client_success import REASONS
 from ..config import load_settings
-from ..input_guard import INJECTION_REPLY, InputRejected, screen_brief_inputs, screen_chat, website_input
-from ..schemas import Depth, ResearchBrief, ResearchReport
+from ..input_guard import (
+    INJECTION_REPLY,
+    InputRejected,
+    screen_brief_inputs,
+    screen_chat,
+    screen_feedback_comment,
+    website_input,
+)
+from ..schemas import Depth, PastFeedback, ResearchBrief, ResearchReport
 from ..storage import Storage
 from . import sample as sample_report
-from .accounts import AccountError, Accounts, RateLimiter, TokenBucket, User, canonical_email, start_of_day
+from .accounts import (
+    AccountError,
+    Accounts,
+    RateLimiter,
+    TokenBucket,
+    User,
+    canonical_email,
+    start_of_day,
+)
+from .admin_stats import usage_stats
 from .captcha import DEFAULT_MAX_NUMBER, ProofOfWork
-from .discovery import (INDEXNOW_KEY_PATH, PUBLIC_PAGES, SAMPLE_PAGE, announce, indexnow_key, llms_txt, robots_txt,
-                        sitemap_xml)
+from .discovery import (
+    INDEXNOW_KEY_PATH,
+    PUBLIC_PAGES,
+    SAMPLE_PAGE,
+    announce,
+    indexnow_key,
+    llms_txt,
+    robots_txt,
+    sitemap_xml,
+)
 from .progress import PHASES, depth_of, summarize, typical_seconds
 
 log = logging.getLogger(__name__)
@@ -313,6 +344,12 @@ class ChatRequest(BaseModel):
         return v
 
 
+class FeedbackBody(BaseModel):
+    rating: int
+    reasons: list[str] = Field(default_factory=list, max_length=10)
+    comment: str = Field("", max_length=2000)
+
+
 class AnalysisBody(BaseModel):
     company: str = Field("", max_length=400)
     competitors: str = Field("", max_length=1000)
@@ -493,6 +530,7 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
                     continue
                 accounts.set_job(run_id, status="running", started_at=time.time())
                 brief = ResearchBrief.model_validate_json(job["brief"])
+                brief.feedback_history = past_feedback(job["user_id"], run_id)
                 # A copy of the app's own settings (not a fresh load_settings()): runs must land in the data and
                 # reports folders this app serves from, and the per-run private flag must not leak into `settings`.
                 s = replace(settings)
@@ -708,6 +746,12 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
                 break
             left += typical_seconds(depth_of(j.get("brief")))
         return max(1, round(left / cfg.max_concurrent / 60))
+
+    def past_feedback(user_id: int, run_id: str = "") -> list[PastFeedback]:
+        """The person's latest ratings of their other reports, for the Client Success Manager."""
+        return [PastFeedback(target=f.get("target") or "", rating=f["rating"], reasons=f["reasons"],
+                             comment=f.get("comment") or "")
+                for f in accounts.feedback_history(user_id) if f["run_id"] != run_id]
 
     def status_text(job: dict) -> str:
         if job["status"] == "queued":
@@ -987,6 +1031,29 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
         await queue.put(run_id)
         return reply({"run_id": run_id, "existing": False}, 201)
 
+    @app.post("/api/analyses/{run_id}/feedback")
+    def give_feedback(request: Request, run_id: str, body: FeedbackBody):
+        same_origin(request)
+        user = require_user(request)
+        job = accounts.job(run_id)
+        if not job or job["user_id"] != user.id:  # only the person who ran it rates it (admins included)
+            raise HTTPException(404, "Not found.")
+        if job["status"] != "done":
+            return fail("You can rate a report once it is ready.")
+        if body.rating not in (1, -1):
+            return fail("Choose thumbs up or thumbs down.")
+        if not limiter.hit(f"feedback:{user.id}", 30, 3600):
+            return fail("Too many ratings in a short time. Please try again later.", 429)
+        reasons = [r for r in dict.fromkeys(body.reasons) if r in REASONS and REASONS[r][1] == (body.rating > 0)]
+        try:
+            comment = screen_feedback_comment(body.comment)
+        except InputRejected as e:
+            accounts.audit("input_blocked" if e.suspicious else "input_rejected", user_id=user.id, email=user.email,
+                           ip=client_ip(request), detail="feedback: " + str(e)[:100])
+            return fail(str(e))
+        accounts.set_feedback(run_id, user.id, body.rating, reasons, comment)
+        return reply({"rating": body.rating, "reasons": reasons, "comment": comment})
+
     @app.get("/api/analyses/{run_id}")
     def analysis(request: Request, run_id: str):
         user = require_user(request)
@@ -1002,12 +1069,19 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
         out["progress"] = {"phases": prog["phases"], "counts": prog["counts"]}
         out["events"] = prog["feed"][-60:]
         out["summary"], out["files"], out["missing"] = None, [], False
+        out["feedback"], out["tailored"] = None, []
+        out["feedback_options"] = [{"key": k, "label": label, "positive": pos} for k, (label, pos, _) in REASONS.items()]
+        out["can_rate"] = job["status"] == "done" and job["user_id"] == user.id
+        if out["can_rate"]:
+            fb = accounts.feedback_for(run_id)
+            out["feedback"] = {"rating": fb["rating"], "reasons": fb["reasons"], "comment": fb["comment"]} if fb else None
         if job["status"] == "done":
             row = storage.get_run(run_id) or {}
             d = Path(row["report_dir"]) if row.get("report_dir") else None
             if d and (d / "report.json").is_file():
                 rep = ResearchReport.model_validate_json((d / "report.json").read_text())
                 has_site = (d / "site" / "index.html").is_file()  # runs made before ask.html existed
+                out["tailored"] = list(rep.brief.preferences)
                 out["summary"] = {"headline": rep.executive_summary.headline, "summary": rep.executive_summary.summary,
                                   "competitors": [c.name for c in rep.competitors],
                                   "facts": rep.metrics.facts_usable, "quality": rep.metrics.quality_score}
@@ -1118,7 +1192,8 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
                    "detail": e.get("detail") or ""} for e in accounts.recent_audit(60)]
         stats = {"users": len(users), "today": accounts.jobs_since(start_of_day()),
                  "queued": len(accounts.queued_jobs()), "cap": cfg.runs_total_day}
-        return reply({"stats": stats, "jobs": jobs, "users": people, "events": events})
+        usage = usage_stats(accounts.stats_jobs(), storage.qualities(), accounts.all_feedback())
+        return reply({"stats": stats, "usage": usage, "jobs": jobs, "users": people, "events": events})
 
     @app.post("/api/admin/users/{user_id}/{action}")
     async def admin_user(request: Request, user_id: int, action: str):

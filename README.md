@@ -2,7 +2,7 @@
 
 **Free, multi-agent competitor research where every finding is tied to a source and checked by a second model.**
 
-Give Resurge a company name. A team of 22 AI agents finds its competitors, researches them on the public web,
+Give Resurge a company name. A team of 23 AI agents finds its competitors, researches them on the public web,
 verifies every claim against its source, and delivers a one-page report, a PDF, a slide deck and a chat that answers
 follow-up questions from the research. It runs entirely on free model tiers, so a report costs $0.
 
@@ -18,7 +18,7 @@ resurge run "Notion" --competitors "Coda,ClickUp,Confluence"
   the page, then a model from a different family re-reads the source. Claims that fail never reach the report.
 - **Costs nothing to run.** Calls are routed across the free tiers of Groq, Google AI Studio, OpenRouter, Mistral,
   NVIDIA NIM, Cloudflare and Cerebras, or a local Ollama model, with quota tracking, automatic failover and caching.
-- **Organised like a consulting firm.** 22 agents in 10 departments (strategy, research, quality assurance, analysis,
+- **Organised like a consulting firm.** 23 agents in 10 departments (strategy, research, quality assurance, analysis,
   risk, communications and more) hand work to each other through validated contracts.
 - **Built for decisions.** Pricing and cost by team size, a feature matrix, head-to-head comparisons, a positioning
   map, a risk register, sales battlecards and an action plan with first steps and owners.
@@ -81,6 +81,9 @@ flowchart LR
    The QA Reviewer checks the risks and battlecards too (on standard and deep it sends weak ones back once).
    The Publishing Desk builds every format and indexes the run for chat.
 6. **Learning.** A retrospective turns this run's failures into lessons and updates model and source reputations.
+7. **Your feedback.** On the website you can rate each report (thumbs up or down, with reasons). Before your next
+   analysis the Client Success Manager turns your own ratings into a few preferences for the writers, such as
+   "more pricing detail" or "shorter". They change emphasis and length only, never the facts or the checks.
 
 Architecture, all 12 stages, model routing, the agent roster, validation, guardrails and self-improvement are
 covered in **[docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md)**.

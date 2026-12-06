@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { DEPTH_NAME, duration, ordinal, when } from "@/lib/format";
 import type { AnalysisDetail } from "@/lib/types";
+import { FeedbackPanel } from "../FeedbackPanel";
 import { Loading } from "../Loading";
 import { Problem, RequireUser } from "../RequireUser";
 import { Count, Feed, Meter, PhaseList, useServerNow } from "../RunProgress";
@@ -144,7 +145,17 @@ function Analysis() {
             {deck && <a className="btn secondary" href={deck.href} download>Download the slides</a>}
             {data.ask_url && <a className="btn secondary" href={data.ask_url}>Ask a question</a>}
           </div>
+          {data.tailored.length > 0 && (
+            <details className="more tailored">
+              <summary>Tailored to your earlier feedback</summary>
+              <ul className="small">{data.tailored.map((t) => <li key={t}>{t}</li>)}</ul>
+            </details>
+          )}
         </section>
+      )}
+
+      {data.can_rate && data.summary && (
+        <FeedbackPanel runId={data.run_id} saved={data.feedback} options={data.feedback_options} />
       )}
 
       {data.status === "done" && data.missing && (

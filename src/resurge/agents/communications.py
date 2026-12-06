@@ -9,7 +9,7 @@ from __future__ import annotations
 from ..llm import LLMModel
 from ..schemas import Battlecard, ObjectionHandler, ResearchReport, best_battlecards
 from .analysis import _match_name, profile_digest
-from .base import Agent, valid_ids
+from .base import Agent, reader_block, valid_ids
 
 
 class ObjectionOut(LLMModel):
@@ -51,7 +51,7 @@ class EnablementWriter(Agent):
                       "fact IDs used. Be truthful - never claim capabilities the profiles don't support. Be concrete: "
                       "quote prices, plan names, numbers and named features; every line must be something a seller "
                       "can say on a call."
-                    + (f"\n\nREVIEWER FEEDBACK TO ADDRESS:\n{feedback}" if feedback else ""))
+                    + (f"\n\nREVIEWER FEEDBACK TO ADDRESS:\n{feedback}" if feedback else "") + reader_block(ctx.brief))
             try:
                 out, resp = await self.ask(BattlecardsOut, user, temperature=0.4)
             except Exception as e:  # noqa: BLE001

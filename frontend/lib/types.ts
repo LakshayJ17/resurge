@@ -65,10 +65,32 @@ export type AnalysisDetail = Job & {
   missing: boolean;
   ask_url?: string | null;
   pdf_url?: string | null;
+  can_rate: boolean;
+  feedback: Feedback | null;
+  feedback_options: FeedbackOption[];
+  tailored: string[]; // preferences taken from the person's earlier feedback
+};
+
+export type Feedback = { rating: 1 | -1; reasons: string[]; comment: string };
+export type FeedbackOption = { key: string; label: string; positive: boolean };
+
+export type Usage = {
+  totals: { analyses: number; finished: number; failed: number; success_rate: number | null;
+    avg_minutes: number | null; avg_quality: number | null; people: number; last_7_days: number };
+  daily: { day: string; finished: number; failed: number }[];
+  companies: { name: string; runs: number }[];
+  depths: { depth: Depth; runs: number }[];
+  failures: { reason: string; runs: number }[];
+  feedback: {
+    up: number; down: number;
+    reasons: { label: string; positive: boolean; count: number }[];
+    recent: { run_id: string; target: string; email: string; rating: 1 | -1; reasons: string[]; comment: string; ts: number }[];
+  };
 };
 
 export type AdminData = {
   stats: { users: number; today: number; queued: number; cap: number };
+  usage: Usage;
   jobs: (Job & { email: string })[];
   users: { id: number; email: string; is_admin: boolean; created_at: number; failed_logins: number;
     disabled: boolean; locked: boolean; you: boolean }[];

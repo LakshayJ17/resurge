@@ -6,6 +6,7 @@ import { post } from "@/lib/api";
 import type { Session } from "@/lib/types";
 import { Logo } from "./Logo";
 import { useSession } from "./SessionProvider";
+import { ThemeToggle } from "./ThemeToggle";
 
 export function SiteHeader() {
   const { session, setSession, loading } = useSession();
@@ -30,23 +31,26 @@ export function SiteHeader() {
           <Logo />
           Resurge
         </Link>
-        {/* hidden (but holding its space) until the login state is known, so it doesn't flash "Sign up" */}
-        <nav className={loading ? "nav pending" : "nav"} aria-label="Main" aria-hidden={loading || undefined}>
-          {user ? (
-            <>
-              <Link href="/dashboard" aria-current={here("/dashboard")}>New analysis</Link>
-              {user.is_admin && <Link href="/admin" aria-current={here("/admin")} className="hide-sm">Admin</Link>}
-              <Link href="/account" aria-current={here("/account")} className="hide-sm">Account</Link>
-              <button className="link-btn" type="button" onClick={logout}>Log out</button>
-            </>
-          ) : (
-            <>
-              <Link href="/#how" className="hide-sm">How it works</Link>
-              <Link href="/login" aria-current={here("/login")}>Log in</Link>
-              <Link href="/signup" className="btn small">Sign up</Link>
-            </>
-          )}
-        </nav>
+        <div className="head-end">
+          {/* hidden (but holding its space) until the login state is known, so it doesn't flash "Sign up" */}
+          <nav className={loading ? "nav pending" : "nav"} aria-label="Main" aria-hidden={loading || undefined}>
+            {user ? (
+              <>
+                <Link href="/dashboard" aria-current={here("/dashboard")}>New analysis</Link>
+                {user.is_admin && <Link href="/admin" aria-current={here("/admin")} className="hide-sm">Admin</Link>}
+                <Link href="/account" aria-current={here("/account")} className="hide-sm">Account</Link>
+                <button className="link-btn" type="button" onClick={logout}>Log out</button>
+              </>
+            ) : (
+              <>
+                <Link href="/#how" className="hide-sm">How it works</Link>
+                <Link href="/login" aria-current={here("/login")}>Log in</Link>
+                <Link href="/signup" className="btn small">Sign up</Link>
+              </>
+            )}
+          </nav>
+          <ThemeToggle />
+        </div>
       </div>
     </header>
   );

@@ -33,6 +33,7 @@ from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field
 
 from ..agents.analysis import DataAnalyst, StrategyAnalyst
+from ..agents.client_success import ClientSuccessManager
 from ..agents.communications import EnablementWriter
 from ..agents.executive import CEO, ChiefOfStaff
 from ..agents.learning import LearningDepartment
@@ -260,6 +261,9 @@ class Engagement:
     # ------------------------------------------------------------ 1 intake and the competitive set
     async def intake(self) -> None:
         await self.stage("Intake", EXEC, ChiefOfStaff(self.ctx).intake)
+        if self.ctx.brief.feedback_history and not self.ctx.brief.preferences:
+            prefs = await self.stage("Reader preferences", EXEC, ClientSuccessManager(self.ctx).preferences)
+            self.ctx.brief.preferences = list(prefs or [])
 
     async def competitors(self) -> None:
         from .orchestrator import _name_key

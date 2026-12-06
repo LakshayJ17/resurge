@@ -68,6 +68,18 @@ def screen_brief_inputs(company: str, competitors: str, questions: str) -> tuple
     return company, comps, qs
 
 
+def screen_feedback_comment(comment: str) -> str:
+    """A comment left with a rating: plain text up to 500 characters, nothing that reads like an instruction (it is
+    shown to the model that tailors the person's next report)."""
+    comment = " ".join(strip_invisible(comment or "").split())
+    if len(comment) > 500:
+        raise InputRejected("Keep your comment under 500 characters.")
+    if comment and (_suspicious(comment) or _CODEISH.search(fold(comment))):
+        raise InputRejected("Your comment reads like an instruction to the AI. Please describe what you liked or "
+                            "missed in the report.", suspicious=True)
+    return comment
+
+
 # Web addresses typed into the company box. Only the host is kept (no path, query, login or port), so the address
 # cannot carry instructions or point the fetcher at an internal service; page fetches are SSRF-checked as well.
 _SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*://", re.I)

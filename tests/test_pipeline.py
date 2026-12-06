@@ -322,3 +322,27 @@ async def test_quick_runs_review_risks_once_without_a_rewrite(company):
     r = (await company.run(ResearchBrief(target="Nimbus Notes", depth=Depth.quick, competitors=["Atlas Docs"]),
                            formats={"json"}, reuse_days=0)).report
     assert [x.attempt for x in r.reviews if x.stage == "risks_battlecards"] == [1]
+
+
+async def test_a_readers_feedback_reaches_the_writers_but_not_the_report(company, monkeypatch):
+    from resurge.schemas import PastFeedback
+
+    prompts: dict[str, str] = {}
+
+    async def watching(self, *a, **k):
+        name = k["schema"].__name__
+        if name == "PreferencesOut":
+            prompts["prefs"] = k["user"]
+            data = {"preferences": ["Compare enterprise plans side by side"]}
+            return k["schema"].model_validate(data), LLMResponse(text="{}", model_id="fake/cs", provider="fake", family="fake")
+        prompts.setdefault(name, k["user"])
+        return await fake_complete_json(self, *a, **k)
+    monkeypatch.setattr(LLMGateway, "complete_json", watching)
+    brief = ResearchBrief(target="Nimbus Notes", depth=Depth.quick, competitors=["Atlas Docs"], feedback_history=[
+        PastFeedback(target="Quill", rating=-1, reasons=["too_generic"], comment="I wanted enterprise plans compared")])
+    res = await company.run(brief, formats={"json"}, reuse_days=0)
+    prefs = res.report.brief.preferences
+    assert prefs[0] == "Compare enterprise plans side by side" and prefs[1].startswith("Be specific")
+    assert "enterprise plans compared" in prompts["prefs"]
+    assert "Compare enterprise plans side by side" in prompts["RiskRegisterOut"]  # writers see the preferences
+    assert "enterprise plans compared" not in (res.out_dir / "report.json").read_text()  # the comment itself is not saved
