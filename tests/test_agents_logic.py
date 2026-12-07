@@ -45,6 +45,22 @@ def test_plausible_official_site_detection():
     assert plausible_official("Atlas Docs", "https://atlasdocs.io/")
 
 
+def test_intake_keeps_only_results_about_the_stated_site():
+    # fix-it.ai was once described from fixit.ru, a logistics namesake, and got DHL, UPS and FedEx as competitors
+    from resurge.agents.executive import ChiefOfStaff
+    from resurge.schemas import SearchResult
+
+    def r(url: str, title: str = "", snippet: str = "") -> SearchResult:
+        return SearchResult(url=url, title=title, snippet=snippet)
+
+    about = ChiefOfStaff._about_site
+    assert about(r("https://fix-it.ai/pricing"), "fix-it.ai")
+    assert about(r("https://www.fix-it.ai/"), "fix-it.ai")
+    assert about(r("https://news.example.com/a", "Fix-it.ai raises a seed round"), "fix-it.ai")
+    assert not about(r("https://fixit.ru/", "Fix-it: distribution and logistics"), "fix-it.ai")
+    assert not about(r("https://notfix-it.ai/"), "fix-it.ai")
+
+
 def test_price_guard_and_insight_labelling():
     facts = [_fact("F-00000001", "Acme Pro costs $120 per year per user")]
     assert _num_in_facts(10.0, facts)  # $120/yr -> $10/mo is supported
