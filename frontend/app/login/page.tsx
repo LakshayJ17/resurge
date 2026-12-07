@@ -8,5 +8,6 @@ export const metadata: Metadata = {
 };
 
 export default function Page() {
-  return <AuthView mode="login" />;
+  // light only, like the landing and sign-up pages (.light-only in globals.css)
+  return <div className="light-only"><AuthView mode="login" /></div>;
 }

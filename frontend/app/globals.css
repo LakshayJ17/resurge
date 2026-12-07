@@ -524,8 +524,8 @@ ol.feed-list li.fresh { animation: enter .6s cubic-bezier(.2, .8, .2, 1) both, f
 .hbar { display: block; height: 100%; min-width: 3px; border-radius: 0 4px 4px 0; }
 .hbar-value { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink-2); }
 
-/* The landing and sign-up pages are light only: the landing page is designed as a printed page, and sign-up is the
-   step right after it. Whatever theme the visitor picked, while a page containing .light-only is showing, the whole
+/* The landing, sign-up and log-in pages are light only: the landing page is designed as a printed page, and the two
+   account pages are the steps right after it. Whatever theme the visitor picked, while a page containing .light-only is showing, the whole
    document uses the light palette and the theme button is hidden. Placed after the dark rules, which have the same
    specificity, so it wins. */
 :root:has(.light-only) {
