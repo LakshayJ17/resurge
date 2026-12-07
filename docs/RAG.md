@@ -123,7 +123,6 @@ fact claims, quotes, URLs and the analysis built from them. Your questions are n
     "content": str}] (up to 8 turns)}`.
   * Errors: `422` for bad input, `404` for an unknown run, `409` for a run without a report, `503` when RAG or the
     models are unavailable, and `403` for cross-origin POSTs.
-* **MCP:** `ask_research(question, run_id=None)` (defaults to the latest finished run).
 * **Python:**
 
 ```python

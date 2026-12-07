@@ -138,10 +138,6 @@ class Storage:
         cur = self._exec("DELETE FROM kv_cache WHERE expires_at IS NOT NULL AND expires_at < ?", (time.time(),))
         return cur.rowcount
 
-    def cache_stats(self) -> dict[str, int]:
-        rows = self._query("SELECT namespace, COUNT(*) n FROM kv_cache GROUP BY namespace")
-        return {r["namespace"]: r["n"] for r in rows}
-
     def clear_cache(self, namespace: str | None = None) -> int:
         if namespace:
             return self._exec("DELETE FROM kv_cache WHERE namespace=?", (namespace,)).rowcount
@@ -240,9 +236,6 @@ class Storage:
              int(ok), int(cached), (error or "")[:500]),
         )
 
-    def llm_calls_for_run(self, run_id: str) -> list[dict]:
-        return [dict(r) for r in self._query("SELECT * FROM llm_calls WHERE run_id=? ORDER BY id", (run_id,))]
-
     # ---------------------------------------------------------------- quota
     def get_usage(self, key: str, day: str) -> tuple[int, int]:
         rows = self._query("SELECT requests, tokens FROM quota_usage WHERE key=? AND day=?", (key, day))
@@ -261,9 +254,6 @@ class Storage:
             "ON CONFLICT(key,day) DO UPDATE SET requests=MAX(requests, excluded.requests)",
             (key, day, limit),
         )
-
-    def usage_for_day(self, day: str) -> dict[str, tuple[int, int]]:
-        return {r["key"]: (r["requests"], r["tokens"]) for r in self._query("SELECT * FROM quota_usage WHERE day=?", (day,))}
 
     # --------------------------------------------------------- model health
     def get_health(self, model_id: str) -> dict:
@@ -289,9 +279,6 @@ class Storage:
             "ON CONFLICT(model_id) DO UPDATE SET json_mode=excluded.json_mode, system_prompt=excluded.system_prompt, updated_at=excluded.updated_at",
             (model_id, jm, sp, time.time()),
         )
-
-    def reset_health(self) -> None:
-        self._exec("DELETE FROM model_health")
 
     # ---------------------------------------------------------- model stats
     def update_model_stat(self, role: str, model_id: str, *, success: float, latency_ms: int = 0,

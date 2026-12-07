@@ -1,4 +1,4 @@
-"""Screening for text typed by people (web form, chat, MCP clients) before it reaches any model.
+"""Screening for text typed by people (web form, chat) before it reaches any model.
 
 Research evidence is scanned elsewhere (resurge.security, at chunk level). This module is for *user* input, which in
 the hosted app comes from strangers: company names, competitor lists, questions and chat messages. It rejects
@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import re
 
-from .security import FLAG_AT, fold, scan, strip_invisible
+from .schemas import ResearchBrief
+from .security import FLAG_AT, clean_snippet, fold, scan, strip_invisible
 
 INJECTION_REPLY = ("That reads like an instruction to the AI rather than a question about this research, so it was not "
                    "sent. Ask about the competitors, their pricing, features, customers or risks.")
@@ -66,6 +67,26 @@ def screen_brief_inputs(company: str, competitors: str, questions: str) -> tuple
             raise InputRejected("One of your questions reads like an instruction to the AI rather than a question "
                                 "about competitors. Please rephrase it.", suspicious=True)
     return company, comps, qs
+
+
+def untrusted_brief(**fields) -> ResearchBrief:
+    """A brief built from what a stranger typed: every text field neutralised and capped before use."""
+    def clean(v, limit):
+        return clean_snippet(v, limit) if isinstance(v, str) else v
+
+    fields.pop("feedback_history", None)  # set only by the hosted app from the person's own ratings
+    fields.pop("preferences", None)
+    target = clean(fields.get("target") or "", 160)
+    if not target or scan(fields.get("target") or "").quarantine:
+        raise ValueError("target must be a plain company, product or market name")
+    fields["target"] = target
+    for key, limit in (("industry", 160), ("competitors", 80), ("focus_areas", 80), ("questions", 300)):
+        v = fields.get(key)
+        if isinstance(v, list):
+            fields[key] = [c for c in (clean(x, limit) for x in v) if c and "[removed" not in c]
+        elif isinstance(v, str):
+            fields[key] = clean(v, limit)
+    return ResearchBrief(**fields)
 
 
 def screen_feedback_comment(comment: str) -> str:

@@ -55,7 +55,7 @@ class RunResult:
 
 
 class ResurgeCompany:
-    """Facade used by the CLI, the MCP server and the web dashboard."""
+    """Facade used by the CLI and the hosted web app."""
 
     def __init__(self, settings: Settings | None = None, storage: Storage | None = None) -> None:
         self.settings = settings or load_settings()

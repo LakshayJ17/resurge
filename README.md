@@ -120,8 +120,7 @@ out unless `RESURGE_SHOW_PRICES=1` says your data plan allows showing them to ot
 |---|---|---|
 | Command line | `resurge run`, `resurge chat` | Run analyses and ask questions from the terminal |
 | Hosted web app | `resurge serve` | Let people sign up, type a company and get the report and chat, with nothing to install |
-| MCP server | `resurge mcp` | Use Resurge from Claude Desktop or any MCP client |
-| Monitoring | `resurge watch`, [GitHub Actions workflow](.github/workflows/resurge-watch.yml) | Re-run on a schedule and report what changed, such as a plan's price going from $10 to $12 |
+| Monitoring | `resurge watch` | Re-run on a schedule and report what changed, such as a plan's price going from $10 to $12 |
 
 ### Hosted web app
 
@@ -150,7 +149,7 @@ resurge models [--role fact_checker]
 resurge org | runs | learn | kb "pricing"
 resurge index [RUN_ID]                   # (re)build the chat index
 resurge purge [--knowledge --learning --history --reports]   # data retention
-resurge mcp | serve | init | demo | admin EMAIL
+resurge serve | init | demo | admin EMAIL
 ```
 
 ## Trust and safety

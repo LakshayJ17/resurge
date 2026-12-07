@@ -506,12 +506,6 @@ class Accounts:
         return [dict(r) for r in self._all("SELECT * FROM jobs WHERE user_id=? AND status!='checking' "
                                            "ORDER BY created_at DESC LIMIT ?", (user_id, limit))]
 
-    def active_duplicate(self, user_id: int, target: str, within_s: float = 600) -> dict | None:
-        """A queued or running job for the same company from the same user (double-click, impatient reload)."""
-        row = self._one("SELECT * FROM jobs WHERE user_id=? AND lower(target)=lower(?) AND status IN ('queued','running') "
-                        "AND created_at>? ORDER BY created_at DESC LIMIT 1", (user_id, target, time.time() - within_s))
-        return dict(row) if row else None
-
     def all_jobs(self, limit: int = 100) -> list[dict]:
         return [dict(r) for r in self._all("SELECT * FROM jobs WHERE user_id!=0 ORDER BY created_at DESC LIMIT ?",
                                            (limit,))]

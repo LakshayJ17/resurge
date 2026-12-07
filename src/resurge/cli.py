@@ -10,7 +10,6 @@
     resurge publish <run_id>          # re-render a run's files
     resurge index [RUN_ID]            # index a finished run (or all) for RAG chat
     resurge chat [RUN_ID]             # ask questions about a run, answers cite verified facts
-    resurge mcp                       # expose Resurge as an MCP server (Claude, Cursor, ...)
     resurge serve                     # the web app
 """
 
@@ -612,14 +611,6 @@ def init():
         t.add_row(p.name, " | ".join(p.api_key_env) or "(local)", p.notes, p.signup)
     console.print(t)
     console.print("Search needs no keys (Parallel MCP, Hacker News, Wikipedia, GitHub).")
-
-
-@app.command()
-def mcp(transport: str = typer.Option("stdio", help="stdio | http"), port: int = 8770):
-    """Serve Resurge as an MCP server (tools: research, discover, reports, knowledge base)."""
-    from .mcp_server import serve
-
-    serve(transport=transport, port=port)
 
 
 @app.command()

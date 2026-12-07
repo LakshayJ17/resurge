@@ -387,14 +387,6 @@ async def test_rag_unavailable_when_deps_missing(env, monkeypatch):
 # interfaces
 # --------------------------------------------------------------------------- #
 @needs_qdrant
-async def test_mcp_exposes_ask_research():
-    from resurge.mcp_server import build_server
-
-    tools = {t.name: t for t in await build_server().list_tools()}
-    assert "ask_research" in tools and "question" in str(tools["ask_research"].input_schema)
-
-
-@needs_qdrant
 def test_cli_index_command(env):
     from typer.testing import CliRunner
 

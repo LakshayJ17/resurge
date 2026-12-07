@@ -20,7 +20,7 @@ Four ways in, one engine. Agents never call a model or the web directly: every m
 flowchart TB
   subgraph IN["Ways in"]
     direction LR
-    CLI["CLI<br/>resurge run, resurge chat"] ~~~ WEB["Hosted web app<br/>resurge serve"] ~~~ MCPS["MCP server<br/>resurge mcp"]
+    CLI["CLI<br/>resurge run, resurge chat"] ~~~ WEB["Hosted web app<br/>resurge serve"]
   end
 
   IN --> CHECK["Input checks<br/>rules, Prompt Guard 2, policy model"]
@@ -30,7 +30,7 @@ flowchart TB
 
   AGENTS --> TOOLS["Research tools<br/>search router, polite fetcher, Security Officer"]
   AGENTS --> GW["LLM gateway (CTO)<br/>router, quotas, failover, JSON repair, cache"]
-  AGENTS --> PUB["Publishing Desk<br/>html, pdf, pptx, site, md, json, charts"]
+  AGENTS --> PUB["Publishing Desk<br/>html, pdf, pptx, json, charts"]
   CHAT --> GW
 
   TOOLS --> NET(["Public web<br/>robots.txt and site terms honoured"])
@@ -42,12 +42,11 @@ flowchart TB
 ```
 
 Which checks run where: chat questions get every layer on every surface. Research requests get every layer in the
-hosted app; the MCP server cleans them and reject instruction-like text; the CLI is the operator's
-own terminal and skips request checks. Web pages are screened separately by the Security Officer on every run.
+hosted app; the CLI is the operator's own terminal and skips request checks. Web pages are screened separately by the Security Officer on every run.
 
 | Component | Code | What it does |
 |---|---|---|
-| CLI, MCP server | [`cli.py`](../src/resurge/cli.py), [`mcp_server.py`](../src/resurge/mcp_server.py) | Start runs, follow progress, open reports, ask questions |
+| CLI | [`cli.py`](../src/resurge/cli.py) | Start runs, follow progress, open reports, ask questions |
 | Website | [`frontend/`](../frontend) (React, Next.js) | Landing page and the app: sign-up, dashboard, progress, account, admin |
 | Hosted web app | [`web/hosted.py`](../src/resurge/web/hosted.py), [`web/accounts.py`](../src/resurge/web/accounts.py) | JSON API, serves the website, accounts, sessions, daily limits, run queue, admin and audit log |
 | Input checks | [`input_guard.py`](../src/resurge/input_guard.py), [`guardrails.py`](../src/resurge/guardrails.py) | Shape and rule checks, Prompt Guard 2, acceptable-use policy model, output checks |

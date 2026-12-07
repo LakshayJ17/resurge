@@ -75,6 +75,7 @@ from ..input_guard import (
     screen_brief_inputs,
     screen_chat,
     screen_feedback_comment,
+    untrusted_brief,
     website_input,
 )
 from ..schemas import Depth, PastFeedback, ResearchBrief, ResearchReport
@@ -588,11 +589,12 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
         return PUBLIC_PAGES + ((SAMPLE_PAGE,) if sample_report.info(settings.data_dir) else ())
 
     async def housekeeping() -> None:
-        """Once a day: drop expired sessions, old security-log rows and stale failure counters."""
+        """Once a day: drop expired sessions, old security-log rows, stale failure counters and expired cache rows."""
         while True:
             await asyncio.sleep(86400)
             try:
                 await run_in_threadpool(accounts.purge_expired_sessions)
+                await run_in_threadpool(storage.purge_expired)  # search, page and model-answer caches past their TTL
             except Exception as e:  # noqa: BLE001 - never let cleanup stop the app
                 log.warning("housekeeping failed: %s", type(e).__name__)
 
@@ -989,7 +991,6 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
             accounts.audit("input_blocked" if e.suspicious else "input_rejected", user_id=user.id, email=user.email,
                            ip=ip, detail=str(e)[:120])
             return fail(str(e))
-        from ..mcp_server import untrusted_brief
         from ..pipeline.orchestrator import new_run_id
 
         try:

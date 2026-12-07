@@ -1,7 +1,7 @@
 """Regression tests for the security audit: each test reproduces one confirmed attack and checks it now fails.
 
 Grouped by where the attack lands: server-side fetching (SSRF, crawler compliance, decompression), the hosted web
-app (accounts, quotas, requests), the local dashboard and MCP server, the AI layers (guardrails, chat, redaction)
+app (accounts, quotas, requests), the AI layers (guardrails, chat, redaction)
 and the report renderers. No test touches the network or a real model.
 """
 
@@ -353,29 +353,6 @@ def test_rate_limiter_memory_is_bounded_and_fast():
     for i in range(20_000):
         lim.hit(f"k{i}", 5, 900)
     assert len(lim._hits) == 1000 and time.perf_counter() - t < 2  # noqa: SLF001
-
-
-# =========================================================================== MCP
-def test_mcp_over_http_needs_the_token():
-    from starlette.applications import Starlette
-    from starlette.responses import PlainTextResponse
-    from starlette.routing import Route
-    from starlette.testclient import TestClient
-
-    from resurge.mcp_server import BearerAuth
-
-    inner = Starlette(routes=[Route("/mcp", lambda r: PlainTextResponse("ok"), methods=["POST"])])
-    client = TestClient(BearerAuth(inner, "s3cret-token"))
-    assert client.post("/mcp").status_code == 401
-    assert client.post("/mcp", headers={"Authorization": "Bearer wrong"}).status_code == 401
-    assert client.post("/mcp", headers={"Authorization": "Bearer s3cret-token"}).text == "ok"
-
-
-def test_list_runs_does_not_reveal_server_paths():
-    from resurge import mcp_server
-
-    import inspect
-    assert "report_dir" not in inspect.getsource(mcp_server.build_server)
 
 
 # =========================================================================== AI layers

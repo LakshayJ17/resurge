@@ -245,8 +245,4 @@ class GroundingIndex:
         return min(self._part_support(x) for x in substantial)
 
 
-def quote_support(quote: str, sources: Iterable[GroundingIndex]) -> float:
-    return max((g.support(quote) for g in sources), default=0.0)
-
-
 GROUNDING_THRESHOLD = 0.6
