@@ -5,6 +5,7 @@ export type User = {
   is_admin: boolean;
   remaining: number | null; // null = no daily limit (admin)
   paused: boolean;
+  admin_url: string | null; // from the server, so the dashboard's address isn't written into the public scripts
 };
 
 export type SiteConfig = {
@@ -74,10 +75,14 @@ export type AnalysisDetail = Job & {
 export type Feedback = { rating: 1 | -1; reasons: string[]; comment: string };
 export type FeedbackOption = { key: string; label: string; positive: boolean };
 
+type Totals = { analyses: number; finished: number; failed: number; success_rate: number | null;
+  avg_minutes: number | null; avg_quality: number | null; people: number };
+
 export type Usage = {
-  totals: { analyses: number; finished: number; failed: number; success_rate: number | null;
-    avg_minutes: number | null; avg_quality: number | null; people: number; last_7_days: number };
-  daily: { day: string; finished: number; failed: number }[];
+  days: number;
+  totals: Totals;
+  previous: Totals; // the same numbers for the period just before
+  daily: { day: string; finished: number; failed: number; quality: number | null }[];
   companies: { name: string; runs: number }[];
   depths: { depth: Depth; runs: number }[];
   failures: { reason: string; runs: number }[];
@@ -88,11 +93,25 @@ export type Usage = {
   };
 };
 
+export type LiveJob = Job & { email: string; depth: Depth; typical_s: number };
+
 export type AdminData = {
-  stats: { users: number; today: number; queued: number; cap: number };
+  now: { running: LiveJob[]; queued: LiveJob[]; today: number; cap: number; users: number;
+    backup_age_h: number | null; server_time: number };
   usage: Usage;
-  jobs: (Job & { email: string })[];
-  users: { id: number; email: string; is_admin: boolean; created_at: number; failed_logins: number;
-    disabled: boolean; locked: boolean; you: boolean }[];
-  events: { ts: number; event: string; email: string; ip: string; detail: string }[];
+  jobs: (Job & { email: string; depth: Depth; quality: number | null })[];
+  users: { id: number; email: string; is_admin: boolean; created_at: number; last_login: number | null;
+    failed_logins: number; disabled: boolean; locked: boolean; you: boolean;
+    runs: number; failed: number; last_run: number | null }[];
+  models: {
+    providers: { name: string; active: boolean; requests_today: number; daily_limit: number | null;
+      calls: number; failed: number; trains_on_data: boolean }[];
+    models: { model: string; calls: number; failed: number; seconds: number | null; requests_today: number | null;
+      daily_limit: number | null; last_error: string }[];
+    disabled: { model: string; until: number; reason: string }[];
+  };
+  security: {
+    events: { ts: number; event: string; email: string; ip: string; detail: string; problem: boolean }[];
+    week: { event: string; count: number; problem: boolean }[];
+  };
 };

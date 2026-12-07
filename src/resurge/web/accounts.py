@@ -175,6 +175,7 @@ class User:
     id: int
     email: str
     is_admin: bool
+    signed_in_at: float = 0.0  # when this session's password log-in happened (0 when not read from a session)
 
 
 class Accounts:
@@ -233,6 +234,10 @@ class Accounts:
 
     def recent_audit(self, limit: int = 50) -> list[dict]:
         return [dict(r) for r in self._all("SELECT * FROM audit ORDER BY id DESC LIMIT ?", (limit,))]
+
+    def audit_counts(self, since: float) -> dict[str, int]:
+        return {r["event"]: int(r["n"]) for r in self._all("SELECT event, COUNT(*) AS n FROM audit WHERE ts>? "
+                                                            "GROUP BY event", (since,))}
 
     # ------------------------------------------------------------------ users
     def create_user(self, email: str, password: str, ip: str = "") -> User:
@@ -414,7 +419,7 @@ class Accounts:
         if not token or len(token) > 100:
             return None
         th = _token_hash(token)
-        row = self._one("SELECT user_id, expires_at, last_seen FROM sessions WHERE token_hash=?", (th,))
+        row = self._one("SELECT user_id, created_at, expires_at, last_seen FROM sessions WHERE token_hash=?", (th,))
         now = time.time()
         if not row or row["expires_at"] < now or (row["last_seen"] or 0) < now - SESSION_IDLE_DAYS * 86400:
             if row:
@@ -422,7 +427,10 @@ class Accounts:
             return None
         if now - (row["last_seen"] or 0) > 300:  # refresh the idle clock at most every 5 minutes
             self._exec("UPDATE sessions SET last_seen=? WHERE token_hash=?", (now, th))
-        return self.get_user(row["user_id"])
+        user = self.get_user(row["user_id"])
+        if user:
+            user.signed_in_at = row["created_at"]
+        return user
 
     def end_session(self, token: str | None) -> None:
         if token:

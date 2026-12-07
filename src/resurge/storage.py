@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS llm_calls(
   model_id TEXT, family TEXT, tokens_in INT, tokens_out INT, latency_ms INT,
   ok INT, cached INT, error TEXT);
 CREATE INDEX IF NOT EXISTS idx_llm_calls_run ON llm_calls(run_id);
+CREATE INDEX IF NOT EXISTS idx_llm_calls_ts ON llm_calls(ts);
 CREATE TABLE IF NOT EXISTS quota_usage(
   key TEXT NOT NULL, day TEXT NOT NULL, requests INT NOT NULL DEFAULT 0,
   tokens INT NOT NULL DEFAULT 0, PRIMARY KEY(key, day));
@@ -254,6 +255,15 @@ class Storage:
             "ON CONFLICT(key,day) DO UPDATE SET requests=MAX(requests, excluded.requests)",
             (key, day, limit),
         )
+
+    def llm_call_stats(self, since: float) -> list[dict]:
+        """Per model since a time: calls, failures, answers from the cache, typical speed and the latest error."""
+        rows = self._query(
+            "SELECT model_id, COUNT(*) AS calls, SUM(cached) AS cached, SUM(CASE WHEN ok=0 THEN 1 ELSE 0 END) AS failed, "
+            "AVG(CASE WHEN ok=1 AND cached=0 THEN latency_ms END) AS latency_ms, "
+            "(SELECT error FROM llm_calls e WHERE e.model_id=c.model_id AND e.ok=0 AND e.ts>? ORDER BY e.ts DESC LIMIT 1) "
+            "AS last_error FROM llm_calls c WHERE ts>? GROUP BY model_id ORDER BY calls DESC", (since, since))
+        return [dict(r) for r in rows]
 
     # --------------------------------------------------------- model health
     def get_health(self, model_id: str) -> dict:

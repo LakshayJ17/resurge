@@ -162,7 +162,7 @@ def test_admin_can_disable_an_account_and_others_cannot(make_client):
         assert me(client) is None  # her session was revoked
         r = login(client)
         assert r.status_code == 400 and "disabled" in r.json()["detail"]
-        events = [e["event"] for e in boss.get("/api/admin").json()["events"]]
+        events = [e["event"] for e in boss.get("/api/admin").json()["security"]["events"]]
         assert "admin_disabled_user" in events
 
 

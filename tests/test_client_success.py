@@ -64,12 +64,16 @@ def test_usage_stats_count_days_companies_depths_failures_and_feedback():
     feedback = [{"run_id": "r1", "rating": -1, "reasons": ["too_generic"], "comment": "more numbers", "updated_at": now,
                  "target": "Notion", "email": "a@x.com"}]
     s = usage_stats(jobs, {"r1": 90.0, "r2": 80.0}, feedback, now=now)
-    t = s["totals"]
-    assert t["analyses"] == 4 and t["finished"] == 3 and t["failed"] == 1 and t["success_rate"] == 0.75
+    t = s["totals"]  # the last 30 days only; the 40-day-old analysis is in the period before
+    assert t["analyses"] == 3 and t["finished"] == 2 and t["failed"] == 1 and t["success_rate"] == 0.667
     assert t["avg_minutes"] == 10.0 and t["avg_quality"] == 85.0 and t["people"] == 2
+    assert s["previous"]["analyses"] == 1 and s["previous"]["finished"] == 1
     assert len(s["daily"]) == 30 and s["daily"][-1] == {"day": time.strftime("%Y-%m-%d", time.gmtime(day)),
-                                                       "finished": 2, "failed": 1}
+                                                       "finished": 2, "failed": 1, "quality": 85.0}
     assert s["companies"][0] == {"name": "Notion", "runs": 2}  # same company, different spelling
-    assert s["depths"] == [{"depth": "quick", "runs": 3}, {"depth": "standard", "runs": 1}]
+    assert s["depths"] == [{"depth": "quick", "runs": 2}, {"depth": "standard", "runs": 1}]
+    week = usage_stats(jobs, {}, [], now=now, days=7)
+    assert week["days"] == 7 and len(week["daily"]) == 7 and week["previous"]["analyses"] == 0
+    assert usage_stats(jobs, {}, [], now=now, days=12345)["days"] == 30  # only the offered ranges
     assert s["failures"] == [{"reason": "No model", "runs": 1}]
     assert s["feedback"]["down"] == 1 and s["feedback"]["reasons"][0]["label"] == "Too generic"

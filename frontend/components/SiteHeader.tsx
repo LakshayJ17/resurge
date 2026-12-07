@@ -37,7 +37,7 @@ export function SiteHeader() {
             {user ? (
               <>
                 <Link href="/dashboard" aria-current={here("/dashboard")}>New analysis</Link>
-                {user.is_admin && <Link href="/admin" aria-current={here("/admin")} className="hide-sm">Admin</Link>}
+                {user.admin_url && <Link href={user.admin_url} aria-current={here(user.admin_url)} className="hide-sm">Admin</Link>}
                 <Link href="/account" aria-current={here("/account")} className="hide-sm">Account</Link>
                 <button className="link-btn" type="button" onClick={logout}>Log out</button>
               </>

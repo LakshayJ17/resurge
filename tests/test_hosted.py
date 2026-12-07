@@ -186,7 +186,8 @@ def test_api_needs_a_session(make_client):
     with client:
         r = client.get("/api/analyses")
         assert r.status_code == 401 and r.json()["detail"] == "Please log in."
-        assert client.get("/api/admin").status_code == 401
+        # the admin API doesn't ask for a log-in: to anyone but an admin it is an address that doesn't exist
+        assert client.get("/api/admin").json() == client.get("/api/no-such-thing").json() == {"detail": "Not found."}
 
 
 @pytest.mark.parametrize("email,password,message", [
@@ -402,7 +403,7 @@ def test_admin_api_is_admin_only(make_client):
         login(client, "boss@example.com")
         assert me(client)["is_admin"] is True and me(client)["remaining"] is None
         data = client.get("/api/admin").json()
-        assert data["stats"]["users"] == 2 and {u["email"] for u in data["users"]} == {"ana@example.com", "boss@example.com"}
+        assert data["now"]["users"] == 2 and {u["email"] for u in data["users"]} == {"ana@example.com", "boss@example.com"}
         assert all("pw_hash" not in u and "signup_ip" not in u for u in data["users"])
 
 
@@ -560,3 +561,22 @@ def test_deleting_an_account_removes_its_feedback(tmp_path):
     assert acc.feedback_history(u.id)[0]["target"] == "A"
     acc.delete_user(u.id, PW)
     assert acc.all_feedback() == [] and acc.feedback_for("r1") is None
+
+
+def test_admin_sees_how_the_free_models_are_doing(make_client, tmp_path):
+    from resurge.storage import Storage
+
+    client, app = make_client()
+    st = Storage(Settings(home=tmp_path).db_path)
+    for ok, err in ((True, None), (True, None), (False, "429 rate limited")):
+        st.record_llm_call(run_id="r", agent="a", role="ceo", model_id="groq/openai/gpt-oss-120b", family="gpt-oss",
+                           tokens_in=10, tokens_out=5, latency_ms=2000, ok=ok, cached=False, error=err)
+    st.set_disabled("gemini/gemini-3.8-flash", time.time() + 3600, "daily quota used up")
+    with client:
+        app.state.accounts.make_admin("boss@example.com", PW)
+        login(client, "boss@example.com")
+        models = client.get("/api/admin").json()["models"]
+    m = next(x for x in models["models"] if x["model"] == "groq/openai/gpt-oss-120b")
+    assert (m["calls"], m["failed"], m["seconds"]) == (3, 1, 2.0) and "429" in m["last_error"]
+    assert next(p for p in models["providers"] if p["name"] == "groq")["failed"] == 1
+    assert [d["model"] for d in models["disabled"]] == ["gemini/gemini-3.8-flash"]

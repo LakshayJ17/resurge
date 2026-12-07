@@ -78,6 +78,7 @@ from ..input_guard import (
     untrusted_brief,
     website_input,
 )
+from ..llm.registry import Registry
 from ..schemas import Depth, PastFeedback, ResearchBrief, ResearchReport
 from ..storage import Storage
 from . import sample as sample_report
@@ -90,7 +91,7 @@ from .accounts import (
     canonical_email,
     start_of_day,
 )
-from .admin_stats import usage_stats
+from .admin_stats import PROBLEM_EVENTS, models_view, people_stats, usage_stats
 from .captcha import DEFAULT_MAX_NUMBER, ProofOfWork
 from .discovery import (
     INDEXNOW_KEY_PATH,
@@ -364,7 +365,12 @@ _INLINE_SCRIPT = re.compile(rb"<script(?![^>]*\bsrc\s*=)[^>]*>(.*?)</script>", r
 # structured data use this stand-in, replaced with the real address when a page is sent.
 SITE_PLACEHOLDER = b"https://site.invalid"
 # never in search results: the API, reports (private to their owner) and the pages behind the log-in
-PRIVATE_PREFIXES = ("/api", "/a/", "/dashboard", "/account", "/admin", "/analysis", "/healthz")
+# (not /admin: to anyone but an admin it must look exactly like a page that doesn't exist; admins get the header
+# with the page itself)
+PRIVATE_PREFIXES = ("/api", "/a/", "/dashboard", "/account", "/analysis", "/healthz")
+# the dashboard holds every account: its data needs a password log-in from the last 12 hours, not just any session
+ADMIN_FRESH_S = 12 * 3600
+_STATIC_REF = re.compile(rb"/(_next/static/[^\s\"'\\)]+)")
 
 
 def default_frontend_dir() -> Path:
@@ -379,10 +385,32 @@ class Frontend:
         self.root = root.resolve()
         self.origin = origin  # the public address (RESURGE_PUBLIC_URL); else taken from each request
         self._pages: dict[Path, tuple[float, str, bytes, str | None]] = {}
+        self._admin_assets: tuple[float, frozenset[str]] | None = None
 
     @property
     def built(self) -> bool:
         return (self.root / "index.html").is_file()
+
+    def admin_assets(self) -> frozenset[str]:
+        """Built files (scripts, styles) that only the admin page loads. They hold the dashboard's code, so like the
+        page itself they are served to admins only. Worked out from the build, cached until it changes."""
+        marker = self.root / "admin.html"
+        try:
+            mtime = marker.stat().st_mtime
+        except OSError:
+            return frozenset()
+        if self._admin_assets and self._admin_assets[0] == mtime:
+            return self._admin_assets[1]
+        mine: set[str] = set()
+        others: set[str] = set()
+        for f in self.root.rglob("*"):
+            if f.suffix not in (".html", ".txt") or not f.is_file():
+                continue
+            refs = {m.group(1).decode(errors="ignore") for m in _STATIC_REF.finditer(f.read_bytes())}
+            (mine if _is_admin_page(f.relative_to(self.root).as_posix()) else others).update(refs)
+        assets = frozenset(mine - others)
+        self._admin_assets = (mtime, assets)
+        return assets
 
     def resolve(self, path: str) -> Path | None:
         path = path.strip("/")
@@ -732,7 +760,7 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
         me = None
         if user:
             me = {"email": user.email, "is_admin": user.is_admin, "remaining": remaining_today(user),
-                  "paused": paused(user)}
+                  "paused": paused(user), "admin_url": "/admin" if user.is_admin else None}
         return {"user": me, "config": conf}
 
     def wait_minutes(job: dict) -> int | None:
@@ -1175,32 +1203,77 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
         return reply(out)
 
     # ----------------------------------------------------------------- admin
-    @app.get("/api/admin")
-    def admin(request: Request):
-        user = require_user(request)
-        if not user.is_admin:
+    def require_admin(request: Request) -> User:
+        """An admin with a recent password log-in. Anyone else, logged in or not, gets the same answer as for an
+        address that doesn't exist, so the dashboard's API can't even be confirmed by probing it."""
+        user = current_user(request)
+        if not (user and user.is_admin):
             raise HTTPException(404, "Not found.")
+        if not limiter.hit(f"admin-api:{user.id}", 120, 600):
+            raise HTTPException(429, "Too many requests. Please slow down and try again shortly.")
+        if time.time() - user.signed_in_at > ADMIN_FRESH_S:
+            if limiter.hit(f"audit-reauth:{user.id}", 1, 600):
+                accounts.audit("admin_reauth_required", user_id=user.id, email=user.email, ip=client_ip(request))
+            raise HTTPException(401, "For safety, the admin dashboard needs a log-in from the last 12 hours. "
+                                     "Please log in again.")
+        return user
+
+    def running_view(job: dict, email: str) -> dict:
+        depth = depth_of(job.get("brief"))
+        return {**job_view(job), "email": email, "depth": depth, "typical_s": typical_seconds(depth)}
+
+    @app.get("/api/admin")
+    def admin(request: Request, days: int = 30):
+        user = require_admin(request)
         if limiter.hit(f"audit-panel:{user.id}", 1, 600):  # the panel shows every account: log who opened it
             accounts.audit("admin_viewed_panel", user_id=user.id, email=user.email, ip=client_ip(request))
+        now = time.time()
         users = accounts.list_users()
         emails = {u["id"]: u["email"] for u in users}
-        jobs = [{**job_view(j), "email": emails.get(j["user_id"], "(deleted)"), "error": j.get("error")}
-                for j in accounts.all_jobs(100)]
+        all_jobs = accounts.stats_jobs()
+        qualities = storage.qualities()
+        jobs = [{**job_view(j), "email": emails.get(j["user_id"], "(deleted)"), "error": j.get("error"),
+                 "depth": depth_of(j.get("brief")), "quality": qualities.get(j["run_id"])}
+                for j in accounts.all_jobs(200)]
+        per_person = people_stats(all_jobs)
         people = [{"id": u["id"], "email": u["email"], "is_admin": bool(u["is_admin"]), "created_at": u["created_at"],
-                   "failed_logins": u.get("failed_logins") or 0, "disabled": bool(u["disabled"]),
-                   "locked": (u.get("locked_until") or 0) > time.time(), "you": u["id"] == user.id} for u in users]
+                   "last_login": u.get("last_login"), "failed_logins": u.get("failed_logins") or 0,
+                   "disabled": bool(u["disabled"]), "locked": (u.get("locked_until") or 0) > now,
+                   "you": u["id"] == user.id, **per_person.get(u["id"], {"runs": 0, "failed": 0, "last_run": None})}
+                  for u in users]
         events = [{"ts": e["ts"], "event": e["event"], "email": e.get("email") or "", "ip": e.get("ip") or "",
-                   "detail": e.get("detail") or ""} for e in accounts.recent_audit(60)]
-        stats = {"users": len(users), "today": accounts.jobs_since(start_of_day()),
-                 "queued": len(accounts.queued_jobs()), "cap": cfg.runs_total_day}
-        usage = usage_stats(accounts.stats_jobs(), storage.qualities(), accounts.all_feedback())
-        return reply({"stats": stats, "usage": usage, "jobs": jobs, "users": people, "events": events})
+                   "detail": e.get("detail") or "", "problem": e["event"] in PROBLEM_EVENTS}
+                  for e in accounts.recent_audit(150)]
+        counts = accounts.audit_counts(now - 7 * 86400)
+        backup = None
+        try:
+            backup = round((now - (settings.data_dir / BACKUP_MARKER).stat().st_mtime) / 3600, 1)
+        except OSError:
+            pass
+        right_now = {
+            "running": [running_view(j, emails.get(j["user_id"], "(deleted)")) for j in accounts.running_jobs()],
+            "queued": [running_view(j, emails.get(j["user_id"], "(deleted)")) for j in accounts.queued_jobs()],
+            "today": accounts.jobs_since(start_of_day()), "cap": cfg.runs_total_day, "users": len(users),
+            "backup_age_h": backup, "server_time": now,
+        }
+        try:
+            models = models_view(Registry.load(settings.models_file), storage, settings, now)
+        except Exception:  # the rest of the dashboard still loads
+            log.warning("admin: model health unavailable", exc_info=True)
+            models = {"providers": [], "models": [], "disabled": []}
+        return reply({
+            "now": right_now,
+            "usage": usage_stats(all_jobs, qualities, accounts.all_feedback(), now, days),
+            "jobs": jobs, "users": people, "models": models,
+            "security": {"events": events, "week": [{"event": k, "count": v, "problem": k in PROBLEM_EVENTS}
+                                                     for k, v in sorted(counts.items(), key=lambda x: -x[1])]},
+        })
 
     @app.post("/api/admin/users/{user_id}/{action}")
     async def admin_user(request: Request, user_id: int, action: str):
+        user = require_admin(request)  # first: to anyone else this address doesn't exist
         same_origin(request)
-        user = require_user(request)
-        if not user.is_admin or action not in ("disable", "enable") or user_id == user.id or not 0 < user_id < 2 ** 53:
+        if action not in ("disable", "enable") or user_id == user.id or not 0 < user_id < 2 ** 53:
             raise HTTPException(404, "Not found.")
         accounts.set_disabled(user_id, action == "disable", by=user.email, ip=client_ip(request))
         return reply()
@@ -1268,21 +1341,36 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
     def website(request: Request, path: str):
         if path.startswith("api/") or path == "api":
             raise HTTPException(404, "Not found.")
-        def admin_only(p: str) -> bool:
+        def is_admin() -> bool:
             user = current_user(request)
-            return _is_admin_page(p) and not (user and user.is_admin)
+            return bool(user and user.is_admin)
 
-        # the admin page does not exist for anyone else (its API refuses them anyway); checked on the requested path
-        # and again on the file that would be served, so no spelling of the path can reach it
+        # the admin page and the files only it uses don't exist for anyone else: the same 404 page, status and
+        # headers as any missing address. Checked on the requested path and again on the file that would be served,
+        # so no spelling of the path can reach it.
         origin = site_origin(request)
-        if admin_only(path):
+        if _is_admin_page(path) and not is_admin():
             return frontend.not_found(origin=origin)
         if not frontend.built:
             return HTMLResponse(NOT_BUILT, status_code=503, headers={"Cache-Control": "no-store"})
         page = frontend.resolve(path)
-        if page and admin_only(page.relative_to(frontend.root).as_posix()):
+        if not page:
             return frontend.not_found(origin=origin)
-        return frontend.response(page, origin=origin) if page else frontend.not_found(origin=origin)
+        rel = page.relative_to(frontend.root).as_posix()
+        admin_file = _is_admin_page(rel) or rel in frontend.admin_assets()
+        if admin_file and not is_admin():
+            return frontend.not_found(origin=origin)
+        resp = frontend.response(page, origin=origin)
+        if admin_file:
+            resp.headers["X-Robots-Tag"] = "noindex, nofollow"
+            if rel.startswith("_next/static/"):  # never kept by a shared cache
+                resp.headers["Cache-Control"] = "private, max-age=31536000, immutable"
+        return resp
+
+    @app.api_route("/api/{path:path}", methods=["POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
+    def no_such_api(path: str):
+        """Unknown API addresses answer 404 for every method, like the admin API does for non-admins."""
+        raise HTTPException(404, "Not found.")
 
     return app
 

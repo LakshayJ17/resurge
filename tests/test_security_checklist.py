@@ -170,6 +170,79 @@ def test_the_admin_page_is_a_404_for_everyone_but_admins(make_client, tmp_path):
         assert r.status_code == 200 and "Admin panel" in r.text
 
 
+def test_the_dashboard_cannot_even_be_confirmed_to_exist(make_client, tmp_path):
+    """To anyone but an admin, everything about the dashboard answers exactly like an address that doesn't exist:
+    the page, its navigation data, the script only it uses (which holds its code), and its API, for every method."""
+    from fastapi.testclient import TestClient
+
+    site = tmp_path / "site"
+    shared = '<script src="/_next/static/chunks/shared.js"></script>'
+    (site / "admin.html").write_text('<!doctype html><title>Admin</title><h1>Admin panel</h1>' + shared
+                                     + '<script src="/_next/static/chunks/dash.js"></script>')
+    (site / "admin").mkdir()
+    (site / "admin" / "__next.admin.__PAGE__.txt").write_text('1:I["/_next/static/chunks/dash.js"]')
+    (site / "index.html").write_text("<!doctype html><title>Home</title>" + shared)
+    (site / "_next" / "static" / "chunks").mkdir(parents=True)
+    (site / "_next" / "static" / "chunks" / "shared.js").write_text("shared()")
+    (site / "_next" / "static" / "chunks" / "dash.js").write_text('fetch("/api/admin")')
+    client, app = make_client()
+
+    def same_as_missing(c, path, method="GET", headers=None):
+        r = c.request(method, path, headers=headers)
+        miss = c.request(method, "/api/no-such-thing" if path.startswith("/api/") else "/no-such-page", headers=headers)
+        assert (r.status_code, r.text) == (miss.status_code, miss.text), path
+        drop = {"date", "content-length", "content-security-policy"}  # CSP differs only by the page's own scripts
+        assert {k: v for k, v in r.headers.items() if k not in drop} == \
+               {k: v for k, v in miss.headers.items() if k not in drop}, path
+
+    hidden = ("/admin", "/admin.html", "/admin/__next.admin.__PAGE__.txt", "/_next/static/chunks/dash.js", "/api/admin",
+              "/api/admin?days=7")
+    with client:
+        assert client.get("/_next/static/chunks/shared.js").status_code == 200
+        for path in hidden:
+            same_as_missing(client, path)  # logged out
+        same_as_missing(client, "/api/admin/users/1/disable", "POST")  # no origin check that would reveal it
+        same_as_missing(client, "/api/admin/users/1/disable", "POST", ORIGIN)
+        signup(client)
+        for path in hidden:
+            same_as_missing(client, path)  # an ordinary account
+        assert "admin_url" in me(client) and me(client)["admin_url"] is None
+        boss = TestClient(app)
+        app.state.accounts.make_admin("boss@example.com", PW)
+        login(boss, "boss@example.com")
+        assert boss.get("/api/session").json()["user"]["admin_url"] == "/admin"
+        r = boss.get("/_next/static/chunks/dash.js")
+        assert r.status_code == 200 and r.headers["cache-control"].startswith("private")
+        assert r.headers["x-robots-tag"] == "noindex, nofollow"
+        assert boss.get("/admin").headers["x-robots-tag"] == "noindex, nofollow"
+        assert boss.get("/admin/__next.admin.__PAGE__.txt").status_code == 200
+        assert boss.get("/api/admin").status_code == 200
+
+
+def test_admin_data_needs_a_recent_log_in(make_client):
+    """A stolen or forgotten session is worth less: the dashboard's data and actions need a password log-in from the
+    last 12 hours, even though the session itself lasts longer."""
+    from resurge.web.hosted import ADMIN_FRESH_S
+
+    client, app = make_client()
+    acc = app.state.accounts
+    with client:
+        signup(client, "ana@example.com")
+        ana = acc.authenticate("ana@example.com", PW).id
+        client.post("/api/logout", headers=ORIGIN)
+        acc.make_admin("boss@example.com", PW)
+        login(client, "boss@example.com")
+        assert client.get("/api/admin").status_code == 200
+        acc._exec("UPDATE sessions SET created_at=created_at-?", (ADMIN_FRESH_S + 60,))  # log-in 12 h + 1 min ago
+        r = client.get("/api/admin")
+        assert r.status_code == 401 and "log in again" in r.json()["detail"].lower()
+        assert client.post(f"/api/admin/users/{ana}/disable", headers=ORIGIN).status_code == 401
+        assert me(client)["email"] == "boss@example.com"  # the rest of the site still works with that session
+        assert "admin_reauth_required" in [e["event"] for e in acc.recent_audit(10)]
+        login(client, "boss@example.com")
+        assert client.get("/api/admin").status_code == 200
+
+
 # --------------------------------------------------------------------------- 18. security headers
 def test_extra_security_headers_and_a_locked_down_csp_on_json(make_client):
     client, _ = make_client()
