@@ -741,7 +741,7 @@ footer.page { padding: 28px 0 48px; border-top: 1px solid var(--rule); font-size
     <thead><tr><th>Stage</th><th class="num">Score</th><th>Verdict</th><th>Issues raised</th></tr></thead>
     <tbody>
     {% for rv in r.reviews %}
-      <tr><td>{{ rv.stage | replace("_", " ") | capitalize }} <span class="muted small">#{{ rv.attempt }}</span><span class="sub">{{ rv.reviewer }}</span></td><td class="num">{{ "%.1f" | format(rv.score) }}</td><td><span class="chip verdict-{{ rv.verdict }}">{{ rv.verdict | title }}</span></td><td class="small">{% for i in rv.issues %}<div>{{ i }}</div>{% else %}<span class="muted">None</span>{% endfor %}</td></tr>
+      <tr><td>{{ rv.stage | replace("_", " ") | capitalize }} <span class="muted small">#{{ rv.attempt }}</span><span class="sub">{{ rv.reviewer }}</span></td><td class="num">{{ "–" if rv.verdict == "skipped" else "%.1f" | format(rv.score) }}</td><td><span class="chip verdict-{{ rv.verdict }}">{{ rv.verdict | title }}</span></td><td class="small">{% for i in rv.issues %}<div>{{ i }}</div>{% else %}<span class="muted">None</span>{% endfor %}</td></tr>
     {% endfor %}
     </tbody>
   </table></div>

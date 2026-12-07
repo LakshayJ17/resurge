@@ -10,8 +10,10 @@ import httpx
 import pytest
 
 from resurge.budget import Budget
+from resurge.cache import make_key
 from resurge.config import Settings
 from resurge.llm import LLMGateway, LLMModel, Registry, extract_json, schema_hint
+from resurge.llm.gateway import NoModelAvailable
 from resurge.llm.jsonutil import coerce_root
 from resurge.llm.ratelimit import RateLimiter
 from resurge.llm.registry import ModelSpec, ProviderSpec, RoleSpec
@@ -112,7 +114,11 @@ def test_router_prefers_and_avoids_family(monkeypatch):
     st = Storage(":memory:")
     gw = LLMGateway(reg, st, Settings(), budget=Budget(Depth.quick))
     assert [m.id for m in gw.candidates("analyst", 100)][0] == "fake/big"
-    assert [m.id for m in gw.candidates("checker", 100, avoid_families={"alpha"})][0] == "other/small"
+    # a checker role (cross_family) never gets the writer's family, even its best model ...
+    assert [m.id for m in gw.candidates("checker", 100, avoid_families={"alpha"})] == ["other/small"]
+    assert [m.id for m in gw.candidates("checker", 100, avoid_families={"alpha", "beta"})] == []
+    # ... while an ordinary role only leans away from it
+    assert "fake/big" in [m.id for m in gw.candidates("analyst", 100, avoid_families={"alpha"})]
     st.set_disabled("fake/big", time.time() + 60, "test")
     assert "fake/big" not in [m.id for m in gw.candidates("analyst", 100)]
     asyncio.run(gw.aclose())
@@ -194,3 +200,20 @@ def test_storage_learning_primitives():
     assert st.get_lessons("fact_checker")[0]["helpful"] == 2
     st.set_scores("r1", {"quality_score": 70})
     assert st.score_history()[-1] == ("r1", 70.0)
+
+
+def test_a_checker_never_reuses_a_cached_answer_from_a_banned_family(monkeypatch):
+    """The LLM cache is keyed on the prompt, not the model, so the ban must apply to cached answers too."""
+    monkeypatch.setenv("FAKE_KEY", "k")
+    st = Storage(":memory:")
+    gw = LLMGateway(_registry(), st, Settings(), budget=Budget(Depth.quick))
+    msgs = [{"role": "user", "content": "check this"}]
+    st.kv_set("llm", make_key("llm", "checker", msgs, False, 0.2),
+              {"text": "ok", "model_id": "fake/big", "provider": "fake", "family": "alpha"}, 3600)
+
+    async def go():
+        assert (await gw.complete(role="checker", messages=msgs)).cached  # nothing banned: the cache answers
+        with pytest.raises(NoModelAvailable):  # alpha banned and beta too: no model, and no cached alpha answer
+            await gw.complete(role="checker", messages=msgs, avoid_families={"alpha", "beta"})
+    asyncio.run(go())
+    asyncio.run(gw.aclose())

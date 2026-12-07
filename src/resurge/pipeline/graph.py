@@ -446,7 +446,7 @@ class Engagement:
             return
         review.attempt = attempt
         ctx.reviews.append(review)
-        if review.verdict == "pass" or attempt > rounds or ctx.budget.llm_pressure() > 0.85:
+        if review.verdict in ("pass", "skipped") or attempt > rounds or ctx.budget.llm_pressure() > 0.85:
             w.qa_done = True
             return
         w.feedback = "\n".join(f"- {i}" for i in review.issues + review.suggestions)
@@ -508,7 +508,7 @@ class Engagement:
             return
         review.attempt = attempt
         ctx.reviews.append(review)
-        if review.verdict == "pass" or attempt > min(1, ctx.budget.limits.revision_rounds) \
+        if review.verdict in ("pass", "skipped") or attempt > min(1, ctx.budget.limits.revision_rounds) \
                 or ctx.budget.llm_pressure() > 0.85:
             w.check_done = True
             return

@@ -55,7 +55,7 @@ CORE_DIMENSIONS: list[str] = [
 
 SourceType = Literal["official", "news", "review", "community", "reference", "code", "social", "other"]
 FactStatus = Literal["pending", "supported", "partial", "unsupported", "contradicted", "rejected"]
-Verdict = Literal["pass", "revise", "fail"]
+Verdict = Literal["pass", "revise", "fail", "skipped"]  # skipped: no reviewer could run
 CellStatus = Literal["yes", "no", "partial", "unknown"]
 RiskCategory = Literal["competitive", "market", "research_quality", "compliance", "operational"]
 Priority = Literal["high", "medium", "low"]

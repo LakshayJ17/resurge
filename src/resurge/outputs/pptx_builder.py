@@ -1391,7 +1391,7 @@ class _Deck:
         y = TOP + (placed[3] + 0.25 if placed else 0)
         reviews = self.r.reviews
         if reviews and BOTTOM - y > 0.9:
-            rows = [[TCell(f"{one_line(r.stage).title()} #{r.attempt}"), TCell(f"{r.score:.1f}", align="c"),
+            rows = [[TCell(f"{one_line(r.stage).title()} #{r.attempt}"), TCell("–" if r.verdict == "skipped" else f"{r.score:.1f}", align="c"),
                      TCell(r.verdict.title(), bold=True, align="c",
                            fill={"pass": "#DCFCE7", "revise": "#FEF3C7", "fail": "#FEE2E2"}.get(r.verdict))]
                     for r in reviews]

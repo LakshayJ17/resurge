@@ -56,10 +56,11 @@ def compute_scorecard(report: ResearchReport, ctx) -> RunMetrics:
     cov = ctx.coverage()
     cells = [n for row in cov.values() for n in row.values()]
     m.coverage = round(sum(1 for n in cells if n > 0) / len(cells), 3) if cells else 0.0
-    llm_reviews = [r for r in report.reviews if "deterministic" not in r.reviewer.lower()]
+    llm_reviews = [r for r in report.reviews if "deterministic" not in r.reviewer.lower() and r.verdict != "skipped"]
     m.avg_qa_score = round(sum(r.score for r in llm_reviews) / len(llm_reviews), 2) if llm_reviews else 0.0
-    qa = m.avg_qa_score / 10 if llm_reviews else 0.6
-    m.quality_score = round(100 * (0.3 * m.verification_rate + 0.2 * m.grounding_rate + 0.3 * m.coverage + 0.2 * qa), 1)
+    measured = 0.3 * m.verification_rate + 0.2 * m.grounding_rate + 0.3 * m.coverage
+    # no model review ran: score what was measured rather than assume a QA mark either way
+    m.quality_score = round(100 * (measured + 0.2 * m.avg_qa_score / 10 if llm_reviews else measured / 0.8), 1)
     return m
 
 
@@ -89,12 +90,12 @@ class LearningDepartment(Agent):
                 per_model[(prod[0], prod[1])].append(1.0 if f.is_usable else 0.0)
         for (role, model), vals in per_model.items():
             st.add_model_quality(role, model, sum(vals) / len(vals))
-        review_by_stage = {r.stage: r for r in report.reviews}
+        review_by_stage = {r.stage: r for r in report.reviews if r.verdict != "skipped"}
         for artifact, (role, model) in ctx.artifact_producers.items():
             stage = "analysis" if artifact in ("feature_matrix", "head_to_head", "market") or artifact.startswith("profile:") \
                 else "risks_battlecards" if artifact in ("risks", "battlecards") else artifact
             r = review_by_stage.get(stage)
-            if r and model != "cache" and role:
+            if r and r.verdict != "skipped" and model != "cache" and role:
                 st.add_model_quality(role, model, r.score / 10)
         # 2) source reputation ----------------------------------------------------------
         domain_yield: dict[str, dict[str, int]] = st.kv_get("learn", "domain_yield") or {}

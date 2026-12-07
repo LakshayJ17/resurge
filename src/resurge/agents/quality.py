@@ -257,8 +257,10 @@ class QAReviewer(Agent):
                                        avoid_families=avoid_families)
         except Exception as e:  # noqa: BLE001
             self.ctx.errors.append(f"QA review {stage}: {e}")
-            return StageReview(stage=stage, reviewer=self.title, score=6.0, verdict="pass",
-                               issues=["QA reviewer unavailable - deterministic checks only"] + checks[:4])
+            # not a pass: nobody reviewed it. It is left out of the quality score and of model learning.
+            return StageReview(stage=stage, reviewer=f"{self.title} (unavailable)", score=0.0, verdict="skipped",
+                               issues=["Not reviewed: no reviewer from a different model family was available, "
+                                       "so only the automated checks ran"] + checks[:4])
         score = max(0.0, min(10.0, float(out.score)))
         verdict = "pass" if score >= 7 else ("revise" if score >= 4 else "fail")
         review = StageReview(stage=stage, reviewer=f"{self.title}@{resp.model_id}", score=round(score, 1),

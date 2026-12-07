@@ -719,7 +719,7 @@ def _build(report: ResearchReport, path: Path, charts: Mapping[str, Path], cite:
         if report.reviews:
             story.append(h3("Quality reviews"))
             rows = [[P("Stage", "cell_h"), P("Score", "cell_h"), P("Verdict", "cell_h"), P("Issues raised", "cell_h")]]
-            rows += [[P(esc(rv.stage), "cell_b"), P(f"{rv.score:.1f}/10", "cell"), P(esc(rv.verdict), "cell"),
+            rows += [[P(esc(rv.stage), "cell_b"), P("–" if rv.verdict == "skipped" else f"{rv.score:.1f}/10", "cell"), P(esc(rv.verdict), "cell"),
                       P(esc("; ".join(rv.issues[:4])), "cell")] for rv in report.reviews]
             story.append(rule_table(rows, [36 * mm, 18 * mm, 20 * mm, frame_w - 74 * mm]))
         used = [u for u in report.metrics.model_usage if u.calls]

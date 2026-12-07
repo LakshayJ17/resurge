@@ -156,10 +156,19 @@ class LLMGateway:
         return any(m.provider in self.active for m in self.registry.models.values())
 
     # ------------------------------------------------------------- routing
+    def _banned(self, role: str, hit: dict, avoid_families: Iterable[str]) -> bool:
+        """Cached answers are keyed on the prompt, not the model: a cross-family role ignores one written by a
+        family it must not use now."""
+        return self.registry.role(role).cross_family and hit.get("family", "") in set(avoid_families) - {""}
+
     def candidates(self, role: str, est_tokens: int, avoid_families: Iterable[str] = (),
                    avoid_models: Iterable[str] = (), force_model: str | None = None) -> list[ModelSpec]:
         rs = self.registry.role(role)
-        avoid_f, avoid_m = set(avoid_families), set(avoid_models)
+        avoid_f, avoid_m = set(avoid_families) - {""}, set(avoid_models)
+        # checker roles (cross_family) never use the writer's family: a model checking its own family's work
+        # shares its blind spots. If no other family is free, they get no model and the check is marked skipped.
+        # Other roles only lean away from those families.
+        ban_f = avoid_f if rs.cross_family else set()
         pool: list[str] = []
         if force_model:
             pool.append(force_model)
@@ -179,7 +188,7 @@ class LLMGateway:
                 continue
             seen.add(mid)
             m = self.registry.models.get(mid)
-            if m is None or m.provider not in self.active or m.id in avoid_m:
+            if m is None or m.provider not in self.active or m.id in avoid_m or m.family in ban_f:
                 continue
             health = self.storage.get_health(m.id)
             if (health.get("disabled_until") or 0) > now:
@@ -222,7 +231,7 @@ class LLMGateway:
         cache_key = make_key("llm", role, messages, json_mode, round(temperature, 2))
         if use_cache and self.settings.use_cache:
             hit = self.storage.kv_get("llm", cache_key)
-            if hit:
+            if hit and not self._banned(role, hit, avoid_families):
                 self._usage(hit.get("model_id", "cache"), role).cache_hits += 1
                 return LLMResponse(text=hit["text"], model_id=hit.get("model_id", "cache"), provider=hit.get("provider", ""),
                                    family=hit.get("family", ""), cached=True)
@@ -487,7 +496,7 @@ class LLMGateway:
         key = make_key("llm-json", role, base, schema.__name__, round(temperature, 2))
         if use_cache and self.settings.use_cache:
             hit = self.storage.kv_get("llm", key)
-            if hit:
+            if hit and not self._banned(role, hit, avoid_families):
                 try:
                     obj = schema.model_validate(coerce_root(schema, extract_json(hit["text"])))
                     if not (validator and validator(obj)):

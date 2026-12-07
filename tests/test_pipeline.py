@@ -346,3 +346,26 @@ async def test_a_readers_feedback_reaches_the_writers_but_not_the_report(company
     assert "enterprise plans compared" in prompts["prefs"]
     assert "Compare enterprise plans side by side" in prompts["RiskRegisterOut"]  # writers see the preferences
     assert "enterprise plans compared" not in (res.out_dir / "report.json").read_text()  # the comment itself is not saved
+
+
+async def test_an_unavailable_reviewer_means_not_reviewed_not_a_pass(company, monkeypatch):
+    """When no reviewer from another model family can run, the review is recorded as skipped: no score, no
+    rework, left out of the quality score and of what the router learns about the writers."""
+    from resurge.llm.gateway import NoModelAvailable
+
+    async def no_reviewer(self, *a, **k):
+        if k["schema"].__name__ == "ReviewOutput":
+            raise NoModelAvailable("No model available for role 'qa_reviewer'")
+        return await fake_complete_json(self, *a, **k)
+    monkeypatch.setattr(LLMGateway, "complete_json", no_reviewer)
+    brief = ResearchBrief(target="Nimbus Notes", depth=Depth.standard, competitors=["Atlas Docs"])
+    r = (await company.run(brief, formats={"json", "html"}, reuse_days=0)).report
+    qa = [x for x in r.reviews if x.stage in ("analysis", "risks_battlecards")]
+    assert [(x.stage, x.attempt, x.verdict) for x in qa] == [("analysis", 1, "skipped"), ("risks_battlecards", 1, "skipped")]
+    assert all(x.score == 0 and "Not reviewed" in x.issues[0] for x in qa)
+    m = r.metrics
+    assert m.avg_qa_score == 0
+    expected = 100 * (0.3 * m.verification_rate + 0.2 * m.grounding_rate + 0.3 * m.coverage) / 0.8
+    assert m.quality_score == round(expected, 1)
+    assert not company.storage.get_model_stats("strategy_analyst") or all(
+        s["quality_n"] == 0 for s in company.storage.get_model_stats("strategy_analyst"))
