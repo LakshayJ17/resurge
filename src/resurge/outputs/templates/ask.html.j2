@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{{ csp }}">
 <meta name="referrer" content="no-referrer">
-<title>Ask the research | {{ target }} competitor report</title>
+<title>Ask the research | {{ target }} research report</title>
 <style>
 :root {
   color-scheme: light;
@@ -65,7 +65,7 @@ h1 { margin: 12px 0 16px; }
 <main class="main">
   <a class="back" href="report.html">Back to the report</a>
   <h1>Ask the research</h1>
-  <p class="lede">Questions about {{ target }}'s competitors, answered only from this report's verified facts, with sources.</p>
+  <p class="lede">Questions about {{ target }} and its market, answered only from this report's verified facts, with sources.</p>
   <section id="ask" class="ask" data-run="{{ report.run_id }}">
     <div id="ask-log" class="ask-log" aria-live="polite"></div>
     <div id="ask-offline">
@@ -74,7 +74,7 @@ h1 { margin: 12px 0 16px; }
     </div>
     <form id="ask-form" class="ask-form" hidden>
       <label for="ask-input" class="sr-only">Your question</label>
-      <input id="ask-input" type="text" maxlength="500" autocomplete="off" placeholder="{{ suggestions[0] if suggestions else 'Which competitor is cheapest for 50 people?' }}">
+      <input id="ask-input" type="text" maxlength="500" autocomplete="off" placeholder="{{ suggestions[0] if suggestions else 'What should we do first, and why?' }}">
       <button type="submit" class="btn">Ask</button>
     </form>
     <p id="ask-status" class="small muted" role="status"></p>

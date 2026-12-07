@@ -338,15 +338,19 @@ def _build(report: ResearchReport, path: Path, charts: Mapping[str, Path], cite:
     with section("cover"):
         m = report.metrics
         usable = [f for f in report.facts if f.status in USABLE_STATUSES]
-        story += [Spacer(1, 38 * mm), P("COMPETITOR REPORT", "cover_label"), Spacer(1, 4), P(esc(target), "cover_title")]
+        story += [Spacer(1, 38 * mm), P("RESEARCH REPORT", "cover_label"), Spacer(1, 4), P(esc(target), "cover_title")]
         if comps:
             story.append(P("Compared with " + esc(", ".join(comps)), "cover_sub"))
+        else:
+            story.append(P(f"No competitors were found, so this report covers {esc(target)} on its own", "cover_sub"))
         story.append(P(f"Prepared {esc(created)}, {esc(report.brief.depth.value.title())} research", "small"))
         story.append(Spacer(1, 14 * mm))
         if es.headline:
             story.append(callout(esc(es.headline), style="cover_headline"))
             story.append(Spacer(1, 10 * mm))
-        tiles = [(fmt_int(len(comps)), "Competitors"), (fmt_int(len(usable) or m.facts_usable), "Verified facts"),
+        tiles = [(fmt_int(len(comps)), "Competitors") if comps else (fmt_int(len(report.plan.dimensions) if report.plan
+                                                                           else 0), "Topics researched"),
+                 (fmt_int(len(usable) or m.facts_usable), "Verified facts"),
                  (fmt_int(len(report.sources)), "Public sources"), (f"{m.quality_score:.0f}/100" if m.quality_score else "-",
                                                                      "Quality score")]
         tw = frame_w / 4
@@ -485,7 +489,7 @@ def _build(report: ResearchReport, path: Path, charts: Mapping[str, Path], cite:
             if mk.trends:
                 story += [h3("Trends")] + bullets(cite.insight(i) for i in mk.trends)
             if mk.white_space:
-                story += [h3("Gaps no competitor serves well")] + bullets(cite.insight(i) for i in mk.white_space)
+                story += [h3("Gaps no competitor serves well" if comps else "Gaps nobody serves well")] + bullets(cite.insight(i) for i in mk.white_space)
             if report.positioning.points:
                 pos = report.positioning
                 story += [h3("Positioning")] + chart("positioning", f"{pos.x_axis} (horizontal) vs {pos.y_axis} (vertical)")
@@ -775,7 +779,7 @@ def _build(report: ResearchReport, path: Path, charts: Mapping[str, Path], cite:
                                        f'<font color="{DANGER}">[{esc(f.status)}]</font>{note}', S["bullet"], bulletText="•"))
 
     # ---------------------------------------------------------------- page furniture
-    footer_left = f"Resurge | {clean(target)} competitor report | {created}"
+    footer_left = f"Resurge | {clean(target)} research report | {created}"
 
     def cover_page(canvas, doc) -> None:
         canvas.saveState()
@@ -812,8 +816,8 @@ def _build(report: ResearchReport, path: Path, charts: Mapping[str, Path], cite:
                 self.notify("TOCEntry", (level, escape(text), self.page, key))
 
     doc = Doc(str(path), pagesize=A4, leftMargin=LM, rightMargin=RM, topMargin=18 * mm, bottomMargin=20 * mm,
-              title=f"{clean(target)}: competitor report", author="Resurge",
-              subject="Competitor research from verified public sources", creator="Resurge")
+              title=f"{clean(target)}: research report", author="Resurge",
+              subject="Company research from verified public sources", creator="Resurge")
     frame = Frame(LM, 20 * mm, frame_w, H - 38 * mm, id="body", leftPadding=0, rightPadding=0, topPadding=0,
                   bottomPadding=0)
     doc.addPageTemplates([PageTemplate("cover", [frame], onPage=cover_page),

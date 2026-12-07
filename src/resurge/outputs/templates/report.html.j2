@@ -324,9 +324,9 @@ footer.page { padding: 28px 0 48px; border-top: 1px solid var(--rule); font-size
 <a class="skip" href="#summary">Skip to the summary</a>
 <div class="wrap">
 <header class="top">
-  <p class="kicker">Competitor report, {{ date }}</p>
+  <p class="kicker">Research report, {{ date }}</p>
   <h1>{{ target }}</h1>
-  {% if compared %}<p class="compared">Compared with {{ compared }}</p>{% endif %}
+  {% if compared %}<p class="compared">Compared with {{ compared }}</p>{% elif solo %}<p class="compared">No competitors were found, so this report covers {{ target }} on its own.</p>{% endif %}
   {% if es.headline %}<p class="headline">{{ es.headline }}</p>{% endif %}
   <p class="meta">{% if r.brief.industry %}{{ r.brief.industry }}, {% endif %}{{ r.brief.depth.value | title }} research, run {{ r.run_id }}</p>
   <div class="kpis">
@@ -482,7 +482,7 @@ footer.page { padding: 28px 0 48px; border-top: 1px solid var(--rule); font-size
 {% if show.profiles %}
 <section id="profiles">
   <p class="eyebrow">Deep dives</p>
-  <h2>The companies, one by one</h2>
+  <h2>{% if solo %}The company up close{% else %}The companies, one by one{% endif %}</h2>
   {{ chart("voice") }}
   {% for item in profiles %}
   {% set p = item.p %}
@@ -616,7 +616,7 @@ footer.page { padding: 28px 0 48px; border-top: 1px solid var(--rule); font-size
   </div>
   {% endif %}
   {{ chart("impact_effort") }}
-  {% if r.market.white_space %}<h3>Gaps no competitor serves well</h3>{{ insight_list(r.market.white_space) }}{% endif %}
+  {% if r.market.white_space %}<h3>{% if solo %}Gaps nobody serves well{% else %}Gaps no competitor serves well{% endif %}</h3>{{ insight_list(r.market.white_space) }}{% endif %}
 </section>
 {% endif %}
 

@@ -1217,7 +1217,7 @@ def chart_timeline(report: ResearchReport, colors: dict[str, str]) -> Figure | N
     label_w = max(_text_w(nm, 10.5) for nm in names) + 0.3
     count_w = 1.2
     year_only = any(m.sort[1] == 0 for m in moves)
-    frame = _frame(width, "Competitor moves over time",
+    frame = _frame(width, "Company moves over time",
                    "Launches, pricing changes, funding and other news with a known date",
                    "Hollow dots: only the year is known." if year_only else "")
     slot, axis_band = 0.55, 0.5
@@ -1481,7 +1481,7 @@ CHART_TITLES: dict[str, str] = {
     "threat_levels": "Threat level by competitor",
     "model_usage": "LLM calls and tokens per model",
     "cost_curve": "Annual cost by team size for each company's cheapest paid plan",
-    "timeline": "Competitor moves over time",
+    "timeline": "Company moves over time",
     "feature_breadth": "Capabilities confirmed by public evidence, per company",
     "voice": "Customer praise against complaints, per company",
     "impact_effort": "Recommended actions by impact and effort",

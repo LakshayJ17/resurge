@@ -230,6 +230,9 @@ def discover(target: str, industry: Optional[str] = None, n: int = typer.Option(
     company = ResurgeCompany(_settings(local, providers=providers))
     comps = asyncio.run(company.discover_only(ResearchBrief(target=target, industry=industry, max_competitors=n),
                                               on_event=_printer(False)))
+    if not comps:
+        console.print(f"No competitors or substitutes found for {target}. A full run would cover it alone.")
+        return
     t = Table(title=f"Competitors of {target}")
     for col in ("Name", "Website", "Category", "Rationale"):
         t.add_column(col)

@@ -14,7 +14,7 @@ from ..text import short_hash
 from ..tools import domain_of
 from .base import Agent, client_block, reader_block
 from .common import name_tokens, plausible_official, render_results, safe_search
-from .org import DEPTH_DIMENSIONS, DIMENSIONS, NOT_COMPETITORS, TARGET_DIMENSIONS, match_dimension
+from .org import DEPTH_DIMENSIONS, DIMENSIONS, NOT_COMPETITORS, match_dimension
 
 
 # --------------------------------------------------------------------------- #
@@ -30,6 +30,8 @@ class CandidateOut(LLMModel):
 
 class DiscoveryOutput(LLMModel):
     competitors: list[CandidateOut] = []
+    none_found: bool = False  # the honest answer for a first-of-its-kind business
+    reason: str = ""
 
 
 def _clean_name(name: str) -> str:
@@ -43,12 +45,15 @@ class MarketScout(Agent):
     async def discover(self, n: int) -> list[Competitor]:
         ctx, b = self.ctx, self.ctx.brief
         year = date.today().year
+        site = domain_of(b.target_url) if b.target_url else ""
         if ctx.target_kind == "market":
             queries = [f"top {b.target} companies", f"best {b.target} tools {year}", f"{b.target} market leaders"]
         else:
             queries = [f"{b.target} competitors", f"{b.target} alternatives {year}", f"{b.target} vs"]
             if b.industry:
                 queries.append(f"{b.industry} companies like {b.target}")
+            if site:  # the name alone can find a namesake's rivals; the website can't
+                queries.append(f"{site} alternatives")
         self.emit("start", f"Scanning the market: {len(queries)} discovery searches")
         results: list[SearchResult] = []
         seen: set[str] = set()
@@ -59,21 +64,42 @@ class MarketScout(Agent):
                     results.append(r)
         results = results[:28]
         if not results:
-            raise RuntimeError(
-                "Competitor discovery found no search results. Check your internet connection or pass "
-                "--competitors explicitly.")
+            # Nothing on the web names a rival: a very new or very niche company. (If the web itself is unreachable,
+            # the research step finds nothing either and says so.)
+            self.emit("warn", f"No search results about competitors of {b.target}")
+            return []
         user = (
-            f"Target: {b.target} - {b.target_description or ctx.target_kind}. Industry: {b.industry or 'unknown'}. "
+            f"Target: {b.target}{' (' + site + ')' if site else ''} - {b.target_description or ctx.target_kind}. "
+            f"Industry: {b.industry or 'unknown'}. "
             f"Region: {b.region}.\n\nSearch results:\n{render_results(results)}\n\n"
             f"Identify the {n + 3} most relevant competitors of {b.target}"
             f"{' (companies in this market)' if ctx.target_kind == 'market' else ''}. For each give the company/product "
             "name, official website if visible in the results, category (direct = same buyers & job-to-be-done; "
             "indirect = different approach to the same need; emerging = newer/smaller fast mover; substitute), "
-            "a one-sentence rationale, and the result IDs (e.g. R3) that mention it. Order by competitive relevance."
+            "a one-sentence rationale, and the result IDs (e.g. R3) that mention it. Order by competitive relevance.\n"
+            f"If no company does the same job, list the closest substitutes: what {b.target}'s customers use today "
+            "instead. Only if the results show neither a competitor nor a substitute, return no competitors, set "
+            "none_found=true and give the reason in one sentence."
         )
         rules = ("Only real companies/products that appear in the results. Exclude review sites, media, marketplaces, "
-                 f"directories and {b.target} itself.\n" + spotlight_rules("SEARCH_RESULTS"))
-        out, resp = await self.ask(DiscoveryOutput, user, rules=rules, temperature=0.2)
+                 f"directories and {b.target} itself.\n"
+                 # fix-it.ai (marketing software) once got the rivals of a property-software firm with the same name
+                 + (f"Other companies share the name {b.target}. This one is the business described above"
+                    f"{' at ' + site if site else ''}: skip results, and competitor lists, that are about a namesake "
+                    "in another line of business, and skip the namesakes themselves.\n"
+                    if ctx.target_kind != "market" else "")
+                 + spotlight_rules("SEARCH_RESULTS"))
+        # A bare empty list is not an answer: a small model once returned none for fix-it.ai and failed the run, while
+        # another model found six. Rejecting it makes the gateway ask again, then switch to a different model. A
+        # model that really finds none must say so (none_found), and the run goes on with the company alone.
+        out, resp = await self.ask(
+            DiscoveryOutput, user, rules=rules, temperature=0.2,
+            validator=lambda o: [] if o.competitors or (o.none_found and o.reason.strip()) else [
+                ("no competitors listed: name the competing companies or substitutes that appear in the results, or "
+                 "set none_found=true with a reason")])
+        if not out.competitors:
+            self.emit("done", f"No competitors or substitutes found for {b.target}", model=resp.signature)
+            return []
         blob = " ".join(f"{r.title} {r.snippet}".lower() for r in results)
         candidates: list[tuple[float, Competitor]] = []
         names_seen: set[str] = set()
@@ -177,7 +203,7 @@ class ResearchStrategist(Agent):
         user = (
             f"Engagement: competitive analysis for {b.target} ({b.target_description or ctx.target_kind}).\n"
             f"Audience: {b.audience}.\n{client_block(b)}{reader_block(b)}\nNotes: {' '.join(ctx.notes) or '-'}\n"
-            f"Competitors: {', '.join(c.name for c in ctx.competitors)}\n"
+            f"Competitors: {', '.join(c.name for c in ctx.competitors) or 'none found - this report covers the client alone'}\n"
             f"Candidate dimensions: {', '.join(dims)}\n\n"
             "1) Order the candidate dimensions by importance for this client (you may drop at most 2 irrelevant ones).\n"
             "2) Suggest up to 6 extra search query templates (use {c} for the competitor name) that would surface "
@@ -201,7 +227,7 @@ class ResearchStrategist(Agent):
         learned = ctx.storage.kv_get("learn", "domain_yield") or {}
         questions: list[ResearchQuestion] = []
         for subj in ctx.subjects():
-            subj_dims = [d for d in chosen if d in TARGET_DIMENSIONS] if ctx.is_target(subj.name) else chosen
+            subj_dims = ctx.subject_dims(subj.name, chosen)
             for d in subj_dims:
                 spec = DIMENSIONS[d]
                 qs = [t.format(c=subj.name, t=b.target) for t in spec.queries[:per_q]]
@@ -258,7 +284,7 @@ class ResearchStrategist(Agent):
         issues = []
         for s in plan.competitors:
             got = {q.dimension for q in plan.questions if q.competitor == s.name}
-            need = set(plan.dimensions) if not self.ctx.is_target(s.name) else set(plan.dimensions) & set(TARGET_DIMENSIONS)
+            need = set(self.ctx.subject_dims(s.name, plan.dimensions))
             if need - got:
                 issues.append(f"{s.name}: missing dimensions {sorted(need - got)}")
         empty = [q.id for q in plan.questions if not q.queries]

@@ -228,3 +228,21 @@ def test_friendly_config_errors(tmp_path):
     bad.write_text("providers: [unclosed")
     with pytest.raises(RuntimeError, match="not valid YAML"):
         Registry.load(bad)
+
+
+async def test_an_unknown_company_with_nothing_public_fails_with_a_clear_reason(company, monkeypatch):
+    """No competitors and no facts (a typo, or a company with no public footprint): no empty report is published."""
+    from resurge.pipeline.context import NothingFound
+
+    async def nothing(*a, **k):
+        return []
+    monkeypatch.setattr(company.fake_search, "search", nothing)
+    with pytest.raises(NothingFound, match="Check the spelling"):
+        await company.run(ResearchBrief(target="Nimbus Notes", depth=Depth.quick), formats={"json"})
+    assert company.storage.list_runs()[0]["status"] != "done"
+
+
+async def test_naming_only_the_company_itself_as_a_competitor_searches_for_real_ones(company):
+    res = await company.run(ResearchBrief(target="Nimbus Notes", competitors=["Nimbus Notes"], depth=Depth.quick),
+                            formats={"json"})
+    assert res.report.competitors and all(c.name != "Nimbus Notes" for c in res.report.competitors)

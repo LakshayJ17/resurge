@@ -93,6 +93,7 @@ MIGRATIONS = [
     ("users", "locked_until", "REAL NOT NULL DEFAULT 0"), ("users", "last_login", "REAL"),
     ("users", "password_changed", "REAL"), ("sessions", "last_seen", "REAL"), ("jobs", "owner_key", "TEXT"),
     ("users", "account_fail_since", "REAL NOT NULL DEFAULT 0"), ("jobs", "restarts", "INTEGER NOT NULL DEFAULT 0"),
+    ("jobs", "share_token", "TEXT"),  # set while the owner shares the report by link
 ]
 MAX_RESTARTS = 2  # times a run interrupted by a server restart is resumed before it is given up
 
@@ -197,6 +198,7 @@ class Accounts:
                 self._db.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
         self._db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_canonical ON users(email_canonical)")
         self._db.execute("CREATE INDEX IF NOT EXISTS idx_jobs_owner ON jobs(owner_key, created_at)")
+        self._db.execute("CREATE INDEX IF NOT EXISTS idx_jobs_share ON jobs(share_token)")
         self._db.execute("UPDATE jobs SET owner_key=(SELECT u.email_canonical FROM users u WHERE u.id=jobs.user_id) "
                          "WHERE owner_key IS NULL")  # older rows: filled in below with the hashed form
         for row in self._db.execute("SELECT DISTINCT owner_key FROM jobs WHERE owner_key LIKE '%@%'").fetchall():
@@ -391,7 +393,7 @@ class Accounts:
         runs = [r["run_id"] for r in self._all("SELECT run_id FROM jobs WHERE user_id=?", (user_id,))]
         # the jobs stay as anonymous usage records (no owner, no company, no brief), so the daily limits still count
         # them; queued and running ones are cancelled
-        self._exec("UPDATE jobs SET user_id=0, target='', brief='{}', error=NULL, status=CASE WHEN status IN "
+        self._exec("UPDATE jobs SET user_id=0, target='', brief='{}', error=NULL, share_token=NULL, status=CASE WHEN status IN "
                    "('done','failed') THEN status ELSE 'cancelled' END WHERE user_id=?", (user_id,))
         self._exec("UPDATE usage SET user_id=? WHERE user_id=?", (-user_id, user_id))
         for sql in ("DELETE FROM sessions WHERE user_id=?", "DELETE FROM feedback WHERE user_id=?",
@@ -399,6 +401,19 @@ class Accounts:
             self._exec(sql, (user_id,))
         self.audit("account_deleted", user_id=user_id, ip=ip, detail=f"{len(runs)} analyses removed")
         return runs
+
+    def delete_job(self, user_id: int, run_id: str, ip: str = "") -> str | None:
+        """Delete one of the user's analyses; returns its status before deletion, or None if it isn't theirs. Like
+        account deletion, the row stays as an anonymous usage record (no owner, company or brief), so the daily
+        limits, which count by email and network, still count it; a queued or running one is cancelled."""
+        row = self._one("SELECT status FROM jobs WHERE run_id=? AND user_id=? AND status!='checking'", (run_id, user_id))
+        if not row:
+            return None
+        self._exec("UPDATE jobs SET user_id=0, target='', brief='{}', error=NULL, share_token=NULL, status=CASE WHEN status IN "
+                   "('done','failed') THEN status ELSE 'cancelled' END WHERE run_id=?", (run_id,))
+        self._exec("DELETE FROM feedback WHERE run_id=?", (run_id,))
+        self.audit("analysis_deleted", user_id=user_id, ip=ip, detail=run_id)
+        return row["status"]
 
     # --------------------------------------------------------------- sessions
     def create_session(self, user_id: int, password_checked_at: float | None = None) -> str:
@@ -591,6 +606,32 @@ class Accounts:
         return int(self._one(sql, tuple(params))["n"])
 
     # ------------------------------------------------------------------ usage
+    def set_share(self, user_id: int, run_id: str, on: bool, ip: str = "") -> str | None:
+        """Turn the share link of the person's own finished report on or off. Returns the link's token ("" when
+        off), or None when it is not theirs or not finished. Turning it on again later gives a new link, so an
+        old one stays dead."""
+        row = self._one("SELECT share_token FROM jobs WHERE run_id=? AND user_id=? AND status='done'", (run_id, user_id))
+        if not row:
+            return None
+        token = (row["share_token"] or secrets.token_urlsafe(24)) if on else None
+        self._exec("UPDATE jobs SET share_token=? WHERE run_id=?", (token, run_id))
+        if bool(token) != bool(row["share_token"]):
+            self.audit("share_on" if on else "share_off", user_id=user_id, ip=ip, detail=run_id)
+        return token or ""
+
+    def shared_job(self, token: str) -> dict | None:
+        """The finished report a share link points to. A deleted report or account has no token left."""
+        if not token:
+            return None
+        row = self._one("SELECT * FROM jobs WHERE share_token=? AND status='done' AND user_id!=0", (token,))
+        return dict(row) if row else None
+
+    def previous_run(self, user_id: int, target: str, before_run: str) -> str:
+        """The person's latest finished report on the same company, other than ``before_run`` ("" if none)."""
+        row = self._one("SELECT run_id FROM jobs WHERE user_id=? AND lower(target)=lower(?) AND status='done' "
+                        "AND run_id!=? ORDER BY created_at DESC LIMIT 1", (user_id, target, before_run))
+        return row["run_id"] if row else ""
+
     def record_usage(self, user_id: int, kind: str) -> None:
         self._exec("INSERT INTO usage(user_id,kind,ts) VALUES(?,?,?)", (user_id, kind, time.time()))
 

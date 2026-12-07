@@ -78,7 +78,7 @@ PROMPT_FINGERPRINTS = ("You are the research desk of Resurge", "Answer ONLY from
 def build_prompt(question: str, blocks: list[dict], *, target: str, competitors: list[str],
                  nonce: str, today: str | None = None, canary: str | None = None) -> tuple[str, str]:
     today = today or date.today().isoformat()
-    comps = ", ".join(quoted_name(c, 80) for c in competitors[:12]) or "see sources"
+    comps = ", ".join(quoted_name(c, 80) for c in competitors[:12]) or "none were found"
     target = quoted_name(target)  # names come from the research (ultimately the web): quoted values, never prose
     system = f"""You are the research desk of Resurge, answering questions about ONE finished competitive-intelligence \
 engagement for {target} (competitors researched: {comps}). "We", "us" and "our" mean {target}. Today is {today}.

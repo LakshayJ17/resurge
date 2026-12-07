@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, post } from "@/lib/api";
 import { DEPTH_TEXT, when } from "@/lib/format";
 import type { Job, SiteConfig, User } from "@/lib/types";
+import { DeleteAnalysis } from "../DeleteAnalysis";
 import { Loading } from "../Loading";
 import { Problem, RequireUser } from "../RequireUser";
 
@@ -23,6 +24,7 @@ function Dashboard({ user, config }: { user: User; config: SiteConfig }) {
   const [depth, setDepth] = useState(config.depths[0] ?? "quick");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [leaving, setLeaving] = useState<string | null>(null); // a deleted row fading out
 
   const load = useCallback(async () => {
     try {
@@ -116,10 +118,10 @@ function Dashboard({ user, config }: { user: User; config: SiteConfig }) {
         ) : (
           <div className="table-wrap reveal">
             <table className="t">
-              <thead><tr><th>Company</th><th>Started</th><th>Status</th><th><span className="sr-only">Link</span></th></tr></thead>
+              <thead><tr><th>Company</th><th>Started</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
               <tbody>
                 {jobs.map((j) => (
-                  <tr key={j.run_id}>
+                  <tr key={j.run_id} className={leaving === j.run_id ? "row-leaving" : undefined}>
                     <th scope="row">{j.target}</th>
                     <td className="small">{when(j.created_at)}</td>
                     <td className="small">
@@ -132,10 +134,14 @@ function Dashboard({ user, config }: { user: User; config: SiteConfig }) {
                         </span>
                       ) : null}
                     </td>
-                    <td className="small">
+                    <td className="small row-actions">
                       <Link href={`/analysis?id=${encodeURIComponent(j.run_id)}`}>
                         {j.status === "done" ? "View analysis" : j.status === "failed" ? "Details" : "View progress"}
                       </Link>
+                      <DeleteAnalysis runId={j.run_id} target={j.target} onDeleted={() => {
+                        setLeaving(j.run_id); // fade the row out, then drop it and refresh the counts
+                        window.setTimeout(() => { setJobs((js) => js && js.filter((x) => x.run_id !== j.run_id)); void load(); }, 260);
+                      }} />
                     </td>
                   </tr>
                 ))}

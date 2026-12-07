@@ -55,6 +55,7 @@ from resurge.outputs.tables import (
     clamp_int,
     clip,
     competitor_names,
+    is_target,
     departments,
     display_name,
     fact_index,
@@ -715,7 +716,7 @@ class _Deck:
         x, w = MARGIN + 0.35, CONTENT_W - 0.7
         self.box(slide, x, 1.0, 0.6, 0.06, fill=TEAL)
         self.text(slide, x - PAD_X, 1.15, w, 0.36,
-                  [para("COMPETITOR REPORT", size=11, bold=True, color=TEAL_RAMP[300], max_lines=1, space_after=0,
+                  [para("RESEARCH REPORT", size=11, bold=True, color=TEAL_RAMP[300], max_lines=1, space_after=0,
                         tracking=150)])
         self.text(slide, x - PAD_X, 1.5, w, 1.2,
                   [para(self.target or self.title, size=54, serif=True, color=WHITE, max_lines=1, space_after=0)])
@@ -724,13 +725,17 @@ class _Deck:
             listed = ", ".join(names[:-1]) + f" and {names[-1]}" if len(names) > 1 else names[0]
             self.text(slide, x - PAD_X, 2.7, w, 0.5,
                       [para(f"Compared with {listed}", size=18, color=SLATE[300], max_lines=1, space_after=0)])
+        else:
+            self.text(slide, x - PAD_X, 2.7, w, 0.5,
+                      [para("No competitors were found: this report covers the company on its own", size=18,
+                            color=SLATE[300], max_lines=1, space_after=0)])
         if es.headline:
             self.box(slide, x, 3.55, 0.05, 1.05, fill=TEAL)
             self.text(slide, x + 0.22, 3.5, 9.6, 1.15,
                       [para(es.headline, size=19, serif=True, italic=True, color=WHITE, max_lines=2, space_after=0)],
                       anchor="m")
-        stats = metrics_by_key(self.r, ("competitors", "facts_usable", "verification_rate", "quality_score"))
-        labels = {"competitors": "Competitors", "facts_usable": "Verified facts", "verification_rate": "Verified",
+        stats = metrics_by_key(self.r, ("competitors", "sources", "facts_usable", "verification_rate", "quality_score"))
+        labels = {"competitors": "Competitors", "sources": "Public sources", "facts_usable": "Verified facts", "verification_rate": "Verified",
                   "quality_score": "Quality score"}
         col = 2.55
         for i, metric in enumerate(stats):
@@ -995,7 +1000,8 @@ class _Deck:
 
     def profiles(self) -> None:
         for p in self.r.profiles:
-            slide = self.new(self.name(p.name) or "Competitor", "Competitor profile", swatch=self.color(p.name))
+            slide = self.new(self.name(p.name) or "Competitor", "Company profile" if is_target(p.name, self.r)
+                             else "Competitor profile", swatch=self.color(p.name))
             y = TOP
             if p.summary:
                 self.text(slide, MARGIN, y, CONTENT_W, 0.62,
@@ -1615,7 +1621,7 @@ class _Deck:
             dark = index in self.dark
             muted = SLATE[400] if dark else SLATE[500]
             self.text(slide, MARGIN - PAD_X, FOOTER_Y + 0.04, 8.0, 0.32,
-                      [para(f"{self.target} | Competitor report | {self.date}", size=9, color=muted, max_lines=1,
+                      [para(f"{self.target} | Research report | {self.date}", size=9, color=muted, max_lines=1,
                             space_after=0)])
             self.text(slide, 9.6, FOOTER_Y + 0.04, SLIDE_W - MARGIN - 9.6 + PAD_X, 0.32,
                       [Para([Run("Resurge   ", color=muted),
@@ -1623,13 +1629,15 @@ class _Deck:
                                  color=WHITE if dark else INK)], size=9, align="r", max_lines=1, space_after=0)])
 
     def build(self) -> Presentation:
+        solo = not self.r.competitors  # no competitors were found: the deck is about the company alone
         steps = [
             self.title_slide,
             self.contents,
             self.executive_summary,
             self.by_the_numbers,
-            lambda: self.section("The landscape", "Who the competitors are, how much of a threat each one is, "
-                                                  "and how their features and prices compare."),
+            lambda: self.section("The landscape", "What the company sells and what it charges." if solo else
+                                 "Who the competitors are, how much of a threat each one is, and how their features "
+                                 "and prices compare."),
             self.landscape,
             self.threat_assessment,
             self.capability_chart,
@@ -1637,18 +1645,21 @@ class _Deck:
             self.pricing,
             self.cost_chart,
             self.positioning,
-            lambda: self.section("The competitors", "Each company up close: what customers say, strengths, "
-                                                    f"weaknesses and how it compares with {self.target}."),
+            lambda: self.section("The company", "Up close: what customers say, strengths and weaknesses.") if solo
+            else self.section("The competitors", "Each company up close: what customers say, strengths, "
+                                                 f"weaknesses and how it compares with {self.target}."),
             self.customer_chart,
             self.profiles,
             self.head_to_head,
             self.swots,
-            lambda: self.section("The market", "Trends, gaps no competitor serves well, and what competitors "
-                                               "have done lately."),
+            lambda: self.section("The market", "Trends, gaps nobody serves well, and what the company has done "
+                                               "lately." if solo else
+                                 "Trends, gaps no competitor serves well, and what competitors have done lately."),
             self.market,
             self.moves_chart,
-            lambda: self.section("What to do", "Where to act first, the action plan, the risks to watch and how "
-                                               "to win deals."),
+            lambda: self.section("What to do", "Where to act first, the action plan and the risks to watch."
+                                 if solo else "Where to act first, the action plan, the risks to watch and how to "
+                                 "win deals."),
             self.action_chart,
             self.recommendations,
             self.risks,

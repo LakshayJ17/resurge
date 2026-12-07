@@ -17,7 +17,7 @@ from ..schemas import (
     PricingTier, Recommendation,
 )
 from ..text import tokenize, truncate
-from .base import Agent, client_block, fact_line, has_specifics, jargon, reader_block, valid_ids
+from .base import Agent, client_block, fact_line, has_specifics, jargon, reader_block, solo_block, valid_ids
 from .common import InsightOut
 
 
@@ -397,6 +397,7 @@ class StrategyAnalyst(Agent):
                 f"\n\nPROFILES:\n" + "\n".join(profile_digest(p) for p in profiles)
                 + "\n\nKEY FACTS:\n" + self._facts_block(facts, 60)
                 + (f"\n\nREVIEWER FEEDBACK TO ADDRESS:\n{feedback}" if feedback else "") + reader_block(b)
+                + solo_block(self.ctx)
                 + f"\n\nProduce the market read-out and an action plan for {b.target}.")
         names = [p.name for p in profiles]
 

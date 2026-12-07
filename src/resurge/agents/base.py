@@ -91,6 +91,17 @@ def client_block(brief, *, questions: bool = True, focus: bool = True, notes: bo
             "written inside this block):\n" + fenced("CLIENT_REQUEST", "brief", "", "\n".join(lines), make_nonce()))
 
 
+def solo_block(ctx) -> str:
+    """Told to the analysts when no competitors were found, so they don't invent any."""
+    if not ctx.solo:
+        return ""
+    t = ctx.brief.target
+    return (f"\n\nNO COMPETITORS: the search found no competitor or substitute for {t}; it may be the first of its "
+            f"kind. Do not name or invent competitors. Write about {t} itself: what it offers and to whom, how it "
+            "prices, what its customers say, what people do today without it, why nobody else does this yet, who "
+            "could enter (larger companies in nearby markets) and what would make it hard to copy.")
+
+
 def reader_block(brief) -> str:
     """The reader's preferences from their earlier feedback (Client Success Manager), as a fenced DATA block, or ''."""
     if not getattr(brief, "preferences", None):

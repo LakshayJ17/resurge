@@ -489,8 +489,9 @@ def key_metrics(report: ResearchReport) -> list[Metric]:
     tokens = m.tokens_in + m.tokens_out
     avoided = max(0.0, m.estimated_paid_cost_usd - m.actual_cost_usd)
     n_competitors = len(competitor_names(report))
-    return [
-        Metric("competitors", "Competitors analysed", fmt_int(n_competitors), n_competitors),
+    # a report on a company alone (no competitors found) has no such figure to show
+    return ([Metric("competitors", "Competitors analysed", fmt_int(n_competitors), n_competitors)]
+            if n_competitors else [Metric("sources", "Public sources", fmt_int(len(report.sources)), len(report.sources))]) + [
         Metric(
             "facts_usable",
             "Verified facts",

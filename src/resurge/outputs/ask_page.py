@@ -85,6 +85,10 @@ def suggested_questions(report: ResearchReport, comps: list[str]) -> list[str]:
         qs.append(f"How do we win a deal against {comps[1]}?")
     if len(comps) > 2:
         qs.append(f"What has {comps[2]} launched recently?")
+    if not comps:  # no competitors were found: the report is about the company alone
+        t = report.brief.target
+        return [f"What does {t} charge?", f"What do customers say about {t}?", "What should we do first, and why?",
+                "What are the biggest risks?"]
     qs.append("Which competitor is the biggest threat, and why?")
     return qs[:5]
 

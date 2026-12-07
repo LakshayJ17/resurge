@@ -49,7 +49,6 @@ from resurge.outputs.tables import (
     pct,
     price_text,
     pretty_dimension,
-    report_title,
     risk_band,
     risk_labels,
     risk_score,
@@ -295,7 +294,8 @@ def _context(report: ResearchReport, charts: Mapping[str, Path | str] | None) ->
         "inline_script": Markup(INLINE_SCRIPT),
         "r": report,
         "es": es,
-        "title": f"{target}: competitor report",
+        "title": f"{target}: research report",
+        "solo": not report.competitors,
         "target": target,
         "compared": (", ".join(names[:-1]) + f" and {names[-1]}") if len(names) > 1 else "".join(names),
         "numbers": numbers,
@@ -308,7 +308,7 @@ def _context(report: ResearchReport, charts: Mapping[str, Path | str] | None) ->
         "facts": facts,
         "color": color,
         "confidence": confidence,
-        "hero_metrics": metrics_by_key(report, ("competitors", "facts_usable", "verification_rate", "quality_score")),
+        "hero_metrics": metrics_by_key(report, ("competitors", "sources", "facts_usable", "verification_rate", "quality_score")),
         "quality_metrics": metrics_by_key(report, (*QUALITY_TILE_KEYS, "searches", "pages_fetched", "duration")),
         "landscape": landscape,
         "matrix": {"companies": companies, "rows": matrix_rows},
@@ -325,7 +325,8 @@ def _context(report: ResearchReport, charts: Mapping[str, Path | str] | None) ->
         "sources": [{"s": s, "url": safe_url(s.url)} for s in sorted_sources(report)],
         "fact_rows": fact_rows,
         "fact_status": FACT_STATUS,
-        "toc": [(key, SECTION_LABELS[key]) for key, show in sections.items() if show],
+        "toc": [(key, "The company" if key == "profiles" and not report.competitors else SECTION_LABELS[key])
+                for key, show in sections.items() if show],
         "show": sections,
     }
 

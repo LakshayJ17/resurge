@@ -8,17 +8,17 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE),
-  title: { default: "Resurge: free AI competitor analysis you can check", template: "%s | Resurge" },
+  title: { default: "Resurge: free AI company and competitor research you can check", template: "%s | Resurge" },
   description: DESCRIPTION,
   applicationName: "Resurge",
   openGraph: {
     type: "website",
     siteName: "Resurge",
-    title: "Resurge: free AI competitor analysis you can check",
+    title: "Resurge: free AI company and competitor research you can check",
     description: DESCRIPTION,
-    images: [{ url: "/og.png", width: 1200, height: 630, alt: "Resurge: AI competitor analysis you can check" }],
+    images: [{ url: "/og.png", width: 1200, height: 630, alt: "Resurge: AI company and competitor research you can check" }],
   },
-  twitter: { card: "summary_large_image", title: "Resurge: free AI competitor analysis you can check",
+  twitter: { card: "summary_large_image", title: "Resurge: free AI company and competitor research you can check",
     description: DESCRIPTION, images: ["/og.png"] },
   referrer: "same-origin",
 };

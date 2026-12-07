@@ -15,7 +15,15 @@ from ..security import (
     spotlight_rules,
 )
 from ..tools import domain_of
-from .base import Agent, client_block, fact_line, jargon, reader_block, valid_ids
+from .base import (
+    Agent,
+    client_block,
+    fact_line,
+    jargon,
+    reader_block,
+    solo_block,
+    valid_ids,
+)
 from .common import plausible_official, render_results, safe_search
 
 
@@ -159,12 +167,13 @@ class CEO(Agent):
             f"Engagement: competitive analysis for {self.ctx.brief.target} "
             f"({self.ctx.brief.target_description or self.ctx.target_kind}).\n\n"
             f"ANALYSIS DIGEST:\n{digest}\n\nTOP VERIFIED FACTS:\n" + "\n".join(fact_line(f, 160) for f in top)
-            + (f"\n\nREVIEWER FEEDBACK TO ADDRESS:\n{feedback}" if feedback else "") + reader_block(self.ctx.brief)
+            + (f"\n\nREVIEWER FEEDBACK TO ADDRESS:\n{feedback}" if feedback else "") + solo_block(self.ctx)
+            + reader_block(self.ctx.brief)
             + "\n\nWrite the executive summary of the full report:\n"
-              "- headline: the single most important takeaway in <= 12 words, naming a competitor or a number.\n"
+              "- headline: the single most important takeaway in <= 12 words, naming a company or a number.\n"
               f"- summary: two short paragraphs separated by a blank line, 120-180 words in total. First: open with "
               f"one sentence on who {self.ctx.brief.target} is and what it sells (from its profile), then what is "
-              "happening in this market and among these competitors, with names and numbers. Second: what it means "
+              "happening in this market and among the companies in it, with names and numbers. Second: what it means "
               "for the client and what to do first.\n"
               "- scope: 1-2 sentences on what this report compares and why. If the client has several businesses "
               "(a group or conglomerate) or the evidence centres on one of them, name the businesses it covers, e.g. "

@@ -70,6 +70,20 @@ export type AnalysisDetail = Job & {
   feedback: Feedback | null;
   feedback_options: FeedbackOption[];
   tailored: string[]; // preferences taken from the person's earlier feedback
+  share_url?: string | null; // the owner's share link, when it is on
+  changes?: { since: number | null; items: string[] }; // a repeat: what moved since the person's last report
+  brief_kinds?: BriefKind[]; // the meetings a brief can be written for (finished reports only)
+};
+
+export type BriefKind = { key: string; label: string; hint: string; ready: boolean };
+type Cited = { cites: number[] };
+export type Brief = {
+  kind: string; label: string; target: string; opener: string;
+  talking_points: ({ text: string } & Cited)[];
+  numbers: ({ value: string; meaning: string } & Cited)[];
+  questions: ({ question: string; answer: string } & Cited)[];
+  ask: string[]; avoid: string[];
+  sources: { n: number; claim: string; quote: string; url: string; domain: string }[];
 };
 
 export type Feedback = { rating: 1 | -1; reasons: string[]; comment: string };

@@ -97,6 +97,9 @@ class ResearchBrief(BaseModel):
     # the person's ratings of earlier reports, and what the Client Success Manager made of them (hosted app only)
     feedback_history: list[PastFeedback] = Field(default_factory=list, exclude=True)  # never saved with a report
     preferences: list[str] = Field(default_factory=list)
+    # The earlier run "what changed" is measured against. None = the latest run of this target (command line);
+    # the hosted app sets the person's own previous report, or "" when they have none (never someone else's).
+    compare_with: str | None = None
 
     @field_validator("target", "industry", "region", "audience", "target_url", "target_description", "notes",
                      mode="before")

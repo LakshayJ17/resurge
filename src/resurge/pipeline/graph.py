@@ -37,7 +37,7 @@ from ..agents.client_success import ClientSuccessManager
 from ..agents.communications import EnablementWriter
 from ..agents.executive import CEO, ChiefOfStaff
 from ..agents.learning import LearningDepartment
-from ..agents.org import ORG, TARGET_DIMENSIONS
+from ..agents.org import ORG
 from ..agents.quality import FactChecker, QAReviewer, citation_checks, score_confidence
 from ..agents.research import ResearchDepartment
 from ..agents.risk import RiskOfficer
@@ -66,7 +66,7 @@ from ..schemas import (
 )
 from ..text import truncate
 from ..tools import domain_of
-from .context import RunContext
+from .context import NothingFound, RunContext
 
 if TYPE_CHECKING:
     from .orchestrator import ResurgeCompany
@@ -288,20 +288,32 @@ class Engagement:
             async def resolve():
                 await asyncio.gather(*(scout.resolve_website(c) for c in ctx.competitors))
             await self.stage("Competitor websites", STRATEGY, resolve)
-        else:
+        named = bool(ctx.competitors)
+        if not named:  # none named (or only the client itself was named): look for them
             n = max(1, min(b.max_competitors, budget.limits.competitors))
             ctx.competitors = await self.stage("Competitor discovery", STRATEGY, lambda: scout.discover(n),
                                                required=True) or []
-        if not ctx.competitors:
-            raise RuntimeError("No competitors could be identified - pass --competitors explicitly.")
-        wanted = len(b.competitors) or max(1, min(b.max_competitors, budget.limits.competitors))
-        no_site = [c.name for c in ctx.competitors if not c.website]
-        set_score = round(10 * min(1.0, len(ctx.competitors) / wanted) - 1.5 * len(no_site), 1)
-        ctx.reviews.append(StageReview(
-            stage="competitive_set", reviewer="Validation Engine (deterministic)", score=max(0.0, set_score),
-            verdict="pass" if set_score >= 7 else "revise",
-            issues=[f"{len(ctx.competitors)}/{wanted} competitors qualified (each grounded in search results)"]
-                   + [f"no official website resolved for {n}" for n in no_site]))
+        if ctx.competitors:
+            wanted = len(b.competitors) if named else max(1, min(b.max_competitors, budget.limits.competitors))
+            no_site = [c.name for c in ctx.competitors if not c.website]
+            set_score = round(10 * min(1.0, len(ctx.competitors) / wanted) - 1.5 * len(no_site), 1)
+            ctx.reviews.append(StageReview(
+                stage="competitive_set", reviewer="Validation Engine (deterministic)", score=max(0.0, set_score),
+                verdict="pass" if set_score >= 7 else "revise",
+                issues=[f"{len(ctx.competitors)}/{wanted} competitors qualified (each grounded in search results)"]
+                       + [f"no official website resolved for {n}" for n in no_site]))
+        elif ctx.target_kind == "market":
+            raise RuntimeError(f"No companies could be found in the market '{b.target}'. Try a more specific market "
+                               "name, or name a company in it.")
+        else:
+            # A first-of-its-kind business, or one too new or too niche to have known rivals: still worth a report.
+            # The company is researched on every topic and the comparison chapters are left out.
+            ctx.notes.append(f"No competitors or substitutes were found for {b.target}: the report covers "
+                             f"{b.target} alone.")
+            ctx.events.emit(STRATEGY, "COO", "warn", f"No competitors found - researching {b.target} on its own")
+            ctx.reviews.append(StageReview(
+                stage="competitive_set", reviewer="Validation Engine (deterministic)", score=7.0, verdict="pass",
+                issues=["no competitors or substitutes found in the search results; the company is covered alone"]))
         # The client is researched as a baseline at every depth: head-to-head, pricing and feature comparisons
         # need evidence about "us" too, not just about the competitors.
         if ctx.target_kind != "market":
@@ -373,7 +385,7 @@ class Engagement:
         cov = ctx.coverage()
         priority = set(ctx.plan.dimensions[:6])
         gaps = [(s, d) for s, row in cov.items() for d, n in row.items()
-                if n == 0 and d in priority and (not ctx.is_target(s) or d in TARGET_DIMENSIONS)]
+                if n == 0 and d in priority]  # a row holds only the topics researched for that company
         if not gaps or budget.llm_pressure() > 0.75 or budget.remaining("searches") < 6:
             w.gaps_done = True
             return
@@ -389,6 +401,10 @@ class Engagement:
     # ------------------------------------------------------------ 7-8 analysis and the QA loop
     async def profiles(self) -> None:
         ctx = self.ctx
+        if ctx.solo and not ctx.usable_facts():
+            # an unknown name (a typo, or a company with no public footprint): say so instead of an empty report
+            raise NothingFound(f"No competitors and no verifiable public information were found for "
+                               f"'{ctx.brief.target}'. Check the spelling, or give the company's website.")
         ctx.budget.reserved_llm_calls = 0
         ctx.events.emit(ANALYSIS, "COO", "handoff", f"{len(ctx.usable_facts())} verified facts handed to Analysis")
         analyst = DataAnalyst(ctx)
@@ -418,10 +434,12 @@ class Engagement:
             ctx.events.emit(ANALYSIS, "COO", "warn", "No verified facts - analysis skipped")
             return
         strat = StrategyAnalyst(ctx)
-        w.matrix = await self.stage("Feature matrix", ANALYSIS, lambda: strat.feature_matrix(ordered, usable)) or w.matrix
-        sp = await self.stage("Head-to-head & positioning", ANALYSIS, lambda: strat.head_to_head(ordered, usable))
-        if sp:
-            w.h2h, w.positioning = sp
+        if not ctx.solo:  # the comparisons need someone to compare with
+            w.matrix = await self.stage("Feature matrix", ANALYSIS,
+                                        lambda: strat.feature_matrix(ordered, usable)) or w.matrix
+            sp = await self.stage("Head-to-head & positioning", ANALYSIS, lambda: strat.head_to_head(ordered, usable))
+            if sp:
+                w.h2h, w.positioning = sp
         mk = await self.stage("Market analysis", ANALYSIS, lambda: strat.market(ordered, usable))
         if mk:
             w.market, w.recs = mk
@@ -457,8 +475,8 @@ class Engagement:
         ctx, w = self.ctx, self.work
         usable, ordered = ctx.usable_facts(), self.ordered()[0]
         strat = StrategyAnalyst(ctx)
-        sp = await self.stage("Head-to-head & positioning (revision)", ANALYSIS,
-                              lambda: strat.head_to_head(ordered, usable, w.feedback))
+        sp = None if ctx.solo else await self.stage("Head-to-head & positioning (revision)", ANALYSIS,
+                                                    lambda: strat.head_to_head(ordered, usable, w.feedback))
         if sp:
             w.h2h, w.positioning = sp
         mk = await self.stage("Market analysis (revision)", ANALYSIS, lambda: strat.market(ordered, usable, w.feedback))

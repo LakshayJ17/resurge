@@ -1,10 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, post } from "@/lib/api";
 import { DEPTH_NAME, duration, ordinal, when } from "@/lib/format";
 import type { AnalysisDetail } from "@/lib/types";
+import { MeetingBrief } from "@/components/MeetingBrief";
+import { ShareLink } from "@/components/ShareLink";
+import { DeleteAnalysis } from "../DeleteAnalysis";
 import { FeedbackPanel } from "../FeedbackPanel";
 import { Loading } from "../Loading";
 import { Problem, RequireUser } from "../RequireUser";
@@ -15,10 +19,25 @@ export function AnalysisView() {
 }
 
 function Analysis() {
+  const router = useRouter();
   const [id, setId] = useState<string | null>(null);
   const [data, setData] = useState<AnalysisDetail | null>(null);
   const [error, setError] = useState("");
   const [gone, setGone] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
+  async function refresh() {
+    if (!data) return;
+    setRefreshing(true);
+    setError("");
+    try {
+      const r = await post<{ run_id: string }>(`/api/analyses/${encodeURIComponent(data.run_id)}/refresh`);
+      window.location.assign(`/analysis?id=${encodeURIComponent(r.run_id)}`); // a full load: the page reads its id once
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Couldn't start the refresh. Please try again.");
+      setRefreshing(false);
+    }
+  }
 
   useEffect(() => {
     setId(new URLSearchParams(window.location.search).get("id") ?? "");
@@ -83,7 +102,7 @@ function Analysis() {
     return (
       <div className="wrap page run reveal">
         <header className="page-head">
-          <p className="eyebrow">Competitor analysis{depth && ` (${depth})`}</p>
+          <p className="eyebrow">Company research{depth && ` (${depth})`}</p>
           <h1>{data.target}</h1>
           <p className="live" aria-live="polite">
             <span className="live-dot" aria-hidden="true" />
@@ -118,7 +137,7 @@ function Analysis() {
   return (
     <div className="wrap page run reveal">
       <header className="page-head">
-        <p className="eyebrow">Competitor analysis{depth && ` (${depth})`}</p>
+        <p className="eyebrow">Company research{depth && ` (${depth})`}</p>
         <h1>{data.target}</h1>
         {data.status === "done" && data.finished_at && (
           <p className="meta">
@@ -135,7 +154,7 @@ function Analysis() {
             <p key={i} className="measure summary-p">{para}</p>
           ))}
           <dl className="facts-row">
-            <div><dt>Compared with</dt><dd>{data.summary.competitors.join(", ") || "-"}</dd></div>
+            <div><dt>Compared with</dt><dd>{data.summary.competitors.join(", ") || "None found, so the report covers the company alone. If you know some, start a new analysis and name them under More options."}</dd></div>
             <div><dt>Verified facts</dt><dd><Count value={data.summary.facts} /></dd></div>
             <div><dt>Quality score</dt><dd>{data.summary.quality.toFixed(0)} / 100</dd></div>
           </dl>
@@ -152,6 +171,21 @@ function Analysis() {
             </details>
           )}
         </section>
+      )}
+
+      {data.status === "done" && data.changes && (
+        <section aria-labelledby="changes-title" className="changes">
+          <h2 id="changes-title" className="feedback-title">
+            What changed{data.changes.since ? ` since your report of ${when(data.changes.since)}` : " since your last report"}
+          </h2>
+          {data.changes.items.length > 0
+            ? <ul>{data.changes.items.map((c) => <li key={c}>{c}</li>)}</ul>
+            : <p className="small muted">Nothing new was found: the facts match your last report.</p>}
+        </section>
+      )}
+
+      {data.status === "done" && data.summary && data.brief_kinds && data.brief_kinds.length > 0 && (
+        <MeetingBrief runId={data.run_id} kinds={data.brief_kinds} />
       )}
 
       {data.can_rate && data.summary && (
@@ -186,6 +220,24 @@ function Analysis() {
           )}
         </details>
       )}
+
+      {data.status === "done" && data.summary && data.share_url !== undefined && (
+        <section aria-label="Share and refresh" className="tools">
+          <ShareLink runId={data.run_id} initial={data.share_url} />
+          <div className="tool">
+            <h3>Refresh the research</h3>
+            <p className="small muted">Research gets old. A refresh studies the company again and shows what changed
+              since this report. It uses one of today&apos;s analyses.</p>
+            <button type="button" className="btn secondary small" disabled={refreshing} onClick={refresh}>
+              {refreshing ? "Starting" : "Refresh now"}
+            </button>
+          </div>
+        </section>
+      )}
+
+      <p className="run-delete">
+        <DeleteAnalysis runId={data.run_id} target={data.target} onDeleted={() => router.push("/dashboard")} />
+      </p>
     </div>
   );
 }

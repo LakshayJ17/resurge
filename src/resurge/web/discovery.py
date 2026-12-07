@@ -46,6 +46,7 @@ def robots_txt(origin: str) -> str:
         "Allow: /\n"
         "Disallow: /api/\n"
         "Disallow: /a/\n"
+        "Disallow: /s/\n"
         "Disallow: /dashboard\n"
         "Disallow: /account\n"
         "Disallow: /analysis\n"
@@ -69,9 +70,10 @@ def llms_txt(origin: str, cfg: Any, sample: str | None = None) -> str:
                "an account, with its PDF and slide deck\n" if sample else "")
     return f"""# Resurge
 
-> Resurge is a free web app for AI competitor analysis. You type a company or its website; AI agents find its \
-competitors, research them from public web pages, check every fact against its source and produce a report with an \
-action plan, pricing and feature comparisons, risks, and a chat that answers questions with citations.
+> Resurge is a free web app for AI company and competitor research. You type a company or its website; AI agents \
+research it and its competitors from public web pages, check every fact against its source and produce a report with \
+an action plan, pricing and feature comparisons, risks, and a chat that answers questions with citations. People \
+use it to prepare for a stakeholder meeting, a client call or a review, or as the start of their own analysis.
 
 ## What it does
 
@@ -79,6 +81,11 @@ action plan, pricing and feature comparisons, risks, and a chat that answers que
 {", ".join(depths) or "quick"}.
 - Output: a report website, a PDF, a slide deck and a chat over the research. Every fact links to the page it came \
 from and the exact quote.
+- Meeting brief: for a finished report, one page for a stakeholder update, manager review, investor conversation, \
+client call or job interview: talking points, numbers to quote, likely questions with answers, each tied to a fact.
+- Share and refresh: a report can be shared by a link that needs no account, and refreshed later to see what changed.
+- No competitors: when none are found, for example for a first-of-its-kind business, the report covers the company \
+alone: what it sells, its prices, what customers say, the market, an action plan and the risks.
 - Fact checking: each fact must quote its source word for word; code checks the quote is on the page, and a second \
 AI model from a different provider checks the claim. Facts that fail are left out.
 - For investors: when the company or a competitor is listed on a stock exchange, the report adds its listings with \
@@ -89,7 +96,7 @@ company's own announcements. It is factual only and gives no investment advice.
 - Collection: public pages only. It follows robots.txt and each site's terms, and never logs in, uses proxies or gets \
 around a block.
 - Who it is for: founders, product managers, marketers, sales teams, consultants and investors who need a quick, \
-checkable view of a company's competitors.
+checkable view of a company and its competitors before a meeting or a decision.
 
 ## Price
 

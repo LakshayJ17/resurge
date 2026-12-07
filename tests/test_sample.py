@@ -47,7 +47,7 @@ def test_the_sample_is_public_with_its_downloads_and_nothing_else(make_client, t
 
         pdf = client.get("/sample/report.pdf")
         assert pdf.status_code == 200 and pdf.content == b"%PDF-1.4 sample"
-        assert pdf.headers["content-disposition"] == 'attachment; filename="Acme-Corp-sample-competitor-report.pdf"'
+        assert pdf.headers["content-disposition"] == 'attachment; filename="Acme-Corp-sample-research-report.pdf"'
         assert client.get("/sample/report.pptx").status_code == 200
         for other in ("/sample/about.json", "/sample/report.json", "/sample/report.html", "/sample/..%2Fabout.json",
                       "/sample/%2e%2e/accounts.db"):

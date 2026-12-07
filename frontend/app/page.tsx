@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { FadeImage } from "@/components/FadeImage";
 import { Flowchart } from "@/components/Flowchart";
 import { HeroActions } from "@/components/HeroActions";
+import { Reveal } from "@/components/Reveal";
 import { DESCRIPTION } from "@/lib/site";
 
 export const metadata: Metadata = { alternates: { canonical: "/" } };
@@ -31,10 +32,10 @@ const CHAPTERS: Chapter[] = [
     figure: <FadeImage className="plate" src="/chart-cost-curve.webp" width={1400} height={714} loading="lazy"
       alt="Annual cost by team size: the cheapest paid plan of each competitor for 1 to 200 seats" />,
     caption: "What each competitor costs a year as the team grows." },
-  { id: "win", num: "II", kicker: "Win", title: "Walk into every deal prepared",
-    text: "A battlecard for each competitor: why you win, where they are stronger and what to ask the buyer. Then an "
-      + "action plan with a first step and an owner.",
-    note: "Written for the people who sell.",
+  { id: "win", num: "II", kicker: "Prepare", title: "Walk into every meeting prepared",
+    text: "Pick the meeting and get a one-page brief: talking points, the numbers to quote and the questions you "
+      + "will be asked. Behind it, an action plan, the risks to watch and a card for each competitor.",
+    note: "For a stakeholder update, a client call, a review or an interview.",
     figure: <FadeImage className="plate" src="/shot-battlecard.webp" width={1200} height={771} loading="lazy"
       alt="A battlecard: why we win, their strengths, their weaknesses and questions to ask the buyer" />,
     caption: "One competitor's battlecard." },
@@ -52,8 +53,8 @@ const CHAPTERS: Chapter[] = [
     figure: <Transcript />,
     caption: "A question put to a sample report." },
   { id: "pdf", num: "V", kicker: "Share", title: "Take it with you",
-    text: "The full report as a PDF with clickable contents and sources, and a slide deck for PowerPoint, Keynote or "
-      + "Google Slides.",
+    text: "A link anyone can open without an account, the full report as a PDF with clickable contents and "
+      + "sources, and a slide deck for PowerPoint, Keynote or Google Slides.",
     note: "It starts with your company, then a chapter per competitor.",
     figure: (
       <div className="pdf-pages">
@@ -69,7 +70,7 @@ const CHAPTERS: Chapter[] = [
 ];
 
 const STEPS = [
-  { title: "Type a company", text: "A name or a website. The competitors are found for you." },
+  { title: "Type a company", text: "A name or a website. Its competitors are found for you. If it has none, the report covers the company alone." },
   { title: "The agents get to work", text: "Twenty-three of them read public pages and check every fact. You can close the tab." },
   { title: "Read, download, ask", text: "A report, PDF, slides and a chat, in about 10 to 20 minutes." },
 ];
@@ -77,9 +78,10 @@ const STEPS = [
 // Answers people (and AI assistants) look for, answer first. Shown on the page and repeated as structured data.
 const FAQ = [
   { q: "What is Resurge?",
-    a: "Resurge is a free web app for AI competitor analysis. You type a company or its website; AI agents find its "
-      + "competitors, read their public pages, check every fact against its source and write a report with an action "
-      + "plan, pricing and feature comparisons and the risks to watch." },
+    a: "Resurge is a free web app for deep company research. You type a company or its website; AI agents study it "
+      + "and its competitors from public pages, check every fact against its source and write a report with an "
+      + "action plan, pricing and feature comparisons and the risks to watch. People use it to prepare for a "
+      + "stakeholder meeting, a client call or a review with a manager, or as the start of their own analysis." },
   { q: "Is Resurge free?",
     a: "Yes. It runs on the free tiers of AI and search services, so there is nothing to pay and no card to add. Each "
       + "account can run two analyses a day." },
@@ -90,19 +92,9 @@ const FAQ = [
     a: "Every fact must quote a public page word for word. Code checks that the quote really is on the page, then a "
       + "second AI model from a different company checks the claim. Facts that fail are left out, and each fact in "
       + "the report links to its quote and source." },
-  { q: "What does a report include?",
-    a: "A summary and action plan, pricing side by side, a feature comparison, a page per competitor, market trends, "
-      + "risks and sales battlecards, as a website, a PDF and a slide deck, plus a chat that answers questions about "
-      + "the research and cites its sources." },
-  { q: "Can investors use Resurge?",
-    a: "Yes. When a company or its competitors are listed on a stock exchange, the report adds an investor page: "
-      + "where each one trades, with links to the live share price, yearly revenue and profit from official annual "
-      + "reports in the US, EU and UK, and recent filings. It is factual only and is not investment advice." },
-  { q: "Which companies can it research?",
-    a: "Any company or product with a public website, in any country or industry. Resurge reads only public pages and "
-      + "never logs in or gets around a paywall, so companies that publish little get shorter reports." },
   { q: "Is what I type private?",
-    a: "Your reports are visible only to you, and you can delete your account and reports at any time. Company names "
+    a: "Your reports are visible only to you unless you make a share link for one, and you can delete your account "
+      + "and reports at any time. Company names "
       + "and questions are sent to free AI services to do the research, and these may keep what they receive, so "
       + "don't enter confidential information." },
 ];
@@ -118,7 +110,8 @@ const JSON_LD = {
       offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
       featureList: ["Competitor discovery", "Pricing comparison", "Feature comparison", "Action plan",
         "Risk register", "Sales battlecards", "PDF and slide deck", "Chat with citations",
-        "Investor page for listed companies", "Reports tailored to your ratings"] },
+        "Investor page for listed companies", "Reports tailored to your ratings", "Meeting briefs",
+        "Share by link", "Refresh with what changed"] },
     { "@type": "FAQPage", mainEntity: FAQ.map((f) => ({
       "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })) },
   ],
@@ -128,12 +121,12 @@ export default function Landing() {
   return (
     <div className="ed light-only wrap">
       <header className="ed-hero">
-        <p className="dateline"><span>Competitor research</span><span>Free to use</span><span>Every fact cited</span></p>
-        <h1>AI competitor analysis you can <em>check</em>.</h1>
+        <p className="dateline"><span>Company research</span><span>Free to use</span><span>Every fact cited</span></p>
+        <h1>Walk in with research you can <em>check</em>.</h1>
         <div className="ed-intro">
-          <p className="dropcap">Type a company. Resurge&apos;s agents find its competitors, read their public pages and
-            write a report with pricing, features and a plan to win. Every fact in it links to the sentence it came
-            from.</p>
+          <p className="dropcap">Type a company. Resurge&apos;s agents study it and its competitors from public pages and
+            write the report you open before a stakeholder meeting, a client call, a review with your manager or your
+            own analysis. Every fact in it links to the sentence it came from.</p>
           <HeroActions />
         </div>
         <figure className="ed-figure ed-lead">
@@ -144,7 +137,7 @@ export default function Landing() {
         </figure>
       </header>
 
-      <ul className="ed-stats" aria-label="At a glance">
+      <ul className="ed-stats" aria-label="At a glance" data-reveal>
         <li><b>23</b>AI agents</li>
         <li><b>2</b>checks per fact</li>
         <li><b>$0</b>to run</li>
@@ -152,7 +145,7 @@ export default function Landing() {
       </ul>
 
       {CHAPTERS.map((c, i) => (
-        <section key={c.id} aria-labelledby={c.id} className="chapter">
+        <section key={c.id} aria-labelledby={c.id} className="chapter" data-reveal>
           <div className="margin">
             <p className="num" aria-hidden="true">{c.num}</p>
             <p className="kicker">{c.kicker}</p>
@@ -174,7 +167,7 @@ export default function Landing() {
         </section>
       ))}
 
-      <section aria-labelledby="how-title" id="how" className="ed-how">
+      <section aria-labelledby="how-title" id="how" className="ed-how" data-reveal>
         <h2 id="how-title">How it works</h2>
         <ol>
           {STEPS.map((s) => <li key={s.title}><h3>{s.title}</h3><p>{s.text}</p></li>)}
@@ -185,7 +178,7 @@ export default function Landing() {
         </details>
       </section>
 
-      <section aria-labelledby="faq" className="ed-faq">
+      <section aria-labelledby="faq" className="ed-faq" data-reveal>
         <h2 id="faq">Questions</h2>
         <div className="faq">
           {FAQ.map((f) => (
@@ -197,11 +190,12 @@ export default function Landing() {
       <script type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(JSON_LD).replace(/</g, "\\u003c") }} />
 
-      <section className="ed-end">
+      <section className="ed-end" data-reveal>
         <p className="fleuron" aria-hidden="true">&#x2766;</p>
-        <h2>Try it on a company you know.</h2>
+        <h2>Try it before your next meeting.</h2>
         <HeroActions secondary={false} />
       </section>
+      <Reveal />
     </div>
   );
 }

@@ -369,3 +369,52 @@ async def test_an_unavailable_reviewer_means_not_reviewed_not_a_pass(company, mo
     assert m.quality_score == round(expected, 1)
     assert not company.storage.get_model_stats("strategy_analyst") or all(
         s["quality_n"] == 0 for s in company.storage.get_model_stats("strategy_analyst"))
+
+
+async def test_a_company_with_no_competitors_still_gets_a_report(company, monkeypatch):
+    """A first-of-its-kind business: the Market Scout says none were found, and the report covers the company alone."""
+    prompts: dict[str, str] = {}
+
+    async def nobody_else(self, *, role, system, user, schema, validator=None, **kw):
+        prompts[schema.__name__] = user
+        if schema.__name__ == "DiscoveryOutput":
+            empty = schema.model_validate({"competitors": []})
+            assert validator(empty)  # a bare empty list is still sent back
+            obj = schema.model_validate({"competitors": [], "none_found": True, "reason": "Nothing similar in the results."})
+            assert not validator(obj)
+            return obj, LLMResponse(text="{}", model_id="fake/model", provider="fake", family="fake")
+        if schema.__name__ == "PlanOutput":
+            plan = schema.model_validate({"dimensions": ["overview", "pricing", "target_customers", "recent_news"]})
+            return plan, LLMResponse(text="{}", model_id="fake/model", provider="fake", family="fake")
+        return await fake_complete_json(self, role=role, system=system, user=user, schema=schema, **kw)
+    monkeypatch.setattr(LLMGateway, "complete_json", nobody_else)
+    res = await company.run(ResearchBrief(target="Nimbus Notes", depth=Depth.quick),
+                            formats={"json", "html", "pdf", "pptx"})
+    r = res.report
+    assert r.competitors == [] and [p.name for p in r.profiles] == ["Nimbus Notes"]
+    assert r.metrics.facts_usable > 3 and r.executive_summary.headline and r.recommendations and r.risks
+    assert not r.head_to_head and not r.battlecards and not r.feature_matrix.features
+    # alone, the company is researched on every topic, not only the few used for comparisons
+    assert {q.dimension for q in r.plan.questions} >= {"target_customers", "recent_news"}
+    assert "HeadToHeadPositionOut" not in prompts and "MatrixOut" not in prompts and "BattlecardsOut" not in prompts
+    for name in ("MarketOut", "RiskRegisterOut", "ExecSummaryOutput"):
+        assert "NO COMPETITORS" in prompts[name]
+    assert "this report covers Nimbus Notes alone" in " ".join(r.methodology.split())
+    html = (res.out_dir / "report.html").read_text()
+    assert "No competitors were found, so this report covers Nimbus Notes on its own" in html
+
+
+async def test_what_changed_is_measured_against_the_chosen_earlier_run(company):
+    first = await company.run(ResearchBrief(target="Nimbus Notes", depth=Depth.quick, competitors=["Atlas Docs"]),
+                              formats={"json"})
+    assert first.report.changes_since_last_run == []
+    # "" = this person has no earlier report: someone else's run of the same company is not used
+    alone = await company.run(ResearchBrief(target="Nimbus Notes", depth=Depth.quick, competitors=["Atlas Docs"],
+                                            compare_with=""), formats={"json"}, reuse_days=0)
+    assert alone.report.changes_since_last_run == []
+    again = await company.run(ResearchBrief(target="Nimbus Notes", depth=Depth.quick,
+                                            competitors=["Atlas Docs", "Quill Workspace"],
+                                            compare_with=first.report.run_id), formats={"json", "html"}, reuse_days=0)
+    changes = again.report.changes_since_last_run
+    assert any(c.startswith("Added: Quill Workspace") for c in changes)
+    assert "What changed" in (again.out_dir / "report.html").read_text()

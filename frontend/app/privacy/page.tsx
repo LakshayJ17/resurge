@@ -20,6 +20,8 @@ export default function Privacy() {
         <ul className="measure">
           <li>Your email address and a salted hash of your password (never the password itself).</li>
           <li>The analyses you start and their reports, so you can open them again.</li>
+          <li>Reports are private. If you make a share link for one, anyone with that link can read it until you
+            stop sharing or delete it.</li>
           <li>One session cookie that keeps you logged in. There are no advertising or tracking cookies and no analytics.</li>
           <li>A security log of log-ins, blocked requests and IP addresses, used only for limits and to stop abuse.</li>
         </ul>
@@ -44,8 +46,9 @@ export default function Privacy() {
       <section aria-labelledby="remove">
         <h2 id="remove">Removing your data</h2>
         <p className="measure">
-          <Link href="/account">Delete your account</Link> at any time: your account, your analyses and their
-          reports are removed. Security log entries are kept for a short time to stop abuse.
+          Delete a single analysis from its page or your dashboard, or{" "}
+          <Link href="/account">delete your account</Link> at any time: your account, your analyses, their
+          reports and any share links are removed. Security log entries are kept for a short time to stop abuse.
         </p>
       </section>
 

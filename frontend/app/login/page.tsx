@@ -3,7 +3,7 @@ import { AuthView } from "@/components/views/AuthView";
 
 export const metadata: Metadata = {
   title: "Log in",
-  description: "Log in to Resurge to start a competitor analysis or open your reports.",
+  description: "Log in to Resurge to research a company or open your reports.",
   alternates: { canonical: "/login" },
 };
 

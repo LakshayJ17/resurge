@@ -232,7 +232,7 @@ class ResurgeCompany:
         tot = llm.totals()
         facts = sorted(ctx.facts.values(), key=lambda f: (f.competitor, f.dimension, -f.confidence))
         report = ResearchReport(
-            run_id=ctx.run_id, title=f"{b.target}: competitor report", brief=b, competitors=ctx.competitors,
+            run_id=ctx.run_id, title=f"{b.target}: research report", brief=b, competitors=ctx.competitors,
             plan=ctx.plan, executive_summary=exec_summary, profiles=profiles, feature_matrix=matrix, head_to_head=h2h,
             positioning=positioning, market=market, recommendations=recs, risks=risks or [], battlecards=battlecards,
             facts=facts, sources=self._sources(ctx, facts), reviews=ctx.reviews, org_chart=self._org_chart(ctx),
@@ -293,10 +293,12 @@ class ResurgeCompany:
 
     def _diff(self, ctx: RunContext, facts: list[Fact]) -> list[str]:
         """Watch mode: what is genuinely new or changed since the previous engagement for this target."""
-        prev = ctx.storage.latest_run_for(ctx.brief.target, exclude=ctx.run_id)
-        if not prev:
-            return []
-        return diff_facts(ctx.storage.get_facts(run_id=prev["id"]), facts)
+        chosen = ctx.brief.compare_with
+        if chosen is None:
+            prev = ctx.storage.latest_run_for(ctx.brief.target, exclude=ctx.run_id)
+            chosen = prev["id"] if prev else ""
+        old = ctx.storage.get_facts(run_id=chosen) if chosen and chosen != ctx.run_id else []
+        return diff_facts(old, facts) if old else []
 
     async def _index_for_chat(self, ctx: RunContext, report: ResearchReport) -> None:
         """Make the run askable (RAG chat). Optional: skipped quietly when the 'rag' extra isn't installed."""

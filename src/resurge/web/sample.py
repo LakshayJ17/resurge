@@ -22,8 +22,8 @@ DOWNLOADS = ("report.pdf", "report.pptx")
 BANNER = """<style>.resurge-sample{background:#111827;color:#f9fafb;padding:10px 16px;text-align:center;
 font:15px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}.resurge-sample a{color:#93c5fd}
 @media print{.resurge-sample{display:none}}</style>
-<div class="resurge-sample">This is a sample report made by <a href="/">Resurge</a>, a free AI competitor analysis
-tool. <a href="/signup">Make your own for free</a> &middot; Download it as a <a href="/sample/report.pdf">PDF</a> or
+<div class="resurge-sample">This is a sample report made by <a href="/">Resurge</a>, a free AI company and competitor
+research tool. <a href="/signup">Make your own for free</a> &middot; Download it as a <a href="/sample/report.pdf">PDF</a> or
 <a href="/sample/report.pptx">slide deck</a></div>
 """
 
@@ -43,13 +43,20 @@ def info(data_dir: Path) -> dict | None:
     return about if (folder(data_dir) / "report.html").is_file() else None
 
 
-def with_banner(html: str) -> str:
-    """The report page with the sample banner as the first thing in its body (samples published before the banner
+# The same strip on a report its owner shared by link (/s/<token>).
+SHARED_BANNER = BANNER.split("<div", 1)[0] + """<div class="resurge-sample">This report was shared from
+<a href="/">Resurge</a>, a free AI company and competitor research tool. Every fact links to its source.
+<a href="/signup">Make your own for free</a>{downloads}</div>
+"""
+
+
+def with_banner(html: str, banner: str = BANNER) -> str:
+    """The report page with a banner as the first thing in its body (samples published before the banner
     was added at serving time already carry one, and keep it)."""
     if 'class="resurge-sample"' in html:
         return html
-    done, n = re.subn(r"(<body\b[^>]*>)", lambda m: m.group(1) + "\n" + BANNER, html, count=1, flags=re.IGNORECASE)
-    return done if n else BANNER + html
+    done, n = re.subn(r"(<body\b[^>]*>)", lambda m: m.group(1) + "\n" + banner, html, count=1, flags=re.IGNORECASE)
+    return done if n else banner + html
 
 
 def publish(data_dir: Path, run_dir: Path, target: str, run_id: str) -> Path:
@@ -100,4 +107,4 @@ def remove(data_dir: Path) -> bool:
     return True
 
 
-__all__ = ["DOWNLOADS", "folder", "info", "page", "publish", "remove", "with_banner"]
+__all__ = ["DOWNLOADS", "SHARED_BANNER", "folder", "info", "page", "publish", "remove", "with_banner"]

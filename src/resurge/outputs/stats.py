@@ -157,7 +157,8 @@ def by_the_numbers(report: ResearchReport) -> list[Stat]:
         dated = [m for m in moves if m.sort[0]]
         busiest, k = Counter(m.competitor for m in moves).most_common(1)[0]
         detail = f"latest {dated[0].when} ({dated[0].competitor})" if dated else f"most from {busiest} ({k})"
-        out.append(Stat("moves", str(len(moves)), "Competitor moves tracked", detail))
+        out.append(Stat("moves", str(len(moves)), "Competitor moves tracked" if report.competitors else "Recent moves tracked",
+                        detail))
 
     m = report.market
     if m.trends:

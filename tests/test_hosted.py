@@ -6,6 +6,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import re
 import sqlite3
 import time
 from pathlib import Path
@@ -273,7 +274,7 @@ def test_analysis_runs_and_only_its_owner_can_see_it(make_client):
         assert d["files"][0] == {"label": "Full report (PDF)", "href": f"/a/{run_id}/report.pdf"}
         pdf = client.get(d["pdf_url"])
         assert pdf.content.startswith(b"%PDF") and pdf.headers["content-type"] == "application/pdf"
-        assert pdf.headers["content-disposition"] == 'attachment; filename="Nimbus-Notes-competitor-report.pdf"'
+        assert pdf.headers["content-disposition"] == 'attachment; filename="Nimbus-Notes-research-report.pdf"'
         assert client.get(f"/a/{run_id}/report.html").status_code == 200
         assert client.get(f"/a/{run_id}/report.pptx").content == b"deck"
         assert client.get(f"/a/{run_id}/report.json").status_code == 404  # raw data stays private
@@ -551,6 +552,161 @@ def test_feedback_is_saved_screened_and_shapes_the_next_run(make_client, monkeyp
         assert usage["totals"]["finished"] == 2 and usage["feedback"]["down"] == 1
         assert {c["name"] for c in usage["companies"]} == {"Nimbus Notes", "Atlas Docs"}
         assert usage["feedback"]["recent"][0]["comment"] == "Needed more on enterprise plans"
+
+
+def test_deleting_an_analysis_hides_it_but_still_counts_it(make_client):
+    client, app = make_client(runs_per_user_day=2)
+    with client:
+        signup(client)
+        run_id = start_analysis(client)
+        wait_done(app, run_id)
+        client.post(f"/api/analyses/{run_id}/feedback", json={"rating": 1}, headers=ORIGIN)
+        url = f"/api/analyses/{run_id}/delete"
+        assert client.post(url).status_code in (400, 403)  # same-origin check
+
+        client.post("/api/logout", headers=ORIGIN)
+        signup(client, "bo@example.com")
+        assert client.post(url, headers=ORIGIN).status_code == 404  # not theirs
+        client.post("/api/logout", headers=ORIGIN)
+
+        login(client)
+        assert client.post(url, headers=ORIGIN).json() == {"ok": True}
+        assert client.get(f"/api/analyses/{run_id}").status_code == 404
+        assert client.get("/api/analyses").json()["jobs"] == []
+        assert client.post(url, headers=ORIGIN).status_code == 404  # already gone
+        assert app.state.accounts.feedback_for(run_id) is None
+        job = app.state.accounts.job(run_id)
+        assert job["user_id"] == 0 and job["target"] == ""
+
+        wait_done(app, start_analysis(client, "Atlas Docs"))
+        r = client.post("/api/analyses", json={"company": "Third Co", "depth": "quick"}, headers=ORIGIN)
+        assert r.status_code == 429  # deleting a run doesn't hand back its place in the daily limit
+
+
+def test_a_meeting_brief_is_written_once_from_verified_facts_and_saved(make_client, monkeypatch):
+    from resurge import rag
+    from resurge.llm import LLMResponse
+
+    calls = []
+
+    class FakeLLM:
+        async def complete_json(self, *, role, system, user, schema, validator=None, **kw):
+            calls.append(user)
+            ids = list(dict.fromkeys(re.findall(r"\[(F-[0-9a-zA-Z]+)\]", user)))
+            assert ids and "<<FACTS" in user
+            assert validator(schema.model_validate({"talking_points": [{"text": "x"}], "questions": []}))  # uncited
+            obj = schema.model_validate({
+                "opener": "Thanks for the time.",
+                "talking_points": [{"text": f"Point {i}", "fact_ids": [ids[i % len(ids)], "F-madeup00"]} for i in range(5)],
+                "numbers": [{"value": "$10", "meaning": "Team plan", "fact_ids": [ids[0]]},
+                            {"value": "$999", "meaning": "invented", "fact_ids": ["F-madeup00"]}],
+                "questions": [{"question": f"Why {w}?", "answer": "Because.", "fact_ids": [ids[0]]}
+                              for w in ("now", "us", "this")],
+                "ask": ["What matters most this quarter?"], "avoid": ["Market share: not in the research"]})
+            assert not validator(obj)
+            return obj, LLMResponse(text="{}", model_id="fake/model", provider="fake", family="fake")
+
+    async def gateway(settings, run_id):
+        return FakeLLM()
+    monkeypatch.setattr(rag, "make_gateway", gateway)
+    client, app = make_client()
+    with client:
+        signup(client)
+        run_id = start_analysis(client)
+        wait_done(app, run_id)
+        kinds = client.get(f"/api/analyses/{run_id}").json()["brief_kinds"]
+        assert [k["key"] for k in kinds] == ["stakeholder", "manager", "investor", "client", "interview"]
+        assert not any(k["ready"] for k in kinds)
+        url = f"/api/analyses/{run_id}/brief"
+        assert client.post(url, json={"kind": "party"}, headers=ORIGIN).status_code == 400
+        b = client.post(url, json={"kind": "interview"}, headers=ORIGIN).json()
+        assert b["label"] == "Job interview" and len(b["talking_points"]) == 5 and "candidate" in calls[0]
+        assert [n["value"] for n in b["numbers"]] == ["$10"]  # a number with no real fact behind it is left out
+        cited = {n for p in b["talking_points"] for n in p["cites"]}
+        assert cited and cited <= {s["n"] for s in b["sources"]} and all(s["claim"] for s in b["sources"])
+        # the saved brief is returned without another model call, and the page knows it is ready
+        assert client.post(url, json={"kind": "interview"}, headers=ORIGIN).json() == b and len(calls) == 1
+        ready = {k["key"]: k["ready"] for k in client.get(f"/api/analyses/{run_id}").json()["brief_kinds"]}
+        assert ready["interview"] and not ready["client"]
+        assert client.get(f"/a/{run_id}/brief-interview.json").status_code == 404  # only through the API
+        # someone else can't have one written
+        client.post("/api/logout", headers=ORIGIN)
+        signup(client, "bo@example.com")
+        assert client.post(url, json={"kind": "client"}, headers=ORIGIN).status_code == 404
+
+
+def test_refreshing_an_analysis_repeats_it_and_compares_with_the_persons_own_last_report(make_client, monkeypatch):
+    from resurge.pipeline import orchestrator as orch
+
+    seen = []
+    real = orch.ResurgeCompany.run
+
+    async def recording(self, brief, **kw):
+        seen.append((brief, kw))
+        return await real(self, brief, **kw)
+    monkeypatch.setattr(orch.ResurgeCompany, "run", recording)
+    client, app = make_client(runs_per_user_day=5)
+    with client:
+        signup(client)
+        r = client.post("/api/analyses", json={"company": "Nimbus Notes", "competitors": "Atlas Docs", "depth": "quick",
+                                               "questions": "What does Atlas charge?"}, headers=ORIGIN)
+        first = r.json()["run_id"]
+        wait_done(app, first)
+        assert seen[0][0].compare_with == "" and "reuse_days" not in seen[0][1]  # nothing of theirs to compare with
+        r = client.post(f"/api/analyses/{first}/refresh", headers=ORIGIN)
+        assert r.status_code == 201
+        second = r.json()["run_id"]
+        wait_done(app, second)
+        brief, kw = seen[1]
+        assert second != first and (brief.target, brief.competitors, brief.questions) == (
+            "Nimbus Notes", ["Atlas Docs"], ["What does Atlas charge?"])
+        assert brief.compare_with == first and kw["reuse_days"] == 0  # researched afresh, against their last report
+        # another person can't refresh it, and their own first report on the company compares with nobody's
+        client.post("/api/logout", headers=ORIGIN)
+        signup(client, "bo@example.com")
+        assert client.post(f"/api/analyses/{first}/refresh", headers=ORIGIN).status_code == 404
+        wait_done(app, start_analysis(client, "Nimbus Notes"))
+        assert seen[2][0].compare_with == ""
+
+
+def test_a_report_can_be_shared_by_link_and_unshared(make_client):
+    client, app = make_client()
+    with client:
+        signup(client)
+        run_id = start_analysis(client)
+        wait_done(app, run_id)
+        assert client.get(f"/api/analyses/{run_id}").json()["share_url"] is None
+        url = f"/api/analyses/{run_id}/share"
+        link = client.post(url, json={"on": True}, headers=ORIGIN).json()["share_url"]
+        assert link.startswith("/s/") and len(link) > 25
+        assert client.post(url, json={"on": True}, headers=ORIGIN).json()["share_url"] == link  # same link while it is on
+        assert client.get(f"/api/analyses/{run_id}").json()["share_url"] == link
+        client.post("/api/logout", headers=ORIGIN)
+
+        # anyone with the link reads the report and downloads the PDF, without an account; nothing else is served
+        page = client.get(link)
+        assert page.status_code == 200 and "This report was shared from" in page.text and "Nimbus Notes" in page.text
+        assert f'{link}/report.pdf' in page.text and "noindex" in page.headers["x-robots-tag"]
+        assert page.headers["referrer-policy"] == "no-referrer" and "no-store" in page.headers["cache-control"]
+        assert client.get(f"{link}/report.pdf").content.startswith(b"%PDF")
+        for name in ("report.json", "ask.html", "brief-interview.json"):
+            assert client.get(f"{link}/{name}").status_code == 404
+        assert client.get(link[:-1] + ("a" if link[-1] != "a" else "b")).status_code == 404  # a wrong link
+        assert client.get(f"/a/{run_id}/report.html").status_code in (401, 404)  # the private address stays private
+        # someone else can't switch it
+        signup(client, "bo@example.com")
+        assert client.post(url, json={"on": False}, headers=ORIGIN).status_code == 404
+        client.post("/api/logout", headers=ORIGIN)
+
+        # the owner turns it off: the old link is dead, and turning it on again gives a new one
+        login(client)
+        assert client.post(url, json={"on": False}, headers=ORIGIN).json()["share_url"] is None
+        assert client.get(link).status_code == 404
+        fresh = client.post(url, json={"on": True}, headers=ORIGIN).json()["share_url"]
+        assert fresh != link and client.get(fresh).status_code == 200
+        # deleting the analysis kills the link too
+        client.post(f"/api/analyses/{run_id}/delete", headers=ORIGIN)
+        assert client.get(fresh).status_code == 404
 
 
 def test_deleting_an_account_removes_its_feedback(tmp_path):

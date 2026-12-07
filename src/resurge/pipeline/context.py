@@ -21,6 +21,10 @@ from ..schemas import Competitor, Evidence, Fact, ResearchBrief, ResearchPlan, S
 from ..storage import Storage
 
 
+class NothingFound(RuntimeError):
+    """Neither competitors nor any verifiable public information: there is nothing to write a report from."""
+
+
 @dataclass
 class RunContext:
     run_id: str
@@ -80,6 +84,18 @@ class RunContext:
     def is_target(self, name: str) -> bool:
         return bool(self.target_subject) and name.lower() == self.target_subject.name.lower()
 
+    @property
+    def solo(self) -> bool:
+        """No competitors were found (or it is the first of its kind): the report covers the client alone."""
+        return bool(self.target_subject) and not self.competitors
+
+    def subject_dims(self, name: str, dims: list[str]) -> list[str]:
+        """The topics researched for a company. The client is a baseline for comparisons, so it gets the few that
+        are compared, unless it is the only subject: then it gets them all."""
+        from ..agents.org import TARGET_DIMENSIONS  # local import: org has no runtime deps on context
+
+        return [d for d in dims if d in TARGET_DIMENSIONS] if self.is_target(name) and not self.solo else list(dims)
+
     def usable_facts(self, subject: str | None = None) -> list[Fact]:
         return [f for f in self.facts.values() if f.is_usable and (subject is None or f.competitor.lower() == subject.lower())]
 
@@ -97,13 +113,10 @@ class RunContext:
         return lessons
 
     def coverage(self, dimensions: list[str] | None = None) -> dict[str, dict[str, int]]:
-        from ..agents.org import TARGET_DIMENSIONS  # local import: org has no runtime deps on context
-
         dims = dimensions or (self.plan.dimensions if self.plan else [])
         out: dict[str, dict[str, int]] = {}
         for s in self.subjects():
-            subj_dims = [d for d in dims if d in TARGET_DIMENSIONS] if self.is_target(s.name) else dims
-            row = {d: 0 for d in subj_dims}
+            row = {d: 0 for d in self.subject_dims(s.name, dims)}
             for f in self.usable_facts(s.name):
                 if f.dimension in row:
                     row[f.dimension] += 1

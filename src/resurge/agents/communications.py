@@ -78,7 +78,10 @@ def methodology_text(report: ResearchReport, ctx) -> str:
         if hasattr(ctx.search, "stats") else "web search"
     return (
         f"Resurge ran this engagement as a virtual company of {len(report.org_chart)} specialised agents. "
-        f"The Market Scout {'discovered' if not ctx.brief.competitors else 'qualified'} the competitive set; the "
+        + (f"The Market Scout found no competitors or substitutes for {report.brief.target} in the search results, so "
+           f"this report covers {report.brief.target} alone; the " if ctx.solo else
+           f"The Market Scout {'discovered' if not ctx.brief.competitors else 'qualified'} the competitive set; the ")
+        +
         f"Research Strategist planned {len(report.plan.questions) if report.plan else 0} research questions across "
         f"{len(report.plan.dimensions) if report.plan else 0} dimensions; four specialist researchers searched "
         f"({backends}) and read {m.pages_fetched} pages, extracting {m.facts_total} candidate facts, each with a "

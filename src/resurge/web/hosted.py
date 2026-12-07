@@ -42,6 +42,7 @@ import asyncio
 import base64
 import hashlib
 import ipaddress
+import json
 import logging
 import os
 import re
@@ -67,6 +68,7 @@ from pydantic import BaseModel, Field, field_validator
 from starlette.concurrency import run_in_threadpool
 
 from .. import guardrails as G
+from .. import meeting
 from ..agents.client_success import REASONS
 from ..config import load_settings
 from ..input_guard import (
@@ -127,6 +129,7 @@ SECURE_COOKIE = "__Host-resurge_session"  # browsers only accept it over HTTPS, 
 MAX_BODY = 64 * 1024
 # Blocked attempts that count toward a 24-hour pause (shape mistakes such as "too many competitors" do not)
 STRIKE_EVENTS = ("input_blocked", "chat_blocked", "guardrail_blocked")
+BRIEFS_PER_DAY = 10  # new meeting briefs a person can have written in a day (saved ones are free to reopen)
 PAUSED_MSG = ("Your account is paused for 24 hours because several requests were blocked by the safety checks. "
               "If this is a mistake, contact the site owner.")
 STATUS_TEXT = {"queued": "Waiting in line", "running": "Researching", "done": "Ready", "failed": "Did not finish"}
@@ -334,6 +337,15 @@ class ChatTurn(BaseModel):
     content: str = Field(..., max_length=4000)
 
 
+class ShareRequest(BaseModel):
+    on: bool = True
+
+
+class BriefRequest(BaseModel):
+    kind: str = Field(..., min_length=1, max_length=20)
+    again: bool = False  # write it afresh instead of returning the saved one
+
+
 class ChatRequest(BaseModel):
     question: str = Field(..., min_length=1, max_length=500)
     history: list[ChatTurn] = Field(default_factory=list, max_length=8)
@@ -367,7 +379,8 @@ SITE_PLACEHOLDER = b"https://site.invalid"
 # never in search results: the API, reports (private to their owner) and the pages behind the log-in
 # (not /admin: to anyone but an admin it must look exactly like a page that doesn't exist; admins get the header
 # with the page itself)
-PRIVATE_PREFIXES = ("/api", "/a/", "/dashboard", "/account", "/analysis", "/healthz")
+# /s/ = reports shared by link: open to whoever has the link, but never listed by a search engine
+PRIVATE_PREFIXES = ("/api", "/a/", "/s/", "/dashboard", "/account", "/analysis", "/healthz")
 # the dashboard holds every account: its data needs a password log-in from the last 12 hours, not just any session
 ADMIN_FRESH_S = 12 * 3600
 _STATIC_REF = re.compile(rb"/(_next/static/[^\s\"'\\)]+)")
@@ -523,7 +536,8 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
             return await run_in_threadpool(fn, *args)
 
     def purge_run(run_id: str) -> None:
-        """Remove everything a deleted account's run left behind: report files, research records, chat index."""
+        """Remove everything a deleted run (or a deleted account's run) left behind: report files, research records, chat
+        index and saved progress."""
         row = storage.get_run(run_id)
         d = Path(row["report_dir"]).resolve() if row and row.get("report_dir") else None
         if d and Path(settings.reports_dir).resolve() in d.parents and d.is_dir():
@@ -549,6 +563,7 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
 
     # ---------------------------------------------------------------- engine
     async def worker() -> None:
+        from ..pipeline.context import NothingFound
         from ..pipeline.orchestrator import ResurgeCompany
 
         while True:
@@ -560,12 +575,15 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
                 accounts.set_job(run_id, status="running", started_at=time.time())
                 brief = ResearchBrief.model_validate_json(job["brief"])
                 brief.feedback_history = past_feedback(job["user_id"], run_id)
+                # "what changed" is measured against this person's own last report on the company, and a repeat
+                # is researched afresh (reused facts would show no change)
+                brief.compare_with = accounts.previous_run(job["user_id"], brief.target, run_id)
                 # A copy of the app's own settings (not a fresh load_settings()): runs must land in the data and
                 # reports folders this app serves from, and the per-run private flag must not leak into `settings`.
                 s = replace(settings)
                 s.private_mode = s.private_mode or cfg.private_mode
-                task = asyncio.create_task(ResurgeCompany(s, storage).run(brief, run_id=run_id,
-                                                                        formats=set(HOSTED_FORMATS)))
+                task = asyncio.create_task(ResurgeCompany(s, storage).run(
+                    brief, run_id=run_id, formats=set(HOSTED_FORMATS), **({"reuse_days": 0} if brief.compare_with else {})))
                 running[run_id] = task
                 try:
                     try:
@@ -589,7 +607,9 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
                     raise
                 except Exception as e:  # noqa: BLE001 - details go to the server log, never to the user
                     log.warning("analysis %s failed: %s: %s", run_id, type(e).__name__, str(e)[:300])
-                    msg = ("No free AI model is available right now. Please try again in an hour."
+                    msg = ("We couldn't find enough public information about this company to write a report. "
+                           "Check the spelling, or enter its website instead." if isinstance(e, NothingFound)
+                           else "No free AI model is available right now. Please try again in an hour."
                            if "provider" in str(e).lower() or "model" in str(e).lower()
                            else "The research could not finish. Please try again later.")
                     accounts.set_job(run_id, status="failed", finished_at=time.time(), error=msg)
@@ -793,6 +813,14 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
             suffix = "th" if 10 <= pos % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(pos % 10, "th")
             return f"{pos}{suffix} in line{about}"
         return STATUS_TEXT.get(job["status"], job["status"])
+
+    def change_line(text: str) -> str:
+        """A "what changed" line for the page: no fact code, and the topic in words ("recent_news" -> "Recent moves")."""
+        from ..agents.org import DIMENSIONS
+
+        text = re.sub(r"\s*\[F-[0-9a-zA-Z]+\]$", "", text)
+        return re.sub(r", (\w+)\):", lambda m: f", {DIMENSIONS[m.group(1)].label.lower()}):"
+                      if m.group(1) in DIMENSIONS else m.group(0), text, count=1)
 
     def job_view(job: dict) -> dict:
         return {"run_id": job["run_id"], "target": job["target"], "status": job["status"],
@@ -1060,6 +1088,34 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
         await queue.put(run_id)
         return reply({"run_id": run_id, "existing": False}, 201)
 
+    @app.post("/api/analyses/{run_id}/share")
+    def share_analysis(request: Request, run_id: str, body: ShareRequest):
+        """Turn the report's share link on or off. Anyone with the link can read the report page and download the
+        PDF and slides, without an account; the chat, the brief and the rest of the account stay private."""
+        same_origin(request)
+        user = require_user(request)
+        if not limiter.hit(f"share:{user.id}", 30, 3600):
+            return fail("Too many changes in a short time. Please try again later.", 429)
+        token = accounts.set_share(user.id, run_id, body.on, client_ip(request))
+        if token is None:
+            raise HTTPException(404, "Not found.")
+        return reply({"share_url": f"/s/{token}" if token else None})
+
+    @app.post("/api/analyses/{run_id}/refresh")
+    async def refresh_analysis(request: Request, run_id: str):
+        """Research the same company again, with the same competitors, questions and depth. It is a new analysis
+        (it uses one of today's), and its report says what changed since this one."""
+        same_origin(request)
+        user = require_user(request)
+        job = accounts.job(run_id)
+        if not job or job["user_id"] != user.id or job["status"] not in ("done", "failed"):
+            raise HTTPException(404, "Not found.")
+        old = ResearchBrief.model_validate_json(job["brief"])
+        depth = old.depth.value if old.depth.value in depths_for(user) else depths_for(user)[0]
+        body = AnalysisBody(company=old.target_url or old.target, competitors=", ".join(old.competitors),
+                            questions="\n".join(old.questions), depth=depth)
+        return await new_analysis(request, body)
+
     @app.post("/api/analyses/{run_id}/feedback")
     def give_feedback(request: Request, run_id: str, body: FeedbackBody):
         same_origin(request)
@@ -1082,6 +1138,22 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
             return fail(str(e))
         accounts.set_feedback(run_id, user.id, body.rating, reasons, comment)
         return reply({"rating": body.rating, "reasons": reasons, "comment": comment})
+
+    @app.post("/api/analyses/{run_id}/delete")
+    async def delete_analysis(request: Request, run_id: str):
+        same_origin(request)
+        user = require_user(request)
+        if not limiter.hit(f"delete-run:{user.id}", 30, 3600):
+            return fail("Too many deletions in a short time. Please try again later.", 429)
+        status = accounts.delete_job(user.id, run_id, client_ip(request))
+        if status is None:  # not theirs, or no such analysis: the same answer either way
+            raise HTTPException(404, "Not found.")
+        task = running.get(run_id)
+        if task is not None:
+            task.cancel()  # the worker removes what the run wrote once it has stopped
+        else:
+            await asyncio.to_thread(purge_run, run_id)
+        return reply({"ok": True})
 
     @app.get("/api/analyses/{run_id}")
     def analysis(request: Request, run_id: str):
@@ -1122,6 +1194,13 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
                 out["pdf_url"] = f"/a/{run_id}/report.pdf" if (d / "report.pdf").is_file() else None
                 out["files"] = [{"label": label, "href": f"/a/{run_id}/{name}"} for name, label in DOWNLOADS.items()
                                 if (d / name).is_file()]
+                if rep.brief.compare_with:  # a repeat: what moved since the person's last report
+                    before = accounts.job(rep.brief.compare_with) or {}
+                    out["changes"] = {"since": before.get("finished_at"),
+                                      "items": [change_line(c) for c in rep.changes_since_last_run[:12]]}
+                if job["user_id"] == user.id:  # only the owner sees and controls the share link
+                    out["share_url"] = f"/s/{job['share_token']}" if job.get("share_token") else None
+                out["brief_kinds"] = [{**k, "ready": (d / f"brief-{k['key']}.json").is_file()} for k in meeting.kinds()]
             else:
                 out["missing"], out["report_url"] = True, None
         return reply(out)
@@ -1147,11 +1226,55 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
         resp.headers["Cache-Control"] = "private, no-store"
         if path.suffix.lower() in (".pdf", ".pptx"):  # save with a readable name
             stem = re.sub(r"[^A-Za-z0-9]+", "-", (accounts.job(run_id) or {}).get("target", "report")).strip("-")[:60]
-            resp.headers["Content-Disposition"] = (f'attachment; filename="{stem or "report"}-competitor-report'
+            resp.headers["Content-Disposition"] = (f'attachment; filename="{stem or "report"}-research-report'
                                                    f'{"" if path.stem == "report" else "-" + path.stem}{path.suffix}"')
         if path.suffix.lower() in (".html", ".htm"):  # report text comes from the web: second CSP layer
             resp.headers["Content-Security-Policy"] = report_csp
         return resp
+
+    # --------------------------------------------------------- meeting brief
+    @app.post("/api/analyses/{run_id}/brief")
+    async def meeting_brief(request: Request, run_id: str, req: BriefRequest):
+        """One page for a meeting, written from the report's verified facts. Saved beside the report, so asking for
+        the same meeting again costs nothing and deleting the analysis removes it."""
+        from .. import rag
+
+        same_origin(request)
+        user = require_user(request)
+        job = owned_job(user, run_id, request)
+        if req.kind not in meeting.KINDS:
+            return fail("Choose one of the meetings listed.", 400)
+        row = storage.get_run(run_id) or {}
+        d = Path(row["report_dir"]) if row.get("report_dir") else None
+        if job["status"] != "done" or not d or not (d / "report.json").is_file():
+            raise HTTPException(409, "This analysis has no finished report.")
+        saved = d / f"brief-{req.kind}.json"
+        if saved.is_file() and not req.again:
+            return reply(json.loads(saved.read_text()))
+        if paused(user):
+            raise HTTPException(429, PAUSED_MSG)
+        if not user.is_admin and accounts.usage_since(user.id, "brief", start_of_day()) >= BRIEFS_PER_DAY:
+            raise HTTPException(429, f"You have written {BRIEFS_PER_DAY} meeting briefs today. More tomorrow.")
+        if not user.is_admin and not limiter.hit(f"brief-burst:{user.id}", 3, 60):
+            raise HTTPException(429, "Please wait a minute before writing another brief.")
+        accounts.record_usage(user.id, "brief")
+        report = ResearchReport.model_validate_json((d / "report.json").read_text())
+        llm = None
+        try:
+            llm = await rag.make_gateway(settings, run_id)
+            brief = await meeting.write_brief(llm, report, req.kind)
+        except ValueError:
+            raise HTTPException(409, "This report has no verified facts to write a brief from.") from None
+        except Exception as e:  # never echo provider errors
+            log.warning("meeting brief failed for %s: %s", run_id, type(e).__name__)
+            raise HTTPException(503, "No free model could write the brief right now. Please try again in a "
+                                     "minute.") from e
+        finally:
+            if llm is not None:
+                await rag._close(llm)
+        if (accounts.job(run_id) or {}).get("status") == "done":  # not deleted while it was being written
+            saved.write_text(json.dumps(brief))
+        return reply(brief)
 
     # ------------------------------------------------------------------ chat
     @app.get("/api/runs/{run_id}/chat/status")
@@ -1318,7 +1441,7 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
         else:
             resp = FileResponse(path)
             stem = re.sub(r"[^A-Za-z0-9]+", "-", about["target"]).strip("-")[:60] or "sample"
-            resp.headers["Content-Disposition"] = f'attachment; filename="{stem}-sample-competitor-report{path.suffix}"'
+            resp.headers["Content-Disposition"] = f'attachment; filename="{stem}-sample-research-report{path.suffix}"'
         resp.headers["Cache-Control"] = "public, max-age=3600"
         return resp
 
@@ -1335,6 +1458,42 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
         if name not in sample_report.DOWNLOADS:  # only the PDF and the slides; never about.json
             return frontend.not_found(origin=site_origin(request))
         return sample_file(request, name)
+
+    # ------------------------------------------------- reports shared by link
+    def shared_file(request: Request, token: str, name: str) -> Response:
+        gone = frontend.not_found(origin=site_origin(request))
+        if not re.fullmatch(r"[A-Za-z0-9_-]{20,60}", token) or not limiter.hit(f"shared:{client_ip(request)}", 120, 600):
+            return gone
+        job = accounts.shared_job(token)
+        row = storage.get_run(job["run_id"]) if job else None
+        d = Path(row["report_dir"]) if row and row.get("report_dir") else None
+        if not d or not (d / name).is_file():
+            return gone
+        if name == "report.html":
+            links = " &middot; Download it as a " + " or ".join(
+                f'<a href="/s/{token}/{n}">{"PDF" if n.endswith(".pdf") else "slide deck"}</a>'
+                for n in sample_report.DOWNLOADS if (d / n).is_file())
+            banner = sample_report.SHARED_BANNER.replace("{downloads}", links if "href" in links else "")
+            page = sample_report.with_banner((d / name).read_text(encoding="utf-8"), banner)
+            resp: Response = Response(page.encode(), media_type="text/html; charset=utf-8")
+            resp.headers["Content-Security-Policy"] = report_csp
+        else:
+            resp = FileResponse(d / name)
+            stem = re.sub(r"[^A-Za-z0-9]+", "-", job["target"]).strip("-")[:60] or "report"
+            resp.headers["Content-Disposition"] = f'attachment; filename="{stem}-research-report{Path(name).suffix}"'
+        resp.headers["Cache-Control"] = "private, no-store"  # turning the link off takes effect at once
+        resp.headers["Referrer-Policy"] = "no-referrer"  # the link is the key: don't pass it to sites the report links to
+        return resp
+
+    @app.api_route("/s/{token}", methods=["GET", "HEAD"], include_in_schema=False)
+    def shared_page(request: Request, token: str):
+        return shared_file(request, token, "report.html")
+
+    @app.api_route("/s/{token}/{name}", methods=["GET", "HEAD"], include_in_schema=False)
+    def shared_download(request: Request, token: str, name: str):
+        if name not in sample_report.DOWNLOADS:  # only the PDF and the slides; never report.json, the chat or a brief
+            return frontend.not_found(origin=site_origin(request))
+        return shared_file(request, token, name)
 
     # -------------------------------------------------------------- website
     @app.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
