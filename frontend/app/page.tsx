@@ -10,7 +10,10 @@ const GET = [
   { title: "An action plan", text: "Each move comes with a first step, an owner and a way to measure it." },
   { title: "Pricing side by side", text: "What a team of 10, 50 or 200 people would pay a year with each competitor." },
   { title: "A page per competitor", text: "Why buyers pick them, why they pick you, and how to win the deal." },
+  { title: "Risks and battlecards", text: "The threats to watch, and a one-page sales card for each competitor." },
   { title: "Answers with sources", text: "Ask anything about the research; every answer cites the facts it came from." },
+  { title: "Reports that learn from you",
+    text: "Rate a report with a thumbs up or down. Your next ones get more of what you liked; the facts and checks stay the same." },
 ];
 
 const USE = [
@@ -33,8 +36,9 @@ const INVESTORS = [
   { title: "Listings and live prices",
     text: "Each listed company's exchanges and tickers, such as NSE, BSE, Nasdaq or NYSE, linked to its live share price." },
   { title: "Official results",
-    text: "Yearly revenue, profit and growth from annual reports filed with the US SEC, the latest filings and insider "
-      + "trading reports. For other companies, the results the research found, with sources." },
+    text: "Yearly revenue, profit and growth from official annual reports (the US SEC, and EU and UK filings), recent "
+      + "quarters for US companies, the latest filings and insider trading reports. For other companies, Wikidata's "
+      + "figures and the latest results the research found, with sources." },
   { title: "Facts, not tips",
     text: "Every figure has a date and a source. Resurge gives no buy, sell or hold advice and no price targets." },
 ];
@@ -61,8 +65,8 @@ const FAQ = [
       + "the research and cites its sources." },
   { q: "Can investors use Resurge?",
     a: "Yes. When a company or its competitors are listed on a stock exchange, the report adds an investor page: "
-      + "where each one trades, with links to the live share price, yearly revenue and profit from SEC filings, and "
-      + "recent filings. It is factual only and is not investment advice." },
+      + "where each one trades, with links to the live share price, yearly revenue and profit from official annual "
+      + "reports in the US, EU and UK, and recent filings. It is factual only and is not investment advice." },
   { q: "Which companies can it research?",
     a: "Any company or product with a public website, in any country or industry. Resurge reads only public pages and "
       + "never logs in or gets around a paywall, so companies that publish little get shorter reports." },
@@ -83,7 +87,7 @@ const JSON_LD = {
       offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
       featureList: ["Competitor discovery", "Pricing comparison", "Feature comparison", "Action plan",
         "Risk register", "Sales battlecards", "PDF and slide deck", "Chat with citations",
-        "Investor page for listed companies"] },
+        "Investor page for listed companies", "Reports tailored to your ratings"] },
     { "@type": "FAQPage", mainEntity: FAQ.map((f) => ({
       "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })) },
   ],
@@ -95,7 +99,9 @@ const UNDER_THE_HOOD = [
   { title: "Guarded against prompt injection",
     text: "Your input and every web page are screened before any AI reads them; answers that leak instructions are replaced." },
   { title: "Free AI models with fallback",
-    text: "Runs on the free tiers of Groq, Google Gemini and OpenRouter. When one model is busy, the next takes over." },
+    text: "Runs on the free tiers of several AI providers. When one model is busy, the next takes over." },
+  { title: "Picks up where it stopped",
+    text: "Progress is saved after every step, so a restart or crash never sends an analysis back to the start." },
 ];
 
 export default function Landing() {
@@ -120,7 +126,7 @@ export default function Landing() {
 
       <section aria-labelledby="what">
         <h2 id="what">What you get</h2>
-        <div className="grid-4">
+        <div className="grid-3">
           {GET.map((g) => (
             <div className="item" key={g.title}><h3>{g.title}</h3><p>{g.text}</p></div>
           ))}
@@ -128,6 +134,25 @@ export default function Landing() {
         <p className="note" style={{ marginTop: 20 }}>
           Also as a PDF to share and a slide deck that opens in PowerPoint, Keynote and Google Slides.
         </p>
+      </section>
+
+      <section aria-labelledby="charts">
+        <h2 id="charts">Charts that make the comparison clear</h2>
+        <p className="lede measure" style={{ marginBottom: 28 }}>
+          Features side by side, what each competitor costs as a team grows, a positioning map and a risk heatmap.
+          Every price on a chart comes from a cited fact.
+        </p>
+        <div className="charts">
+          <a className="preview" href="/chart-feature-matrix.webp" title="Open the chart full size">
+            <FadeImage src="/chart-feature-matrix.webp" width={1200} height={892} loading="lazy"
+              alt="Feature comparison: which features each competitor has, partly has, lacks or doesn't say" />
+          </a>
+          <a className="preview" href="/chart-cost-curve.webp" title="Open the chart full size">
+            <FadeImage src="/chart-cost-curve.webp" width={1200} height={612} loading="lazy"
+              alt="Annual cost by team size: the cheapest paid plan of each competitor for 1 to 200 seats" />
+          </a>
+        </div>
+        <p className="note" style={{ marginTop: 12 }}>From a sample report; the companies and numbers are made up. Click a chart to see it full size.</p>
       </section>
 
       <section aria-labelledby="investors">
@@ -175,11 +200,11 @@ export default function Landing() {
       <section aria-labelledby="how-title" id="how">
         <h2 id="how-title">How it works</h2>
         <p className="lede measure" style={{ marginBottom: 28 }}>
-          Twenty-two AI agents, organised like a small research firm, run each analysis in stages. A fact reaches your
+          Twenty-three AI agents, organised like a small research firm, run each analysis in stages. A fact reaches your
           report only if it was found on a public page and passed two checks.
         </p>
         <Flowchart />
-        <div className="grid-3">
+        <div className="grid-4">
           {UNDER_THE_HOOD.map((u) => (
             <div className="item" key={u.title}><h3>{u.title}</h3><p>{u.text}</p></div>
           ))}
