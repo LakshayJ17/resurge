@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-time setup of a fresh Ubuntu 24.04 server for the Resurge web app (docs/DEPLOY.md). Safe to run again.
+# One-time setup of a fresh Ubuntu 24.04 server for the Resurge web app. Safe to run again.
 #
 #   curl -fsSL https://raw.githubusercontent.com/LakshayJ17/resurge/main/deploy/setup-server.sh | bash
 #
@@ -46,6 +46,6 @@ fi
 if [ -f "$APP_DIR/.env" ]; then
   echo "==> Ready. Start it with: cd $APP_DIR && docker compose --profile caddy pull && docker compose --profile caddy up -d"
 else
-  echo "==> Next: create $APP_DIR/.env (see docs/DEPLOY.md), chmod 600 it, then start it with:"
+  echo "==> Next: create $APP_DIR/.env (see .env.example), chmod 600 it, then start it with:"
   echo "    cd $APP_DIR && docker compose --profile caddy pull && docker compose --profile caddy up -d"
 fi

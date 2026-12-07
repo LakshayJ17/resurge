@@ -1,4 +1,4 @@
-# Resurge on a server. See docs/DEPLOY.md.
+# Resurge on a server. Setup: deploy/setup-server.sh, then `docker compose --profile caddy up -d`.
 #
 #   docker compose up -d                        app only, on http://127.0.0.1:8000 (put HTTPS in front)
 #   docker compose --profile caddy up -d        + automatic HTTPS for DOMAIN (opens ports 80 and 443)

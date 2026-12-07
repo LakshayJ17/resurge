@@ -85,9 +85,6 @@ flowchart LR
    analysis the Client Success Manager turns your own ratings into a few preferences for the writers, such as
    "more pricing detail" or "shorter". They change emphasis and length only, never the facts or the checks.
 
-Architecture, all 12 stages, model routing, the agent roster, validation, guardrails and self-improvement are
-covered in **[docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md)**.
-
 ## What you get
 
 | Output | Contents |
@@ -120,7 +117,6 @@ out unless `RESURGE_SHOW_PRICES=1` says your data plan allows showing them to ot
 |---|---|---|
 | Command line | `resurge run`, `resurge chat` | Run analyses and ask questions from the terminal |
 | Hosted web app | `resurge serve` | Let people sign up, type a company and get the report and chat, with nothing to install |
-| Monitoring | `resurge watch` | Re-run on a schedule and report what changed, such as a plan's price going from $10 to $12 |
 
 ### Hosted web app
 
@@ -132,7 +128,10 @@ agents' activity) and then open the report, PDF, slides and Ask page. Your API k
 daily limits per account, per network and site-wide, a run queue, login throttling and guardrails.
 
 To build the website once: `cd frontend && npm install && npm run build`. It ships as a Docker image with automatic
-HTTPS through Caddy; see **[docs/DEPLOY.md](docs/DEPLOY.md)**.
+HTTPS through Caddy. On a fresh Ubuntu 24.04 server: run
+[`deploy/setup-server.sh`](deploy/setup-server.sh), put your keys and `DOMAIN`, `RESURGE_PUBLIC_URL`,
+`RESURGE_CONTACT` and `RESURGE_ADMIN_EMAILS` in `~/resurge/.env` (see [`.env.example`](.env.example)), then
+`docker compose --profile caddy up -d` and `docker compose exec resurge resurge admin you@example.com`.
 
 ### Command reference
 
@@ -140,7 +139,6 @@ HTTPS through Caddy; see **[docs/DEPLOY.md](docs/DEPLOY.md)**.
 resurge run TARGET [-c a,b] [--depth quick|standard|deep] [--focus pricing,AI] [-q "question"] [--local] [--private]
                    [--providers groq,gemini] [--reuse-days 3] [-v]
 resurge discover TARGET                  # competitive set only
-resurge watch TARGET [--interval-hours 24]   # monitoring + "what changed"
 resurge resume RUN_ID                    # continue a stopped run from its last finished step
 resurge chat [RUN_ID]                    # ask questions about a run
 resurge publish RUN_ID [--formats pdf]
@@ -149,7 +147,7 @@ resurge models [--role fact_checker]
 resurge org | runs | learn | kb "pricing"
 resurge index [RUN_ID]                   # (re)build the chat index
 resurge purge [--knowledge --learning --history --reports]   # data retention
-resurge serve | init | demo | admin EMAIL
+resurge serve | init | demo | admin EMAIL | sample [RUN_ID]
 ```
 
 ## Trust and safety
@@ -164,8 +162,6 @@ resurge serve | init | demo | admin EMAIL
 - **Privacy.** Email addresses and phone numbers are redacted before storage or model calls; `resurge purge` handles
   retention. Reports use a strict Content-Security-Policy.
 
-Full policy: [docs/COMPLIANCE.md](docs/COMPLIANCE.md).
-
 ## Limitations
 
 - **Free tiers change often.** Limits and model line-ups move monthly. `resurge doctor` checks what's available,
@@ -173,7 +169,7 @@ Full policy: [docs/COMPLIANCE.md](docs/COMPLIANCE.md).
 - **Data use.** Some free tiers may train on prompts. Keep confidential strategy out of briefs, or use `--private`
   or `--local`.
 - **Public web only.** Logged-in, paywalled and "no automated access" sites are never fetched, so some facts will be
-  missing. Optional official search keys improve coverage.
+  missing.
 - **"Unknown" isn't "no".** The feature matrix keeps *unknown* when sources are silent; check coverage and confidence
   before drawing conclusions.
 - **Verification is strong, not perfect.** Two models can still agree on a misreading. Confirm decision-critical
@@ -197,7 +193,7 @@ src/resurge/
   security.py, input_guard.py, guardrails.py   web-content screening and guardrails
 frontend/          the website (React + Next.js, exported as static files)
 tests/             offline unit and end-to-end tests, plus optional live tests
-docs/              how it works, deployment, chat, compliance, research
+deploy/            server setup, Caddy, automatic deploys, nightly backups
 ```
 
 ## Development
@@ -208,13 +204,3 @@ python -m pytest -q                                # offline tests: engine, tool
 cd frontend && npm run build                       # type-checks and builds the website
 RESURGE_LIVE_TESTS=1 python -m pytest -q -m live   # live checks against the free search backends
 ```
-
-## Documentation
-
-| Document | Covers |
-|---|---|
-| [How it works](docs/HOW_IT_WORKS.md) | Architecture, the 12 stages, model routing, agents, validation, guardrails, self-improvement |
-| [Deployment](docs/DEPLOY.md) | Hosting the web app with Docker and HTTPS |
-| [Chat (RAG)](docs/RAG.md) | How questions are answered from a run's verified facts |
-| [Compliance](docs/COMPLIANCE.md) | Crawling, data protection and prompt-injection policy |
-| [Research](docs/RESEARCH.md) | The provider and search research behind the design, with sources |

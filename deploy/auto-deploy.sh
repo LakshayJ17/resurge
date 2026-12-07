@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deploys the newest tested version by itself. Run every 5 minutes from cron on the server (docs/DEPLOY.md):
+# Deploys the newest tested version by itself. Run every 5 minutes from cron on the server:
 #   */5 * * * * $HOME/resurge/deploy/auto-deploy.sh >> $HOME/resurge/deploy.log 2>&1
 #
 # - Only versions that passed the tests are deployed: GitHub builds an image (tagged sha-<commit>) only after the

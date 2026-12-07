@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Nightly backup of everything the app keeps: accounts, analyses, reports, the chat index. Run from cron on the
-# server (docs/DEPLOY.md):
+# server:
 #   30 21 * * * $HOME/resurge/deploy/backup.sh >> $HOME/resurge/backup.log 2>&1
 #
 # - The databases are copied with SQLite's own backup, so a copy taken while the app is writing is still complete.
