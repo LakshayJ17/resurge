@@ -28,6 +28,7 @@ from .common import plausible_official, render_results, safe_search
 
 
 class IntakeOutput(LLMModel):
+    name: str = ""  # the name the business uses for itself
     target_kind: Literal["company", "product", "market"] = "company"
     target_description: str = ""
     industry: str | None = None
@@ -60,6 +61,7 @@ class ChiefOfStaff(Agent):
             f"{client_block(b, notes=True)}\n\n"
             + (f"The target's own homepage ({site}):\n{homepage}\n\n" if homepage else "")
             + f"Web results about the target:\n{render_results(results) or '(none)'}\n\n"
+            "Give the business's own name exactly as its homepage or the results write it (name). "
             "Classify the target: a company, a single product, or a whole market/category. Describe it in 1-2 factual "
             "sentences, give its industry, its official website ONLY if it appears in the results, its main customer "
             "segments, and up to 4 research focus suggestions for a competitive analysis."
@@ -74,6 +76,15 @@ class ChiefOfStaff(Agent):
             ctx.errors.append(f"intake: {e}")
             self.emit("warn", "Intake LLM unavailable - proceeding with the brief as given")
             return
+        if homepage and self._named_from_domain(b.target, site):
+            # "fix-it.ai" only gave the guess "Fix-it"; the site calls itself "Fixit AI". Take its own name, if the
+            # homepage really writes it.
+            own = " ".join(strip_refs(out.name or "").split())[:80]
+            # it comes from a web page, so only a plain name passes: letters, digits and a little punctuation
+            if (re.fullmatch(r"[\w][\w .&'+-]{0,59}", own) and own.lower() != b.target.lower()
+                    and own.lower() in homepage.lower()):
+                self.emit("info", f"Using the name the website uses: {own}")
+                b.target = own
         result_domains = {domain_of(r.url) for r in results}
         if not b.target_url:
             if out.target_url and domain_of(out.target_url) in result_domains:
@@ -87,6 +98,12 @@ class ChiefOfStaff(Agent):
             ctx.notes.append("Intake focus suggestions: " + "; ".join(out.suggested_focus[:4]))
         self.emit("done", f"Brief ready: {ctx.target_kind} in {b.industry or 'unknown industry'}"
                           f"{' (' + domain_of(b.target_url) + ')' if b.target_url else ''}", model=resp.signature)
+
+    @staticmethod
+    def _named_from_domain(target: str, site: str) -> bool:
+        """True when the name is only what the website address suggests ("fix-it.ai" -> "Fix-it")."""
+        core = site.split(".")[0] if site else ""
+        return bool(core) and re.sub(r"[^a-z0-9]", "", target.lower()) == re.sub(r"[^a-z0-9]", "", core.lower())
 
     @staticmethod
     def _about_site(r: SearchResult, site: str) -> bool:

@@ -584,6 +584,7 @@ ol.feed-list li.fresh { animation: enter .6s cubic-bezier(.2, .8, .2, 1) both, f
   animation: rise .25s cubic-bezier(.2, .8, .2, 1); }
 tr.row-leaving > * { opacity: 0; transition: opacity .25s ease; }
 .run-delete { margin: 40px 0 0; padding-top: 16px; border-top: 1px solid var(--rule); }
+.run-stop { margin: 14px 0 0; }
 
 /* landing: subtle motion. The hero eases in part by part; sections fade up as they scroll into view (Reveal adds
    .in); pictures lift a little on hover; an opened answer fades in. Only with scripts (so nothing stays hidden) and

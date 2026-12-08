@@ -50,6 +50,11 @@ export default function Privacy() {
           <Link href="/account">delete your account</Link> at any time: your account, your analyses, their
           reports and any share links are removed. Security log entries are kept for a short time to stop abuse.
         </p>
+        <p className="measure">
+          Stop an analysis while it runs and it is erased: what it found, its company name and the record of you
+          starting it. Only a nameless count stays, for the daily limit. Public web pages and search results it
+          read sit in a shared cache, not linked to you, until they expire within two weeks.
+        </p>
       </section>
 
       <section aria-labelledby="reports">

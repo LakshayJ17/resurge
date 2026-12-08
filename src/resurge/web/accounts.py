@@ -415,6 +415,26 @@ class Accounts:
         self.audit("analysis_deleted", user_id=user_id, ip=ip, detail=run_id)
         return row["status"]
 
+    def stop_job(self, user_id: int, run_id: str, ip: str = "") -> str | None:
+        """Stop a queued or running analysis and keep nothing of it; returns its status, or None if it isn't theirs or
+        has already finished. A queued one never used anything, so its row goes and it does not count toward the daily
+        limits. A running one has used the free quota, so it stays counted, but only as a bare row under a new random
+        id: no owner, company, brief or id with the company's name in it. The line that recorded its start goes too."""
+        row = self._one("SELECT status FROM jobs WHERE run_id=? AND user_id=? AND status IN ('queued','running')",
+                        (run_id, user_id))
+        if not row:
+            return None
+        if row["status"] == "queued":
+            self._exec("DELETE FROM jobs WHERE run_id=?", (run_id,))
+        else:
+            self._exec("UPDATE jobs SET run_id=?, user_id=0, target='', brief='{}', error=NULL, share_token=NULL, "
+                       "status='cancelled' WHERE run_id=?", ("stopped-" + secrets.token_hex(8), run_id))
+        self._exec("DELETE FROM feedback WHERE run_id=?", (run_id,))
+        self._exec("DELETE FROM audit WHERE event='analysis_started' AND user_id=? AND detail LIKE ? ESCAPE '\\'",
+                   (user_id, run_id.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + " %"))
+        self.audit("analysis_stopped", user_id=user_id, ip=ip)
+        return row["status"]
+
     # --------------------------------------------------------------- sessions
     def create_session(self, user_id: int, password_checked_at: float | None = None) -> str:
         """A new session for an enabled account. For a log-in, ``password_checked_at`` is when the password check

@@ -28,7 +28,7 @@ from ..agents.communications import methodology_text
 from ..agents.executive import ChiefOfStaff
 from ..agents.learning import compute_scorecard
 from ..agents.org import ORG
-from ..agents.quality import citation_checks
+from ..agents.quality import citation_checks, facts_for_review
 from ..agents.strategy import MarketScout
 from ..budget import Budget, BudgetExceeded
 from ..config import Settings, load_settings
@@ -204,7 +204,6 @@ class ResurgeCompany:
         unknown = sum(1 for c in matrix.cells if c.status == "unknown")
         if matrix.cells:
             checks.append(f"feature matrix: {unknown}/{len(matrix.cells)} cells unknown")
-        facts_txt = "\n".join(f"[{f.id}] {truncate(f.claim, 140)}" for f in sorted(usable, key=lambda f: -f.confidence)[:60])
         content = ("PROFILES\n" + "\n".join(profile_digest(p, 900) for p in profiles)
                    + "\n\nHEAD-TO-HEAD\n" + "\n".join(f"{h.competitor}: they win = {'; '.join(i.text for i in h.they_win)} | "
                                                       f"we win = {'; '.join(i.text for i in h.we_win)} | {h.verdict}" for h in h2h)
@@ -213,9 +212,8 @@ class ResurgeCompany:
                    + f"\n\nMARKET: {market.summary}\nTrends: " + "; ".join(f"{t.text} {t.fact_ids}" for t in market.trends)
                    + "\nWhite space: " + "; ".join(w.text for w in market.white_space)
                    + "\n\nRECOMMENDATIONS\n" + "\n".join(f"- [{r.priority}/{r.timeframe}] {r.title}: {r.rationale} | first step: "
-                                                         f"{r.first_step} | owner: {r.owner} | metric: {r.metric} {r.fact_ids}" for r in recs)
-                   + "\n\nVERIFIED FACTS (for checking)\n" + facts_txt)
-        return content, checks
+                                                         f"{r.first_step} | owner: {r.owner} | metric: {r.metric} {r.fact_ids}" for r in recs))
+        return content + "\n\nVERIFIED FACTS (for checking)\n" + facts_for_review(usable, content), checks
 
     def _digest(self, profiles, matrix, market, recs, risks) -> str:
         parts = [profile_digest(p, 700) for p in profiles]

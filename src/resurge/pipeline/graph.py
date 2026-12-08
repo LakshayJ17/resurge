@@ -38,7 +38,7 @@ from ..agents.communications import EnablementWriter
 from ..agents.executive import CEO, ChiefOfStaff
 from ..agents.learning import LearningDepartment
 from ..agents.org import ORG
-from ..agents.quality import FactChecker, QAReviewer, citation_checks, score_confidence
+from ..agents.quality import FactChecker, QAReviewer, citation_checks, facts_for_review, score_confidence
 from ..agents.research import ResearchDepartment
 from ..agents.risk import RiskOfficer
 from ..agents.strategy import MarketScout, ResearchStrategist
@@ -64,7 +64,6 @@ from ..schemas import (
     Risk,
     StageReview,
 )
-from ..text import truncate
 from ..tools import domain_of
 from .context import NothingFound, RunContext
 
@@ -360,6 +359,8 @@ class Engagement:
 
         ctx = self.ctx
         ctx.budget.reserved_llm_calls = 18  # held back so analysis and reporting can always finish
+        if ctx.budget.limits.follow_up_rounds:  # and some searches, or the main research spends them all on itself
+            ctx.budget.reserved_searches = min(8, ctx.budget.limits.searches // 6)
         await self.stage("Research & verification", RESEARCH, lambda: self.research_round(ctx.plan.questions))
         ctx.reviews.append(self.company._research_review(ctx, "research"))
         if not ctx.evidence and not ctx.kb_reused:
@@ -381,12 +382,17 @@ class Engagement:
         """One gap-closing round: research the empty (company, topic) cells that matter most."""
         ctx, w, budget = self.ctx, self.work, self.ctx.budget
         budget.reserved_llm_calls = 18
+        budget.reserved_searches = 0  # the searches held back for this round
         w.gap_round += 1
         cov = ctx.coverage()
         priority = set(ctx.plan.dimensions[:6])
         gaps = [(s, d) for s, row in cov.items() for d, n in row.items()
                 if n == 0 and d in priority]  # a row holds only the topics researched for that company
+        gaps.sort(key=lambda g: not ctx.is_target(g[0]))  # the report is about the company: its own gaps first
         if not gaps or budget.llm_pressure() > 0.75 or budget.remaining("searches") < 6:
+            if gaps:  # say why topics stay empty instead of skipping in silence
+                ctx.events.emit(STRATEGY, "Research Strategist", "info",
+                                f"{len(gaps)} topics have no verified facts; the research budget is spent")
             w.gaps_done = True
             return
         follow = await self.stage(f"Gap closing (round {w.gap_round})", STRATEGY,
@@ -637,7 +643,6 @@ def review_content(risks: list[Risk], cards: list[Battlecard], usable: list[Fact
     checks = citation_checks([(r.title, r.fact_ids) for r in risks], allowed, "risks") if risks else []
     if cards:
         checks += citation_checks([(c.one_liner, c.fact_ids) for c in cards], allowed, "battlecards")
-    facts_txt = "\n".join(f"[{f.id}] {truncate(f.claim, 140)}" for f in sorted(usable, key=lambda f: -f.confidence)[:60])
     content = ("RISKS\n" + "\n".join(
         f"- {r.title} (likelihood {r.likelihood}, impact {r.impact}): {r.description} | mitigation: {r.mitigation} "
         f"| signals: {'; '.join(r.signals)} {r.fact_ids}" for r in risks)
@@ -645,5 +650,5 @@ def review_content(risks: list[Risk], cards: list[Battlecard], usable: list[Fact
         f"{c.competitor}: {c.one_liner} | why we win: {'; '.join(c.why_we_win)} | landmines: {'; '.join(c.landmines)} "
         f"| objections: {'; '.join(f'{o.objection} -> {o.response}' for o in c.objections)} "
         f"| pricing: {c.pricing_talk_track} {c.fact_ids}" for c in cards)
-        + "\n\nVERIFIED FACTS (for checking)\n" + facts_txt)
-    return content, checks
+        )
+    return content + "\n\nVERIFIED FACTS (for checking)\n" + facts_for_review(usable, content), checks

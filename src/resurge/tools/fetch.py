@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import json
 import logging
 import os
 import re
@@ -116,8 +117,48 @@ def looks_like_js_shell(html: bytes | str) -> bool:
     return bool(_JS_SHELL_RE.search(sample))
 
 
+_LD_JSON = re.compile(r"<script[^>]+application/ld\+json[^>]*>(.*?)</script>", re.I | re.S)
+_LD_KEYS = ("description", "industry", "applicationCategory", "applicationSubCategory", "knowsAbout")
+
+
+def site_about(html: str, meta_description: str = "") -> str:
+    """What the site says it is, from its meta description and schema.org data. Main-content extraction drops both,
+    yet a homepage can say there what its visible text never does (fix-it.ai: a real-estate sales platform)."""
+    found: list[str] = [meta_description] if meta_description else []
+
+    def walk(node: Any, depth: int = 0) -> None:
+        if depth > 4 or len(found) > 8:
+            return
+        if isinstance(node, list):
+            for x in node[:20]:
+                walk(x, depth + 1)
+        elif isinstance(node, dict):
+            kind = " ".join(node["@type"]) if isinstance(node.get("@type"), list) else str(node.get("@type", ""))
+            if any(k in kind for k in ("Organization", "Corporation", "SoftwareApplication", "Product", "WebSite")):
+                for k in _LD_KEYS:
+                    v = node.get(k)
+                    if isinstance(v, str) and v.strip():
+                        found.append(v)
+                    elif isinstance(v, list):
+                        found.append(", ".join(x for x in v[:6] if isinstance(x, str)))
+            walk(node.get("@graph"), depth + 1)
+
+    for block in _LD_JSON.findall(html[:300_000])[:6]:
+        try:
+            walk(json.loads(block))
+        except ValueError:
+            continue
+    seen: list[str] = []
+    for f in found:
+        f = re.sub(r"\s+", " ", f).strip()
+        if f and f.lower() not in (x.lower() for x in seen):
+            seen.append(f[:300])
+    return " | ".join(seen)[:700]
+
+
 def extract_html(html: bytes | str, url: str | None = None, *, min_chars: int = 300) -> tuple[str, str | None, str | None]:
-    """Main content as markdown (tables kept) plus ``(title, published)`` via trafilatura.
+    """Main content as markdown (tables kept) plus ``(title, published)`` via trafilatura, led by one line of what the
+    site says about itself when it says it outside the main content (see :func:`site_about`).
 
     Runs a recall-oriented second pass when the precise pass is thinner than ``min_chars``.
     """
@@ -125,10 +166,12 @@ def extract_html(html: bytes | str, url: str | None = None, *, min_chars: int = 
     if tree is None:
         return "", None, None
     title = published = None
+    description = ""
     try:
         meta = trafilatura.extract_metadata(copy.deepcopy(tree), default_url=url)
         title = (meta.title or None) if meta else None
         published = parse_date(meta.date) if meta and meta.date else None
+        description = (meta.description or "") if meta else ""
     except Exception:  # noqa: BLE001 - metadata is best-effort
         pass
     options: dict[str, Any] = {"url": url, "output_format": "markdown", "include_tables": True,
@@ -138,7 +181,12 @@ def extract_html(html: bytes | str, url: str | None = None, *, min_chars: int = 
         alt = trafilatura.extract(tree, favor_recall=True, **options) or ""
         if len(alt) > len(text):
             text = alt
-    return text.strip(), title, published
+    text = text.strip()
+    raw = html.decode("utf-8", "ignore") if isinstance(html, bytes) else html
+    about = site_about(raw, description)
+    if about and about[:80].lower() not in text.lower():
+        text = f"About this site: {about}\n\n{text}"
+    return text, title, published
 
 
 def _hn_item_id(url: str) -> str | None:

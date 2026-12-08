@@ -138,7 +138,8 @@ function Dashboard({ user, config }: { user: User; config: SiteConfig }) {
                       <Link href={`/analysis?id=${encodeURIComponent(j.run_id)}`}>
                         {j.status === "done" ? "View analysis" : j.status === "failed" ? "Details" : "View progress"}
                       </Link>
-                      <DeleteAnalysis runId={j.run_id} target={j.target} onDeleted={() => {
+                      <DeleteAnalysis live={j.status === "running" || j.status === "queued"} runId={j.run_id} target={j.target}
+                        onDeleted={() => {
                         setLeaving(j.run_id); // fade the row out, then drop it and refresh the counts
                         window.setTimeout(() => { setJobs((js) => js && js.filter((x) => x.run_id !== j.run_id)); void load(); }, 260);
                       }} />

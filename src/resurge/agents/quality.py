@@ -270,6 +270,15 @@ class QAReviewer(Agent):
         return review
 
 
+def facts_for_review(usable: list[Fact], content: str, limit: int = 60) -> str:
+    """The fact list a reviewer checks citations against: every fact the content cites (a cited fact left out looks
+    unverified, and a fix-it.ai review marked down sound citations that way), then the most confident, to ``limit``."""
+    cited = [f for f in usable if f.id in content]
+    rest = sorted((f for f in usable if f.id not in content), key=lambda f: -f.confidence)
+    picked = cited + rest[:max(0, limit - len(cited))]
+    return "\n".join(f"[{f.id}] {truncate(f.claim, 140)}" for f in picked)
+
+
 def citation_checks(items: list[tuple[str, list[str]]], allowed: set[str], label: str) -> list[str]:
     """Deterministic citation-integrity summary for QA."""
     total = len(items)

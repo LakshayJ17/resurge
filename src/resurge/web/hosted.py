@@ -669,6 +669,7 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
 
     app = FastAPI(title="Resurge", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.accounts, app.state.queue, app.state.config, app.state.frontend = accounts, queue, cfg, frontend
+    app.state.storage = storage
 
     # --------------------------------------------------------------- helpers
     def client_ip(request: Request) -> str:
@@ -1084,7 +1085,7 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
         if not accounts.confirm_job(run_id):  # the account was deleted meanwhile
             return fail("Please log in.", 401)
         accounts.audit("analysis_started", user_id=user.id, email=user.email, ip=ip,
-                       detail=brief.target + (f" ({brief.target_url})" if brief.target_url else ""))
+                       detail=f"{run_id} {brief.target}" + (f" ({brief.target_url})" if brief.target_url else ""))
         await queue.put(run_id)
         return reply({"run_id": run_id, "existing": False}, 201)
 
@@ -1152,6 +1153,22 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
         if task is not None:
             task.cancel()  # the worker removes what the run wrote once it has stopped
         else:
+            await asyncio.to_thread(purge_run, run_id)
+        return reply({"ok": True})
+
+    @app.post("/api/analyses/{run_id}/stop")
+    async def stop_analysis(request: Request, run_id: str):
+        """Stop a queued or running analysis and erase it: nothing of it is kept for the person or in the records."""
+        same_origin(request)
+        user = require_user(request)
+        if not limiter.hit(f"delete-run:{user.id}", 30, 3600):
+            return fail("Too many requests in a short time. Please try again later.", 429)
+        if accounts.stop_job(user.id, run_id, client_ip(request)) is None:
+            raise HTTPException(404, "Not found.")  # not theirs, no such analysis, or it has already finished
+        task = running.get(run_id)
+        if task is not None:
+            task.cancel()  # the worker removes what the run wrote once it has stopped
+        else:  # queued: the worker skips it; nothing was written, but clear any trace all the same
             await asyncio.to_thread(purge_run, run_id)
         return reply({"ok": True})
 

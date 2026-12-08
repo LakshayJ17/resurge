@@ -61,6 +61,33 @@ def test_intake_keeps_only_results_about_the_stated_site():
     assert not about(r("https://notfix-it.ai/"), "fix-it.ai")
 
 
+def test_a_website_target_gets_the_sites_own_name_and_self_description():
+    from resurge.agents.executive import ChiefOfStaff
+    from resurge.cli import _site_target
+    from resurge.tools.fetch import extract_html, site_about
+
+    # the command line reads a website like the web app does
+    assert _site_target("https://www.fix-it.ai", None) == {"target": "Fix-it", "target_url": "https://fix-it.ai"}
+    assert _site_target("Notion", None) == {"target": "Notion", "target_url": None}
+    # only a name guessed from the address may be replaced by the one the site uses
+    assert ChiefOfStaff._named_from_domain("Fix-it", "fix-it.ai")
+    assert ChiefOfStaff._named_from_domain("Linear", "linear.app")
+    assert not ChiefOfStaff._named_from_domain("Fixit AI", "fix-it.ai")
+
+    # what the site says it is, outside its visible text, leads the page text
+    html = ('<html><head><title>Fixit AI</title><meta name="description" content="An AI revenue platform.">'
+            '<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"SoftwareApplication",'
+            '"applicationSubCategory":"Real Estate CRM"},{"@type":"Organization","industry":"Real Estate Technology"},'
+            '{"@type":"BreadcrumbList","description":"ignored"}]}</script><script type="application/ld+json">{bad</script>'
+            '</head><body><main><h1>Create demand</h1><p>' + "Fixit connects campaigns to qualified buyers. " * 12
+            + "</p></main></body></html>")
+    about = site_about(html, "An AI revenue platform.")
+    assert about == "An AI revenue platform. | Real Estate CRM | Real Estate Technology"
+    text, title, _ = extract_html(html, "https://fix-it.ai/")
+    assert text.startswith("About this site: An AI revenue platform.") and "Fixit connects campaigns" in text
+    assert site_about("<p>plain page</p>") == ""
+
+
 def test_price_guard_and_insight_labelling():
     facts = [_fact("F-00000001", "Acme Pro costs $120 per year per user")]
     assert _num_in_facts(10.0, facts)  # $120/yr -> $10/mo is supported
@@ -104,6 +131,14 @@ def test_budget_reserve_protects_analysis():
     assert not b.can("llm_calls")  # research is blocked...
     b.reserved_llm_calls = 0
     assert b.can("llm_calls")  # ...but analysis can still run
+    # searches held back for the gap round: the main research can't spend them (a quick run once used 43 of 48
+    # and skipped the round that fills empty topics)
+    assert b.limits.follow_up_rounds >= 1
+    b.reserved_searches = 8
+    b.used["searches"] = b.limits.searches - 8
+    assert not b.can("searches")
+    b.reserved_searches = 0
+    assert b.can("searches") and b.remaining("searches") == 8
 
 
 # --------------------------------------------------------------------------- regressions from the live run
@@ -225,3 +260,15 @@ def test_feature_absence_requires_evidence():
     assert not _mentions_feature("AI assistant", [plans])  # a 'No' citing this would be downgraded to unknown
     assert _mentions_feature("AI assistant", [ai])
     assert _mentions_feature("Real-time collaboration", [_fact("F-0000a125", "Coda offers collaborative docs")])
+
+
+def test_a_reviewer_sees_every_fact_the_text_cites():
+    # with more than 60 facts, a cited one outside the most confident 60 looked unverified to the QA reviewer
+    from resurge.agents.quality import facts_for_review
+
+    facts = [_fact(f"F-{i:08x}", f"Claim {i}") for i in range(80)]
+    for i, f in enumerate(facts):
+        f.confidence = 1 - i / 100
+    listed = facts_for_review(facts, "Profile ... [F-0000004f]", limit=60)
+    assert "[F-0000004f] Claim 79" in listed and listed.count("\n") == 59
+    assert "[F-00000000]" in listed and "[F-0000003c]" not in listed

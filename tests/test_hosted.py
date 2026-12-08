@@ -3,6 +3,7 @@ static website (Next.js export) with its per-page CSP."""
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import json
@@ -581,6 +582,69 @@ def test_deleting_an_analysis_hides_it_but_still_counts_it(make_client):
         wait_done(app, start_analysis(client, "Atlas Docs"))
         r = client.post("/api/analyses", json={"company": "Third Co", "depth": "quick"}, headers=ORIGIN)
         assert r.status_code == 429  # deleting a run doesn't hand back its place in the daily limit
+
+
+def test_stopping_an_analysis_erases_it(make_client, monkeypatch):
+    from resurge.pipeline import orchestrator as orch
+
+    async def slow_run(self, brief, *, run_id, **kw):  # writes something, then keeps going until stopped
+        self.storage.create_run(run_id, brief.target, brief.model_dump(mode="json"))
+        out = self.settings.reports_dir / run_id
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "notes.json").write_text("{}")
+        self.storage.update_run(run_id, report_dir=str(out))
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(orch.ResurgeCompany, "run", slow_run)
+    client, app = make_client(runs_per_user_day=3)
+    accounts, storage = app.state.accounts, app.state.storage
+    with client:
+        signup(client)
+        running_id = start_analysis(client)
+        queued_id = start_analysis(client, "Atlas Docs")  # one at a time: this one waits
+        end = time.time() + 5
+        while not (storage.get_run(running_id) or {}).get("report_dir") and time.time() < end:
+            time.sleep(0.02)
+        assert accounts.job(running_id)["status"] == "running" and accounts.job(queued_id)["status"] == "queued"
+        report_dir = Path(storage.get_run(running_id)["report_dir"])
+        assert report_dir.is_dir()
+        assert client.post(f"/api/analyses/{running_id}/stop").status_code in (400, 403)  # same-origin check
+
+        client.post("/api/logout", headers=ORIGIN)
+        signup(client, "bo@example.com")
+        assert client.post(f"/api/analyses/{running_id}/stop", headers=ORIGIN).status_code == 404  # not theirs
+        client.post("/api/logout", headers=ORIGIN)
+        login(client)
+
+        # a queued one goes without a trace, and gives its place in the daily limit back
+        assert client.post(f"/api/analyses/{queued_id}/stop", headers=ORIGIN).json() == {"ok": True}
+        assert accounts.job(queued_id) is None
+
+        # a running one is cancelled, and everything it wrote is removed
+        assert client.post(f"/api/analyses/{running_id}/stop", headers=ORIGIN).json() == {"ok": True}
+        end = time.time() + 5
+        while (storage.get_run(running_id) or report_dir.exists()) and time.time() < end:
+            time.sleep(0.02)
+        assert storage.get_run(running_id) is None and not report_dir.exists()
+        assert accounts.job(running_id) is None and client.get(f"/api/analyses/{running_id}").status_code == 404
+        assert client.get("/api/analyses").json()["jobs"] == []
+        assert client.post(f"/api/analyses/{running_id}/stop", headers=ORIGIN).status_code == 404  # already gone
+
+        # nothing names the company any more: not the usage row (it still counts), not the log of starts
+        rows = [dict(r) for r in accounts._all("SELECT * FROM jobs")]
+        assert len(rows) == 1 and rows[0]["run_id"].startswith("stopped-") and rows[0]["user_id"] == 0
+        assert "nimbus" not in json.dumps(rows).lower()
+        audit = json.dumps(accounts.recent_audit(100)).lower()
+        assert "nimbus" not in audit and "atlas" not in audit and "analysis_stopped" in audit
+
+        # two more fit today: the stopped running one counts, the queued one does not
+        monkeypatch.setattr(orch.ResurgeCompany, "run", fake_run_factory())
+        done_id = start_analysis(client, "Third Co")
+        wait_done(app, done_id)
+        assert client.post(f"/api/analyses/{done_id}/stop", headers=ORIGIN).status_code == 404  # finished: delete it
+        wait_done(app, start_analysis(client, "Fourth Co"))
+        assert client.post("/api/analyses", json={"company": "Fifth Co", "depth": "quick"},
+                           headers=ORIGIN).status_code == 429
 
 
 def test_a_meeting_brief_is_written_once_from_verified_facts_and_saved(make_client, monkeypatch):

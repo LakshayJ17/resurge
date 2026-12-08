@@ -139,6 +139,7 @@ def run(
     if not data.get("target"):
         console.print("[red]A target is required (argument or 'target:' in --brief).[/red]")
         raise typer.Exit(2)
+    data.update(_site_target(data["target"], data.get("target_url")))
     brief = ResearchBrief.model_validate(data)
     depth = brief.depth
     target = brief.target
@@ -221,6 +222,18 @@ def _summary(result) -> None:
 
 
 # --------------------------------------------------------------------------- #
+def _site_target(target: str, url: str | None) -> dict:
+    """A website typed as the target becomes a name plus that website, as on the web app: "https://www.fix-it.ai" ->
+    "Fix-it" at https://fix-it.ai (the intake then takes the name the site itself uses)."""
+    from .input_guard import InputRejected, website_input
+
+    try:
+        site = website_input(target)
+    except InputRejected:
+        site = None
+    return {"target": site[0], "target_url": url or site[1]} if site else {"target": target, "target_url": url}
+
+
 @app.command()
 def discover(target: str, industry: Optional[str] = None, n: int = typer.Option(6, "--max", "-n"),
              local: bool = False, providers: str = ""):
@@ -228,7 +241,8 @@ def discover(target: str, industry: Optional[str] = None, n: int = typer.Option(
     from .pipeline.orchestrator import ResurgeCompany
 
     company = ResurgeCompany(_settings(local, providers=providers))
-    comps = asyncio.run(company.discover_only(ResearchBrief(target=target, industry=industry, max_competitors=n),
+    comps = asyncio.run(company.discover_only(ResearchBrief(industry=industry, max_competitors=n,
+                                                                            **_site_target(target, None)),
                                               on_event=_printer(False)))
     if not comps:
         console.print(f"No competitors or substitutes found for {target}. A full run would cover it alone.")

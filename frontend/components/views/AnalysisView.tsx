@@ -127,6 +127,9 @@ function Analysis() {
               You can close this page. The research keeps running and the report appears on{" "}
               <Link href="/dashboard">your dashboard</Link> when it is ready.
             </p>
+            <p className="run-stop">
+              <DeleteAnalysis live runId={data.run_id} target={data.target} onDeleted={() => router.push("/dashboard")} />
+            </p>
           </section>
           <Feed events={data.events} />
         </div>

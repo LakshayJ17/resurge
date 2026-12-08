@@ -26,6 +26,7 @@ class CandidateOut(LLMModel):
     category: str = "direct"
     rationale: str = ""
     evidence: list[str] = []
+    namesake_rival: bool = False  # competes with another business that shares the target's name
 
 
 class DiscoveryOutput(LLMModel):
@@ -48,11 +49,16 @@ class MarketScout(Agent):
         site = domain_of(b.target_url) if b.target_url else ""
         if ctx.target_kind == "market":
             queries = [f"top {b.target} companies", f"best {b.target} tools {year}", f"{b.target} market leaders"]
+        elif site and b.industry:
+            # A stated website pins the company: the bare name finds a namesake's rivals (fix-it.ai, marketing
+            # software, got a property-software firm's), so every query carries the website or the line of business
+            queries = [f"{b.target} {b.industry} competitors", f"{site} alternatives", f"{site} vs",
+                       f"{b.industry} companies like {b.target}"]
         else:
             queries = [f"{b.target} competitors", f"{b.target} alternatives {year}", f"{b.target} vs"]
             if b.industry:
                 queries.append(f"{b.industry} companies like {b.target}")
-            if site:  # the name alone can find a namesake's rivals; the website can't
+            if site:
                 queries.append(f"{site} alternatives")
         self.emit("start", f"Scanning the market: {len(queries)} discovery searches")
         results: list[SearchResult] = []
@@ -76,7 +82,9 @@ class MarketScout(Agent):
             f"{' (companies in this market)' if ctx.target_kind == 'market' else ''}. For each give the company/product "
             "name, official website if visible in the results, category (direct = same buyers & job-to-be-done; "
             "indirect = different approach to the same need; emerging = newer/smaller fast mover; substitute), "
-            "a one-sentence rationale, and the result IDs (e.g. R3) that mention it. Order by competitive relevance.\n"
+            "a one-sentence rationale, and the result IDs (e.g. R3) that mention it. Order by competitive relevance. "
+            f"Set namesake_rival=true for a company that competes with a different business named {b.target}, not "
+            "with this one.\n"
             f"If no company does the same job, list the closest substitutes: what {b.target}'s customers use today "
             "instead. Only if the results show neither a competitor nor a substitute, return no competitors, set "
             "none_found=true and give the reason in one sentence."
@@ -109,7 +117,7 @@ class MarketScout(Agent):
             key = name.lower()
             if not name or key in names_seen or key in NOT_COMPETITORS or set(name_tokens(name)) == target_toks:
                 continue
-            if any(bad in key for bad in ("alternative", "competitor", "best ", "top ")):
+            if c.namesake_rival or any(bad in key for bad in ("alternative", "competitor", "best ", "top ")):
                 continue
             names_seen.add(key)
             mentions = blob.count(key)
@@ -121,7 +129,8 @@ class MarketScout(Agent):
                 m = re.search(r"(\d+)", str(rid))
                 if m and 0 < int(m.group(1)) <= len(results):
                     src.append(results[int(m.group(1)) - 1].url)
-            score = mentions + len(src) * 0.5 - rank * 0.35 + (0.5 if cat == "direct" else 0)
+            # mentions are capped: a namesake's rivals can fill the results, so the model's order counts for more
+            score = min(mentions, 3) + len(src) * 0.5 - rank * 0.35 + (0.5 if cat == "direct" else 0)
             candidates.append((score, Competitor(name=name, website=c.website, category=cat, rationale=c.rationale,
                                                  source_urls=src[:3])))
         candidates.sort(key=lambda x: -x[0])

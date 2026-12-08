@@ -1,10 +1,12 @@
 # Resurge
 
-**Free, multi-agent competitor research where every finding is tied to a source and checked by a second model.**
+**Free, multi-agent company research where every finding is tied to a source and checked by a second model.**
 
-Give Resurge a company name. A team of 23 AI agents finds its competitors, researches them on the public web,
-verifies every claim against its source, and delivers a one-page report, a PDF, a slide deck and a chat that answers
-follow-up questions from the research. It runs entirely on free model tiers, so a report costs $0.
+Give Resurge a company name or website. A team of 23 AI agents researches the company and its market on the public
+web, verifies every claim against its source, and delivers a one-page report, a PDF, a slide deck, a chat that answers
+follow-up questions from the research, and a one-page brief for the meeting you are preparing for: a stakeholder
+update, a manager review, an investor conversation, a client call or a job interview. It runs entirely on free model
+tiers, so a report costs $0.
 
 ```bash
 resurge run "Notion" --competitors "Coda,ClickUp,Confluence"
@@ -22,6 +24,11 @@ resurge run "Notion" --competitors "Coda,ClickUp,Confluence"
   risk, communications and more) hand work to each other through validated contracts.
 - **Built for decisions.** Pricing and cost by team size, a feature matrix, head-to-head comparisons, a positioning
   map, a risk register, sales battlecards and an action plan with first steps and owners.
+- **Ready for the meeting.** Pick the meeting and get one page to walk in with: an opener, talking points, numbers
+  worth quoting, the questions you will likely be asked (with answers) and claims to avoid, every line tied to a
+  verified fact.
+- **Not only competitors.** When nothing on the web competes with a company (a first-of-its-kind business), the
+  report covers the company alone and says so, instead of inventing rivals.
 - **Ask follow-up questions.** Each finished report becomes a chat that answers only from its verified facts, with
   citations, and says so when the research doesn't cover a question.
 - **Polite and safe by design.** robots.txt and site terms are always honoured, web text is screened for prompt
@@ -69,10 +76,15 @@ flowchart LR
   I -. "lessons for the next run" .-> C
 ```
 
-1. **Brief and competitive set.** The Chief of Staff turns the request into a brief; the Market Scout finds the main
-   competitors, or resolves the websites of the ones you name.
+1. **Brief and competitive set.** The Chief of Staff turns the request into a brief. A website you give decides
+   which business it is: its homepage (including how the site describes itself) is read first, the name it uses for
+   itself replaces a name guessed from the address, and results about namesakes are dropped. The Market Scout finds
+   the main competitors, or resolves the websites of the ones you name; if there are none, the report covers the
+   company alone.
 2. **Research.** The Research Strategist plans questions per company and topic. Four specialist researchers search,
-   fetch pages politely and extract claims, each with a verbatim quote from its source.
+   fetch pages politely and extract claims, each with a verbatim quote from its source. A few searches are held back
+   for a gap round on every depth: topics still without a verified fact are researched once more, the company's own
+   first.
 3. **Verification.** Code rejects any quote that isn't on the page. A Fact Checker from a different model family
    re-reads the source, and each surviving fact gets a confidence score.
 4. **Analysis.** Analysts build profiles, pricing tables, the feature matrix, head-to-head comparisons and an action
@@ -124,8 +136,16 @@ out unless `RESURGE_SHOW_PRICES=1` says your data plan allows showing them to ot
 
 `resurge serve` runs a public website: a landing page that explains Resurge, and the app behind it. People create an
 account, type a company or its website, follow the analysis live (each step, pages read, facts verified and the
-agents' activity) and then open the report, PDF, slides and Ask page. Your API keys stay on the server, protected by
-daily limits per account, per network and site-wide, a run queue, login throttling and guardrails.
+agents' activity) and then open the report, PDF, slides and Ask page. From a finished report they can:
+
+- write a **meeting brief** for the meeting they pick (saved with the report),
+- make a **share link**, a private read-only link they can turn off at any time,
+- **refresh** it: research the company again and see **what changed** since their last report,
+- **delete** it, with its report, chat and files.
+
+A queued or running analysis can be **stopped**: it is cancelled and erased, with nothing kept that names the company
+or links it to the person. Your API keys stay on the server, protected by daily limits per account, per network and
+site-wide, a run queue, login throttling and guardrails.
 
 To build the website once: `cd frontend && npm install && npm run build`. It ships as a Docker image with automatic
 HTTPS through Caddy. On a fresh Ubuntu 24.04 server: run
@@ -138,6 +158,7 @@ HTTPS through Caddy. On a fresh Ubuntu 24.04 server: run
 ```
 resurge run TARGET [-c a,b] [--depth quick|standard|deep] [--focus pricing,AI] [-q "question"] [--local] [--private]
                    [--providers groq,gemini] [--reuse-days 3] [-v]
+                                         # TARGET: a name, or a website such as fix-it.ai
 resurge discover TARGET                  # competitive set only
 resurge resume RUN_ID                    # continue a stopped run from its last finished step
 resurge chat [RUN_ID]                    # ask questions about a run
@@ -160,7 +181,9 @@ resurge serve | init | demo | admin EMAIL | sample [RUN_ID]
 - **Guardrails.** Requests and chat questions pass rules, Llama Prompt Guard 2 and a policy model with a written
   acceptable-use policy. Answers and reports are checked for prompt leaks, API keys and personal data.
 - **Privacy.** Email addresses and phone numbers are redacted before storage or model calls; `resurge purge` handles
-  retention. Reports use a strict Content-Security-Policy.
+  retention. Reports use a strict Content-Security-Policy. Deleting an analysis or an account removes the reports,
+  chat and files; stopping a running analysis erases it. Share links are unguessable, not indexed and can be turned
+  off.
 
 ## Limitations
 
