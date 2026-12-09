@@ -1,13 +1,13 @@
-"""Quality Assurance department - validation at every hand-off.
+"""Checking department - validation at every hand-off.
 
 Layers (cheapest first):
-  1. Validation Engine (code): schema checks, citation integrity, quote
+  1. Rule Checker (code): schema checks, citation integrity, quote
      grounding, coverage - zero tokens.
   2. Fact Checker (LLM): claim-vs-source entailment, run on a *different model
      family* than the extractor to avoid correlated errors.
   3. Confidence model (code): verdict x learned source reliability x
      corroboration across independent domains - staleness penalty.
-  4. QA Reviewer (LLM): rubric-scores analysis deliverables; "revise" sends the
+  4. Reviewer (LLM): rubric-scores analysis deliverables; "revise" sends the
      work back to the producing department with concrete issues.
 """
 
@@ -20,8 +20,8 @@ from typing import Literal
 
 from ..llm import LLMModel
 from ..schemas import Fact, StageReview
-from ..text import normalize_for_match, tokenize, truncate
 from ..security import FLAG_AT, defang, fenced, make_nonce, spotlight_rules
+from ..text import normalize_for_match, tokenize, truncate
 from ..tools import PRIOR_RELIABILITY
 from .base import Agent
 from .common import name_tokens
@@ -227,7 +227,7 @@ def detect_conflicts(groups: dict[tuple[str, str], list[Fact]]) -> list[str]:
 
 
 # --------------------------------------------------------------------------- #
-# QA Reviewer
+# Reviewer
 # --------------------------------------------------------------------------- #
 class ReviewOutput(LLMModel):
     score: float = 5.0
@@ -245,8 +245,8 @@ REVIEW_RUBRIC = """Score 0-10 against this rubric:
 verdict: pass if score >= 7, revise if 4-6.9, fail if < 4. List at most 8 specific issues (name the section and item)."""
 
 
-class QAReviewer(Agent):
-    key = "qa_reviewer"
+class Reviewer(Agent):
+    key = "reviewer"
 
     async def review(self, stage: str, content: str, checks: list[str], avoid_families=()) -> StageReview:
         user = (f"DELIVERABLE UNDER REVIEW: {stage}\n\nAUTOMATED CHECK RESULTS:\n"

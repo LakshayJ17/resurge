@@ -36,13 +36,21 @@ from typing import Any, Callable
 from pydantic import BaseModel, field_validator, model_validator
 
 from .input_guard import INJECTION_REPLY, looks_like_injection
-from .security import PATTERNS, _ROLE_TOKENS, fenced, make_nonce, parse_guard_output, redact_pii, strip_invisible
+from .security import (
+    _ROLE_TOKENS,
+    PATTERNS,
+    fenced,
+    make_nonce,
+    parse_guard_output,
+    redact_pii,
+    strip_invisible,
+)
 
 log = logging.getLogger(__name__)
 
 MODES = ("on", "strict", "off")
 POLICY_ROLE = "guardrail"
-PROMPT_GUARD_ROLE = "security_guard"
+PROMPT_GUARD_ROLE = "security_screener"
 PROMPT_GUARD_BLOCK_AT = 0.9  # Prompt Guard 2 malicious probability
 MAX_CHECK_CHARS = 2000
 PROMPT_GUARD_TIMEOUT_S = 8.0  # a web form must not hang on a busy provider
@@ -294,18 +302,9 @@ def request_text(company: str, competitors: list[str], questions: list[str]) -> 
 
 async def make_gateway(settings: Any, run_id: str = "guardrails") -> Any:
     """A free-tier gateway for guardrail calls, or None when no provider is configured."""
-    from .llm import LLMGateway, Registry
-    from .storage import Storage
+    from .llm import free_gateway
 
-    storage = Storage(settings.db_path)
-    registry = Registry.load(settings.models_file)
-    await registry.discover(settings, cache=storage)
-    gw = LLMGateway(registry, storage, settings, run_id=run_id)
-    if not gw.has_models():
-        await gw.aclose()
-        storage.close()
-        return None
-    return gw
+    return await free_gateway(settings, run_id)
 
 
 # --------------------------------------------------------------------------- #
@@ -397,7 +396,7 @@ def check_output(text: str, *, canary: str | None = None, fingerprints: tuple[st
 
 
 # Model-written report sections; URLs and ids are skipped so links and citations keep working.
-_REPORT_FIELDS = ("title", "executive_summary", "profiles", "feature_matrix", "swots", "head_to_head", "positioning",
+_REPORT_FIELDS = ("title", "executive_summary", "profiles", "feature_matrix", "head_to_head", "positioning",
                   "market", "recommendations", "risks", "battlecards", "facts", "sources", "methodology",
                   "changes_since_last_run")
 _SKIP = {"url", "final_url", "source_urls", "target_url", "id", "fact_ids", "evidence_ids", "run_id", "model_id",

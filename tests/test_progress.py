@@ -7,20 +7,20 @@ import pytest
 from resurge.web.progress import PHASES, clean_message, depth_of, step_text, summarize
 
 
-def ev(i, kind, message, agent="COO", ts=None):
+def ev(i, kind, message, agent="Coordinator", ts=None):
     return {"id": i, "ts": ts if ts is not None else 1000.0 + i, "kind": kind, "agent": agent, "message": message}
 
 
 RUN = [
     ev(1, "start", "Engagement opened: Swiggy (quick)"),
     ev(2, "stage", "▶ Intake"),
-    ev(3, "llm", "Chief of Staff used groq/openai/gpt-oss-120b (900+200 tok, 800 ms)", "Model Router"),
-    ev(4, "done", "Brief ready: company in Online food delivery (swiggy.com)", "Chief of Staff"),
+    ev(3, "llm", "Brief Writer used groq/openai/gpt-oss-120b (900+200 tok, 800 ms)", "Model Router"),
+    ev(4, "done", "Brief ready: company in Online food delivery (swiggy.com)", "Brief Writer"),
     ev(5, "stage", "▶ Competitor discovery"),
-    ev(6, "start", "Scanning the market: 4 discovery searches", "Market Scout"),
-    ev(7, "done", "Competitive set: Zomato, Blinkit, Zepto", "Market Scout"),
+    ev(6, "start", "Scanning the market: 4 discovery searches", "Competitor Finder"),
+    ev(7, "done", "Competitive set: Zomato, Blinkit, Zepto", "Competitor Finder"),
     ev(8, "stage", "▶ Research planning"),
-    ev(9, "done", "Plan: 22 questions, 51 queries", "Research Strategist"),
+    ev(9, "done", "Plan: 22 questions, 51 queries", "Research Planner"),
     ev(10, "stage", "▶ Research & verification"),
     ev(11, "info", "Reusing 20 verified facts < 3 days old (saves quota)", "Knowledge Base"),
     ev(12, "info", "Zomato: fetched 4/6 pages, 30 evidence chunks", "Research Lead"),
@@ -54,9 +54,9 @@ def test_the_feed_is_readable_and_flags_model_calls():
 def test_server_file_paths_never_reach_the_feed():
     events = RUN + [
         ev(20, "stage", "▶ Publishing"),
-        ev(21, "info", "pdf: /srv/resurge/reports/20261122-swiggy/report.pdf", "Publishing Desk"),
-        ev(22, "info", "site: C:\\resurge\\reports\\x\\site\\index.html", "Publishing Desk"),
-        ev(23, "warn", "Could not write /home/app/reports/x/report.xlsx, skipped", "Publishing Desk"),
+        ev(21, "info", "pdf: /srv/resurge/reports/20261122-swiggy/report.pdf", "Publisher"),
+        ev(22, "info", "site: C:\\resurge\\reports\\x\\site\\index.html", "Publisher"),
+        ev(23, "warn", "Could not write /home/app/reports/x/report.xlsx, skipped", "Publisher"),
         ev(24, "done", "Engagement closed: quality 88.5/100, 60 verified facts, 30 LLM calls, $0.00 spent"),
     ]
     p = summarize(events, "done")

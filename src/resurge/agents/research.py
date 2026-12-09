@@ -22,16 +22,32 @@ from urllib.parse import urlparse
 
 from ..llm import LLMModel
 from ..schemas import Competitor, Evidence, Fact, Page, ResearchQuestion, SearchResult
-from ..text import BM25, GROUNDING_THRESHOLD, GroundingIndex, chunk_text, short_hash, tokenize, truncate
 from ..security import (
-    FLAG_AT, REMOVED, clean_snippet, fenced, make_nonce, sanitize_untrusted, scan, spotlight_rules, strip_invisible,
+    FLAG_AT,
+    REMOVED,
+    clean_snippet,
+    fenced,
+    make_nonce,
+    sanitize_untrusted,
+    scan,
+    spotlight_rules,
+    strip_invisible,
+)
+from ..text import (
+    BM25,
+    GROUNDING_THRESHOLD,
+    GroundingIndex,
+    chunk_text,
+    short_hash,
+    tokenize,
+    truncate,
 )
 from ..tools import classify_source, domain_of, normalize_url
 from .base import Agent
+from .checking import _namesake
 from .common import safe_search
 from .org import DIMENSIONS, SPECIALISTS, match_dimension
-from .quality import _namesake
-from .security_officer import SecurityOfficer
+from .security_screener import SecurityScreener
 
 SKIP_FETCH_DOMAINS = {"youtube.com", "facebook.com", "instagram.com", "tiktok.com", "x.com", "twitter.com",
                       "linkedin.com", "pinterest.com"}
@@ -237,7 +253,7 @@ class ResearchDepartment:
     def __init__(self, ctx) -> None:
         self.ctx = ctx
         self.team = {k: Researcher(ctx, k) for k in SPECIALISTS}
-        self.security = SecurityOfficer(ctx)
+        self.security = SecurityScreener(ctx)
         self.workspaces: dict[str, SubjectWorkspace] = {}
         self._search_sem = asyncio.Semaphore(3)
 
@@ -360,7 +376,7 @@ class ResearchDepartment:
                                       text=f"{r.title}. {r.snippet}".strip(), competitor=subj.name))
 
     def _guarded(self, ev: Evidence) -> Evidence | None:
-        """Security & Compliance gate for every chunk: redact PII, score injection risk, neutralise or quarantine."""
+        """Security gate for every chunk: redact PII, score injection risk, neutralise or quarantine."""
         sec = self.ctx.security
         original = ev.text
         clean, result = sanitize_untrusted(original)

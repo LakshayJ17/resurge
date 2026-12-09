@@ -1,1 +1,1 @@
-"""Orchestration: run context (blackboard) and the COO orchestrator."""
+"""Orchestration: run context (blackboard) and the Coordinator (orchestrator)."""

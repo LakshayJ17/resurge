@@ -1,4 +1,4 @@
-"""Learning & Development - how the company gets better every run.
+"""Learning - how the company gets better every run.
 
 Four feedback loops, all driven by *validated* outcome signals (ACE's known
 failure mode is learning from unreliable signals; our validators supply them):
@@ -9,8 +9,8 @@ failure mode is learning from unreliable signals; our validators supply them):
    Bayesian reliability used in confidence scoring.
 3. Research strategy - which domains yield verified facts per dimension; the
    strategist adds ``site:`` queries for proven sources next time.
-4. Playbooks (ACE)   - Retrospective Analyst (reflector) proposes delta lessons
-   per role from concrete failures; Playbook Curator (code) de-duplicates,
+4. Playbooks (ACE)   - Run Reviewer (run_reviewer) proposes delta lessons
+   per role from concrete failures; code (the curator step) de-duplicates,
    caps and prunes them; helpful/harmful counters track whether lessons
    correlate with better run scores.
 """
@@ -45,6 +45,11 @@ def lesson_is_safe(text: str) -> bool:
 MAX_LESSONS_PER_ROLE = 12
 
 
+def is_code_review(reviewer: str) -> bool:
+    """A check done by code (the Rule Checker), not by a model: it doesn't count toward the review score."""
+    return (reviewer or "").endswith("(code)")
+
+
 def compute_scorecard(report: ResearchReport, ctx) -> RunMetrics:
     m = report.metrics
     facts = report.facts
@@ -56,7 +61,7 @@ def compute_scorecard(report: ResearchReport, ctx) -> RunMetrics:
     cov = ctx.coverage()
     cells = [n for row in cov.values() for n in row.values()]
     m.coverage = round(sum(1 for n in cells if n > 0) / len(cells), 3) if cells else 0.0
-    llm_reviews = [r for r in report.reviews if "deterministic" not in r.reviewer.lower() and r.verdict != "skipped"]
+    llm_reviews = [r for r in report.reviews if not is_code_review(r.reviewer) and r.verdict != "skipped"]
     m.avg_qa_score = round(sum(r.score for r in llm_reviews) / len(llm_reviews), 2) if llm_reviews else 0.0
     measured = 0.3 * m.verification_rate + 0.2 * m.grounding_rate + 0.3 * m.coverage
     # no model review ran: score what was measured rather than assume a QA mark either way
@@ -76,8 +81,8 @@ class ReflectionOut(LLMModel):
     lessons: list[LessonOut] = []
 
 
-class LearningDepartment(Agent):
-    key = "reflector"
+class RunReviewer(Agent):
+    key = "run_reviewer"
 
     async def retrospective(self, report: ResearchReport) -> list[Lesson]:
         ctx, st = self.ctx, self.ctx.storage
@@ -170,7 +175,7 @@ class LearningDepartment(Agent):
         cov = ctx.coverage()
         gaps = [f"{s}/{d}" for s, row in cov.items() for d, n in row.items() if n == 0]
         if gaps:
-            ev.append(f"[research_strategist] no verified facts for: {', '.join(gaps[:10])}")
+            ev.append(f"[research_planner] no verified facts for: {', '.join(gaps[:10])}")
         for err in ctx.errors[:5]:
             ev.append(f"[system] {truncate(err, 160)}")
         return ev[:16]
@@ -179,9 +184,9 @@ class LearningDepartment(Agent):
     def _implicated_roles(evidence: list[str]) -> set[str]:
         """Roles that actually had observed problems this run (lessons must be grounded in them)."""
         roles: set[str] = set()
-        stage_roles = {"analysis": {"strategy_analyst", "data_analyst"}, "executive_summary": {"ceo"},
-                       "research": {"research_strategist"} | {r for r in LLM_ROLES if r.startswith("researcher_")},
-                       "plan": {"research_strategist"}}
+        stage_roles = {"analysis": {"strategy_analyst", "profile_writer"}, "executive_summary": {"summary_writer"},
+                       "research": {"research_planner"} | {r for r in LLM_ROLES if r.startswith("researcher_")},
+                       "plan": {"research_planner"}}
         for line in evidence:
             tag = line[1:].split("]")[0].split(" ")[0] if line.startswith("[") else ""
             if tag in LLM_ROLES:
@@ -192,7 +197,7 @@ class LearningDepartment(Agent):
         return roles
 
     def curate(self, deltas: list[LessonOut], run_id: str, implicated: set[str] | None = None) -> list[Lesson]:
-        """Playbook Curator (deterministic): validate, ground, de-duplicate, cap, prune."""
+        """Curator step (code, part of the Run Reviewer): validate, ground, de-duplicate, cap, prune."""
         st = self.ctx.storage
         applied: list[Lesson] = []
         for d in deltas[:6]:

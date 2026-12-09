@@ -1,4 +1,4 @@
-"""Security & Compliance Officer.
+"""Security Screener.
 
 Deterministic screening (resurge.security) runs on every chunk as it is created. This agent adds an optional ML
 second opinion for *borderline* chunks only: Llama Prompt Guard 2, a small prompt-injection classifier served free
@@ -15,11 +15,11 @@ GUARD_THRESHOLD = 0.9
 MAX_SCREENED_PER_SUBJECT = 20
 
 
-class SecurityOfficer(Agent):
-    key = "security_officer"
+class SecurityScreener(Agent):
+    key = "security_screener"
 
     def _guard_model(self):
-        cands = self.ctx.llm.candidates(self.profile.role or "security_guard", 400)
+        cands = self.ctx.llm.candidates(self.profile.role or "security_screener", 400)
         return next((m for m in cands if "prompt-guard" in m.name), None)
 
     async def screen(self, evidence: list[Evidence]) -> set[str]:
@@ -33,7 +33,7 @@ class SecurityOfficer(Agent):
         bad: set[str] = set()
         for e in borderline:
             try:
-                resp = await self.ctx.llm.complete(role=self.profile.role or "security_guard", agent=self.title,
+                resp = await self.ctx.llm.complete(role=self.profile.role or "security_screener", agent=self.title,
                                                    messages=[{"role": "user", "content": e.text[:1500]}],
                                                    max_tokens=8, temperature=0.0, force_model=guard.id,
                                                    record_stats=False)

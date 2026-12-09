@@ -11,7 +11,7 @@ import time
 from collections import Counter, defaultdict
 from typing import Any
 
-from ..agents.client_success import REASONS
+from ..agents.feedback import REASONS
 from .progress import depth_of
 
 FINISHED, FAILED = "done", "failed"

@@ -179,16 +179,10 @@ def _clean_history(history: list | None) -> list[dict]:
 
 async def make_gateway(settings: Settings, run_id: str):
     """Free-tier LLM gateway for chat (tests monkeypatch this)."""
-    from ..llm import LLMGateway, Registry
-    from ..storage import Storage
+    from ..llm import free_gateway
 
-    storage = Storage(settings.db_path)
-    registry = Registry.load(settings.models_file)
-    await registry.discover(settings, cache=storage)
-    gw = LLMGateway(registry, storage, settings, run_id=f"chat:{run_id}")
-    if not gw.has_models():
-        await gw.aclose()
-        storage.close()
+    gw = await free_gateway(settings, f"chat:{run_id}")
+    if gw is None:
         raise RagUnavailable("No LLM provider is available to answer (add a free key to .env or start Ollama; "
                              "check with `resurge doctor`).")
     return gw

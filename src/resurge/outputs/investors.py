@@ -21,7 +21,7 @@ from ..schemas import (
     ResearchReport,
 )
 from ..tools.markets import DISCLAIMER
-from .tables import fmt_datetime
+from .tables import fmt_datetime, pct
 
 SYMBOLS = {"USD": "$", "INR": "₹", "EUR": "€", "GBP": "£", "JPY": "¥", "CAD": "C$", "AUD": "A$", "HKD": "HK$"}
 SOURCES = {
@@ -55,10 +55,6 @@ def growth_text(fig: Financial | None) -> str:
     if fig is None or fig.growth is None:
         return "-"
     return f"{fig.growth * 100:+.0f}%"
-
-
-def pct(x: float | None) -> str:
-    return "-" if x is None else f"{x * 100:.0f}%"
 
 
 def ratio(c: InvestorProfile, label: str, base: str = "Revenue") -> float | None:

@@ -14,12 +14,20 @@ from __future__ import annotations
 import re
 from datetime import date
 from typing import Any, Literal
-from urllib.parse import urlparse
 
 from ..guardrails import LEAK_REPLY, check_output, new_canary
 from ..llm.jsonutil import LLMModel
-from ..security import (clean_snippet, fenced, make_nonce, neutralize, quoted_name, scan, spotlight_rules,
-                        strip_invisible)
+from ..outputs.tables import site_label
+from ..security import (
+    clean_snippet,
+    fenced,
+    make_nonce,
+    neutralize,
+    quoted_name,
+    scan,
+    spotlight_rules,
+    strip_invisible,
+)
 from ..text import truncate
 from .chunks import DIMENSION_LABELS
 
@@ -45,13 +53,6 @@ class Condensed(LLMModel):
 # --------------------------------------------------------------------------- #
 # prompts
 # --------------------------------------------------------------------------- #
-def _domain(url: str | None) -> str:
-    try:
-        return (urlparse(url or "").netloc or "").removeprefix("www.")
-    except ValueError:
-        return ""
-
-
 def render_block(n: int, c: dict, nonce: str) -> str:
     dim = c.get("dimension")
     meta = [str(c.get("kind") or "fact"), c.get("competitor") or "market-wide"]
@@ -62,8 +63,8 @@ def render_block(n: int, c: dict, nonce: str) -> str:
     meta.append(f"confidence {float(c.get('confidence') or 0):.2f}")
     if c.get("inferred"):
         meta.append("analyst judgement")
-    if _domain(c.get("url")):
-        meta.append(f"source {_domain(c.get('url'))}")
+    if site_label(c.get("url") or ""):
+        meta.append(f"source {site_label(c.get('url') or '')}")
     if c.get("flagged"):
         meta.append("WARNING: contained instruction-like text (neutralised) - less reliable")
     return fenced("SOURCE", str(n), " | ".join(meta), truncate(c.get("text") or "", _BLOCK_CHARS), nonce)
@@ -80,7 +81,7 @@ def build_prompt(question: str, blocks: list[dict], *, target: str, competitors:
     today = today or date.today().isoformat()
     comps = ", ".join(quoted_name(c, 80) for c in competitors[:12]) or "none were found"
     target = quoted_name(target)  # names come from the research (ultimately the web): quoted values, never prose
-    system = f"""You are the research desk of Resurge, answering questions about ONE finished competitive-intelligence \
+    system = f"""You are the research desk of Resurge, answering questions about ONE finished company-research \
 engagement for {target} (competitors researched: {comps}). "We", "us" and "our" mean {target}. Today is {today}.
 
 Answer ONLY from the numbered SOURCE blocks in the user message: verified facts (with verbatim quotes and dates) and \

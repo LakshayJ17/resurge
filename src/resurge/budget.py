@@ -1,4 +1,4 @@
-"""The CFO: per-run budgets that keep a run inside free-tier quotas.
+"""The Budget Keeper: per-run budgets that keep a run inside free-tier quotas.
 
 Departments ask ``budget.can(kind)`` before spending; when pressure rises the
 orchestrator trims optional work (follow-up research rounds, revision loops,

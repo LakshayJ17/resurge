@@ -1,4 +1,4 @@
-"""Analysis department: Data Analyst (profiles) and Strategy Analyst (feature matrix,
+"""Analysis department: Profile Writer (profiles) and Strategy Analyst (feature matrix,
 head-to-head, positioning, market changes, white space, action plan).
 
 Analysts see ONLY verified facts. Every insight must cite fact IDs; citations
@@ -13,11 +13,28 @@ from typing import Literal
 
 from ..llm import LLMModel
 from ..schemas import (
-    CompetitorProfile, FeatureCell, FeatureMatrix, HeadToHead, Insight, MarketAnalysis, PositioningMap, PositionPoint,
-    PricingTier, Recommendation,
+    CompetitorProfile,
+    FeatureCell,
+    FeatureMatrix,
+    HeadToHead,
+    Insight,
+    MarketAnalysis,
+    PositioningMap,
+    PositionPoint,
+    PricingTier,
+    Recommendation,
 )
 from ..text import tokenize, truncate
-from .base import Agent, client_block, fact_line, has_specifics, jargon, reader_block, solo_block, valid_ids
+from .base import (
+    Agent,
+    client_block,
+    fact_line,
+    has_specifics,
+    jargon,
+    reader_block,
+    solo_block,
+    valid_ids,
+)
 from .common import InsightOut
 
 
@@ -33,7 +50,7 @@ def to_insights(items: list[InsightOut], allowed: set[str], facts_by_id: dict) -
 
 
 # --------------------------------------------------------------------------- #
-# Data Analyst
+# Profile Writer
 # --------------------------------------------------------------------------- #
 class TierOut(LLMModel):
     name: str
@@ -116,8 +133,8 @@ _COMPLAINT = re.compile(r"\b(complain\w*|criticis\w*|mediocre|lagging|jerky|hit 
                         re.I)
 
 
-class DataAnalyst(Agent):
-    key = "data_analyst"
+class ProfileWriter(Agent):
+    key = "profile_writer"
 
     async def build_profile(self, subject, facts, is_target: bool) -> CompetitorProfile:
         allowed = {f.id for f in facts}

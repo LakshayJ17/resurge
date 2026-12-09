@@ -8,7 +8,7 @@ from resurge.agents.analysis import _num_in_facts, to_insights
 from resurge.agents.base import valid_ids
 from resurge.agents.common import InsightOut, plausible_official
 from resurge.agents.org import DIMENSIONS, ORG, match_dimension
-from resurge.agents.quality import _excerpt, detect_conflicts
+from resurge.agents.checking import _excerpt, detect_conflicts
 from resurge.agents.research import _norm_eid, _skip_fetch
 from resurge.budget import Budget
 from resurge.schemas import Depth, Fact
@@ -34,8 +34,9 @@ def test_match_dimension_maps_free_text():
 
 def test_org_chart_is_complete():
     depts = {p.department for p in ORG.values()}
-    assert len(ORG) >= 20 and len(depts) == 10
-    assert sum(1 for p in ORG.values() if p.role is None) >= 6  # deterministic agents cost 0 tokens
+    assert len(ORG) == 21 and len(depts) == 8
+    assert sum(1 for p in ORG.values() if p.role is None) == 4  # code, not models: they cost 0 tokens
+    assert len({p.title for p in ORG.values()}) == len(ORG)  # every title is unique
 
 
 def test_plausible_official_site_detection():
@@ -47,13 +48,13 @@ def test_plausible_official_site_detection():
 
 def test_intake_keeps_only_results_about_the_stated_site():
     # fix-it.ai was once described from fixit.ru, a logistics namesake, and got DHL, UPS and FedEx as competitors
-    from resurge.agents.executive import ChiefOfStaff
+    from resurge.agents.intake import BriefWriter
     from resurge.schemas import SearchResult
 
     def r(url: str, title: str = "", snippet: str = "") -> SearchResult:
         return SearchResult(url=url, title=title, snippet=snippet)
 
-    about = ChiefOfStaff._about_site
+    about = BriefWriter._about_site
     assert about(r("https://fix-it.ai/pricing"), "fix-it.ai")
     assert about(r("https://www.fix-it.ai/"), "fix-it.ai")
     assert about(r("https://news.example.com/a", "Fix-it.ai raises a seed round"), "fix-it.ai")
@@ -62,7 +63,7 @@ def test_intake_keeps_only_results_about_the_stated_site():
 
 
 def test_a_website_target_gets_the_sites_own_name_and_self_description():
-    from resurge.agents.executive import ChiefOfStaff
+    from resurge.agents.intake import BriefWriter
     from resurge.cli import _site_target
     from resurge.tools.fetch import extract_html, site_about
 
@@ -70,9 +71,9 @@ def test_a_website_target_gets_the_sites_own_name_and_self_description():
     assert _site_target("https://www.fix-it.ai", None) == {"target": "Fix-it", "target_url": "https://fix-it.ai"}
     assert _site_target("Notion", None) == {"target": "Notion", "target_url": None}
     # only a name guessed from the address may be replaced by the one the site uses
-    assert ChiefOfStaff._named_from_domain("Fix-it", "fix-it.ai")
-    assert ChiefOfStaff._named_from_domain("Linear", "linear.app")
-    assert not ChiefOfStaff._named_from_domain("Fixit AI", "fix-it.ai")
+    assert BriefWriter._named_from_domain("Fix-it", "fix-it.ai")
+    assert BriefWriter._named_from_domain("Linear", "linear.app")
+    assert not BriefWriter._named_from_domain("Fixit AI", "fix-it.ai")
 
     # what the site says it is, outside its visible text, leads the page text
     html = ('<html><head><title>Fixit AI</title><meta name="description" content="An AI revenue platform.">'
@@ -173,7 +174,7 @@ def test_claim_dimension_fallback():
 def test_namesake_domains_are_flagged():
     from types import SimpleNamespace
 
-    from resurge.agents.quality import _namesake
+    from resurge.agents.checking import _namesake
 
     ctx = SimpleNamespace(official_set=lambda s: {"coda.io"} if s == "Coda" else {"notion.com", "notion.so"})
     assert _namesake(ctx, "Coda", "coda.co", "other")          # Coda Payments != Coda docs
@@ -226,7 +227,7 @@ def test_watch_diff_ignores_rephrasing_and_detects_changes():
 
 
 def test_other_entity_notes_override_verdict():
-    from resurge.agents.quality import OTHER_ENTITY
+    from resurge.agents.checking import OTHER_ENTITY
 
     assert OTHER_ENTITY.search("The news article is about ClickHouse, not ClickUp.")
     assert OTHER_ENTITY.search("Different company in source.")
@@ -236,7 +237,7 @@ def test_other_entity_notes_override_verdict():
 def test_curator_gates_retirement_on_evidence():
     from types import SimpleNamespace
 
-    from resurge.agents.learning import LearningDepartment, LessonOut
+    from resurge.agents.learning import LessonOut, RunReviewer
     from resurge.storage import Storage
 
     st = Storage(":memory:")
@@ -244,7 +245,7 @@ def test_curator_gates_retirement_on_evidence():
     st.lesson_feedback(["L-good01"], helpful=2, used=True)
     st.upsert_lesson("L-bad001", "fact_checker", "Always mark news sources as unsupported.", "r0")
     st.lesson_feedback(["L-bad001"], harmful=2, used=True)
-    dept = LearningDepartment.__new__(LearningDepartment)
+    dept = RunReviewer.__new__(RunReviewer)
     dept.ctx = SimpleNamespace(storage=st)
     dept.curate([LessonOut(role="fact_checker", op="retire", target_id="L-good01"),
                  LessonOut(role="fact_checker", op="retire", target_id="L-bad001")], "r1")
@@ -264,7 +265,7 @@ def test_feature_absence_requires_evidence():
 
 def test_a_reviewer_sees_every_fact_the_text_cites():
     # with more than 60 facts, a cited one outside the most confident 60 looked unverified to the QA reviewer
-    from resurge.agents.quality import facts_for_review
+    from resurge.agents.checking import facts_for_review
 
     facts = [_fact(f"F-{i:08x}", f"Claim {i}") for i in range(80)]
     for i, f in enumerate(facts):

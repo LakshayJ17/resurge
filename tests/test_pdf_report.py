@@ -9,7 +9,7 @@ import pytest
 
 pytest.importorskip("reportlab")
 
-from resurge.agents.executive import strip_refs  # noqa: E402
+from resurge.agents.base import strip_refs  # noqa: E402
 from resurge.outputs.pdf_report import build_pdf  # noqa: E402
 from resurge.sample_report import make_adversarial_report, make_minimal_report, make_sample_report  # noqa: E402
 from resurge.schemas import Battlecard, ObjectionHandler, QuestionAnswer, best_battlecards  # noqa: E402

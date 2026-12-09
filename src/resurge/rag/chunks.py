@@ -1,7 +1,7 @@
 """Turn a finished ``ResearchReport`` into retrievable chunks.
 
 One chunk per *usable* fact (supported/partial) plus one per derived artefact (executive-summary findings,
-recommendations, risks, battlecards, pricing tiers, feature-matrix cells, profiles, head-to-heads/SWOTs, market).
+recommendations, risks, battlecards, pricing tiers, feature-matrix cells, profiles, head-to-heads, market).
 Each derived chunk carries the IDs of the verified facts it cites, so an answer can always be traced back to a
 source URL and a verbatim quote.
 
@@ -39,7 +39,7 @@ _TAGS = re.compile(r"\s*[\[(]\s*(?:(?:F-[0-9a-f]{6,12}|R-?\d{1,3}|E-[0-9a-f]{6,1
 class Chunk:
     chunk_id: str  # unique within a run, e.g. "fact:F-1a2b3c4d", "bc:clickup:overview"
     kind: str  # fact | summary | finding | threat | opportunity | recommendation | risk | battlecard | pricing
-    #            | feature | profile | head_to_head | swot | market
+    #            | feature | profile | head_to_head | market
     text: str  # what is embedded / BM25-indexed / shown to the answering model
     claim: str  # short human-readable statement used in citations
     run_id: str = ""
@@ -315,15 +315,6 @@ class _Builder:
                 text += f" Verdict: {strip_tags(h.verdict)}"
             self.add(f"h2h:{slugify(comp)}", "head_to_head", text, f"{self.target} vs {comp}", competitor=comp or None,
                      fact_ids=ids)
-        for sw in self.report.swots:
-            for quad in ("strengths", "weaknesses", "opportunities", "threats"):
-                items = getattr(sw, quad, []) or []
-                if not items:
-                    continue
-                comp = sw.subject if sw.subject != self.target else None
-                self.add(f"swot:{slugify(sw.subject)}:{quad}", "swot",
-                         f"SWOT for {sw.subject}, {quad}: {_join(x.text for x in items)}.",
-                         f"{sw.subject} {quad}", competitor=comp, fact_ids=[i for x in items for i in x.fact_ids])
 
     def market(self) -> None:
         m = self.report.market
@@ -336,10 +327,6 @@ class _Builder:
         if m.white_space:
             self.add("market:white_space", "market", "Unmet needs / white space: " + _join(x.text for x in m.white_space),
                      "Unmet needs in the market", fact_ids=[i for x in m.white_space for i in x.fact_ids])
-        if m.five_forces:
-            self.add("market:forces", "market", "Five forces: " + _join(
-                f"{f.force} {f.rating}/5 ({strip_tags(f.rationale)})" for f in m.five_forces), "Market forces",
-                inferred=True)
 
 
 def _investor_text(c) -> str:

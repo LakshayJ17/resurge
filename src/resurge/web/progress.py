@@ -18,7 +18,7 @@ PHASES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Find competitors", ("Competitor websites", "Competitor discovery")),
     ("Plan the research", ("Research planning",)),
     ("Read and check sources", ("Research & verification", "Gap closing", "Follow-up research")),
-    ("Analyse", ("Competitor profiles", "Feature matrix", "Head-to-head", "SWOT", "Market analysis", "QA review",
+    ("Analyse", ("Competitor profiles", "Feature matrix", "Head-to-head", "Market analysis", "QA review",
                  "Risk register")),
     ("Write the report", ("Battlecards", "Risk & battlecard", "Executive summary")),
     ("Publish", ("Publishing", "Retrospective")),
@@ -42,7 +42,6 @@ STEP_TEXT = {
     "Competitor profiles": "Profiling each company",
     "Feature matrix": "Comparing features side by side",
     "Head-to-head": "Comparing each competitor with the company",
-    "SWOT": "Comparing each competitor with the company",
     "Market analysis": "Market trends, gaps and recommendations",
     "QA review": "A reviewer is scoring the draft",
     "Risk register": "Listing the risks",
@@ -63,9 +62,9 @@ _DIMENSIONS = re.compile(r"\(([a-z_]+(?:, [a-z_]+)*)\)$")
 _FILE_LINE = re.compile(r"^[a-z_]+: (?:/|[A-Za-z]:\\)")  # "pdf: /srv/reports/.../report.pdf"
 # absolute paths wherever they appear ('.../x', (.../x), =/x, ~/x), but not the path part of a URL (after ":" or "/")
 _ABS_PATH = re.compile(r"(?<![\w.:/])~?(?:/[\w.\-]+){2,}/?|(?<![\w])[A-Za-z]:\\[^\s'\")]+")
-# 'unknown industry (acme.com)' -> 'acme.com'; the second form is how older runs logged it
-_UNKNOWN_INDUSTRY = re.compile(r"^unknown industry (?:\((.+)\)|\u00b7 (.+))$")
-_TECH_AGENTS = ("Model Router", "Chief Technology Officer")
+# 'unknown industry (acme.com)' -> 'acme.com'
+_UNKNOWN_INDUSTRY = re.compile(r"^unknown industry \((.+)\)$")
+_TECH_AGENTS = ("Model Router",)
 # What a finished step produced, shown under its title: (step, pattern, template)
 _RESULTS = (
     (0, re.compile(r"^Brief ready: company in (.+)$"), "{0}"),
@@ -156,7 +155,7 @@ def summarize(events: list[dict[str, Any]], status: str, depth: str = "quick") -
             counts["ai_calls"] += 1
         for step, pattern, template in _RESULTS:
             if m := pattern.search(message):
-                phases[step]["result"] = _UNKNOWN_INDUSTRY.sub(r"\1\2", template.format(*m.groups()))[:160]
+                phases[step]["result"] = _UNKNOWN_INDUSTRY.sub(r"\1", template.format(*m.groups()))[:160]
         if m := _PAGES.search(message):
             counts["pages"] += int(m.group(1))
         if m := _VERIFIED.search(message):

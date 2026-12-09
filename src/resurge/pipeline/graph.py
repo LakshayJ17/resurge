@@ -3,7 +3,7 @@
     intake -> competitors -> investors -> knowledge -> plan -> research -> [gaps]* -> profiles
            -> analysis -> [qa -> revise]* -> risk -> battlecards -> [check -> rework]* -> summary -> finish
 
-Each node is one stage of the COO's playbook (see ``orchestrator``). After a node finishes, LangGraph saves the graph
+Each node is one stage of the Coordinator's playbook (see ``orchestrator``). After a node finishes, LangGraph saves the graph
 state to a SQLite checkpoint (``data/checkpoints.db``, one thread per run id). If the process dies - a server restart,
 a deploy, running out of memory - running the same run id again continues from the next node instead of starting
 over, so finished searches and model calls are not repeated.
@@ -32,17 +32,32 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field
 
-from ..agents.analysis import DataAnalyst, StrategyAnalyst
-from ..agents.client_success import ClientSuccessManager
-from ..agents.communications import EnablementWriter
-from ..agents.executive import CEO, ChiefOfStaff
-from ..agents.learning import LearningDepartment
+from ..agents.analysis import ProfileWriter, StrategyAnalyst
+from ..agents.checking import (
+    FactChecker,
+    Reviewer,
+    citation_checks,
+    facts_for_review,
+    score_confidence,
+)
+from ..agents.feedback import FeedbackReader
+from ..agents.intake import BriefWriter
+from ..agents.learning import RunReviewer
 from ..agents.org import ORG
-from ..agents.quality import FactChecker, QAReviewer, citation_checks, facts_for_review, score_confidence
+from ..agents.planning import CompetitorFinder, ResearchPlanner
 from ..agents.research import ResearchDepartment
-from ..agents.risk import RiskOfficer
-from ..agents.strategy import MarketScout, ResearchStrategist
-from ..events import ANALYSIS, COMMS, EXEC, LEARNING, QA, RESEARCH, RISK, STRATEGY
+from ..agents.risk import RiskAnalyst
+from ..agents.writing import BattlecardWriter, SummaryWriter
+from ..events import (
+    ANALYSIS,
+    CHECKING,
+    INTAKE,
+    LEARNING,
+    OPS,
+    PLANNING,
+    RESEARCH,
+    WRITING,
+)
 from ..schemas import (
     Battlecard,
     Competitor,
@@ -259,16 +274,16 @@ class Engagement:
 
     # ------------------------------------------------------------ 1 intake and the competitive set
     async def intake(self) -> None:
-        await self.stage("Intake", EXEC, ChiefOfStaff(self.ctx).intake)
+        await self.stage("Intake", INTAKE, BriefWriter(self.ctx).intake)
         if self.ctx.brief.feedback_history and not self.ctx.brief.preferences:
-            prefs = await self.stage("Reader preferences", EXEC, ClientSuccessManager(self.ctx).preferences)
+            prefs = await self.stage("Reader preferences", INTAKE, FeedbackReader(self.ctx).preferences)
             self.ctx.brief.preferences = list(prefs or [])
 
     async def competitors(self) -> None:
         from .orchestrator import _name_key
 
         ctx = self.ctx
-        b, budget, scout = ctx.brief, ctx.budget, MarketScout(ctx)
+        b, budget, scout = ctx.brief, ctx.budget, CompetitorFinder(ctx)
         if b.competitors:
             seen: set[str] = set()
             target_key = _name_key(b.target)
@@ -277,7 +292,7 @@ class Engagement:
                 if not key or key in seen:
                     continue
                 if key == target_key:
-                    ctx.events.emit(STRATEGY, "COO", "warn", f"'{c}' is the client itself - researched as the baseline, "
+                    ctx.events.emit(PLANNING, "Coordinator", "warn", f"'{c}' is the client itself - researched as the baseline, "
                                                               "not as a competitor")
                     continue
                 seen.add(key)
@@ -286,18 +301,18 @@ class Engagement:
 
             async def resolve():
                 await asyncio.gather(*(scout.resolve_website(c) for c in ctx.competitors))
-            await self.stage("Competitor websites", STRATEGY, resolve)
+            await self.stage("Competitor websites", PLANNING, resolve)
         named = bool(ctx.competitors)
         if not named:  # none named (or only the client itself was named): look for them
             n = max(1, min(b.max_competitors, budget.limits.competitors))
-            ctx.competitors = await self.stage("Competitor discovery", STRATEGY, lambda: scout.discover(n),
+            ctx.competitors = await self.stage("Competitor discovery", PLANNING, lambda: scout.discover(n),
                                                required=True) or []
         if ctx.competitors:
             wanted = len(b.competitors) if named else max(1, min(b.max_competitors, budget.limits.competitors))
             no_site = [c.name for c in ctx.competitors if not c.website]
             set_score = round(10 * min(1.0, len(ctx.competitors) / wanted) - 1.5 * len(no_site), 1)
             ctx.reviews.append(StageReview(
-                stage="competitive_set", reviewer="Validation Engine (deterministic)", score=max(0.0, set_score),
+                stage="competitive_set", reviewer="Rule Checker (code)", score=max(0.0, set_score),
                 verdict="pass" if set_score >= 7 else "revise",
                 issues=[f"{len(ctx.competitors)}/{wanted} competitors qualified (each grounded in search results)"]
                        + [f"no official website resolved for {n}" for n in no_site]))
@@ -309,9 +324,9 @@ class Engagement:
             # The company is researched on every topic and the comparison chapters are left out.
             ctx.notes.append(f"No competitors or substitutes were found for {b.target}: the report covers "
                              f"{b.target} alone.")
-            ctx.events.emit(STRATEGY, "COO", "warn", f"No competitors found - researching {b.target} on its own")
+            ctx.events.emit(PLANNING, "Coordinator", "warn", f"No competitors found - researching {b.target} on its own")
             ctx.reviews.append(StageReview(
-                stage="competitive_set", reviewer="Validation Engine (deterministic)", score=7.0, verdict="pass",
+                stage="competitive_set", reviewer="Rule Checker (code)", score=7.0, verdict="pass",
                 issues=["no competitors or substitutes found in the search results; the company is covered alone"]))
         # The client is researched as a baseline at every depth: head-to-head, pricing and feature comparisons
         # need evidence about "us" too, not just about the competitors.
@@ -347,7 +362,7 @@ class Engagement:
 
     async def plan(self) -> None:
         ctx = self.ctx
-        ctx.plan = await self.stage("Research planning", STRATEGY, ResearchStrategist(ctx).plan, required=True)
+        ctx.plan = await self.stage("Research planning", PLANNING, ResearchPlanner(ctx).plan, required=True)
         if ctx.kb_reused:
             cov = ctx.coverage()
             before = len(ctx.plan.questions)
@@ -391,12 +406,12 @@ class Engagement:
         gaps.sort(key=lambda g: not ctx.is_target(g[0]))  # the report is about the company: its own gaps first
         if not gaps or budget.llm_pressure() > 0.75 or budget.remaining("searches") < 6:
             if gaps:  # say why topics stay empty instead of skipping in silence
-                ctx.events.emit(STRATEGY, "Research Strategist", "info",
+                ctx.events.emit(PLANNING, ORG["research_planner"].title, "info",
                                 f"{len(gaps)} topics have no verified facts; the research budget is spent")
             w.gaps_done = True
             return
-        follow = await self.stage(f"Gap closing (round {w.gap_round})", STRATEGY,
-                                  lambda: ResearchStrategist(ctx).follow_up(gaps[:MAX_RESEARCH_GAP_TARGETS],
+        follow = await self.stage(f"Gap closing (round {w.gap_round})", PLANNING,
+                                  lambda: ResearchPlanner(ctx).follow_up(gaps[:MAX_RESEARCH_GAP_TARGETS],
                                                                             self.dept.tried_queries()))
         if not follow:
             w.gaps_done = True
@@ -404,7 +419,7 @@ class Engagement:
         ctx.plan.questions.extend(follow)
         await self.stage(f"Follow-up research (round {w.gap_round})", RESEARCH, lambda: self.research_round(follow))
 
-    # ------------------------------------------------------------ 7-8 analysis and the QA loop
+    # ------------------------------------------------------------ 7-8 analysis and the review loop
     async def profiles(self) -> None:
         ctx = self.ctx
         if ctx.solo and not ctx.usable_facts():
@@ -412,8 +427,8 @@ class Engagement:
             raise NothingFound(f"No competitors and no verifiable public information were found for "
                                f"'{ctx.brief.target}'. Check the spelling, or give the company's website.")
         ctx.budget.reserved_llm_calls = 0
-        ctx.events.emit(ANALYSIS, "COO", "handoff", f"{len(ctx.usable_facts())} verified facts handed to Analysis")
-        analyst = DataAnalyst(ctx)
+        ctx.events.emit(ANALYSIS, "Coordinator", "handoff", f"{len(ctx.usable_facts())} verified facts handed to Analysis")
+        analyst = ProfileWriter(ctx)
 
         async def build():
             sem = asyncio.Semaphore(2)
@@ -437,7 +452,7 @@ class Engagement:
         ctx, w = self.ctx, self.work
         usable, ordered = ctx.usable_facts(), self.ordered()[0]
         if not (usable and ordered):
-            ctx.events.emit(ANALYSIS, "COO", "warn", "No verified facts - analysis skipped")
+            ctx.events.emit(ANALYSIS, "Coordinator", "warn", "No verified facts - analysis skipped")
             return
         strat = StrategyAnalyst(ctx)
         if not ctx.solo:  # the comparisons need someone to compare with
@@ -455,15 +470,15 @@ class Engagement:
         w.qa_avoid_family = registry_family(ctx, ctx.artifact_producers.get("market", ("", ""))[1])
 
     async def qa(self) -> None:
-        """One QA review; sends the analysis back for revision while rounds and budget allow."""
+        """One review; sends the analysis back for revision while rounds and budget allow."""
         ctx, w = self.ctx, self.work
         w.qa_attempt += 1
         attempt, rounds = w.qa_attempt, ctx.budget.limits.revision_rounds
         usable, ordered = ctx.usable_facts(), self.ordered()[0]
         content, checks = self.company._analysis_for_review(ctx, ordered, w.matrix, w.h2h, w.positioning, w.market,
                                                             w.recs, usable)
-        review = await self.stage("QA review" + (f" (attempt {attempt})" if attempt > 1 else ""), QA,
-                                  lambda: QAReviewer(ctx).review("analysis", content, checks,
+        review = await self.stage("QA review" + (f" (attempt {attempt})" if attempt > 1 else ""), CHECKING,
+                                  lambda: Reviewer(ctx).review("analysis", content, checks,
                                                                  avoid_families={w.qa_avoid_family}))
         if not review:
             w.qa_done = True
@@ -474,7 +489,7 @@ class Engagement:
             w.qa_done = True
             return
         w.feedback = "\n".join(f"- {i}" for i in review.issues + review.suggestions)
-        ctx.events.emit(QA, ORG["qa_reviewer"].title, "handoff",
+        ctx.events.emit(CHECKING, ORG["reviewer"].title, "handoff",
                         f"Sent back to Analysis for revision ({len(review.issues)} issues)")
 
     async def revise(self) -> None:
@@ -493,8 +508,8 @@ class Engagement:
     async def risk(self) -> None:
         ctx, w = self.ctx, self.work
         ordered = self.ordered()[0]
-        officer = RiskOfficer(ctx)
-        risks = await self.stage("Risk register", RISK, lambda: officer.assess(ordered, w.market, ctx.usable_facts())) \
+        officer = RiskAnalyst(ctx)
+        risks = await self.stage("Risk register", ANALYSIS, lambda: officer.assess(ordered, w.market, ctx.usable_facts())) \
             if ordered else None
         if risks is None:
             risks = officer.research_quality_risks(list(ctx.facts.values()))
@@ -508,7 +523,8 @@ class Engagement:
         usable = ctx.usable_facts()
         if ctx.target_kind != "market" and comps and usable:
             self.work.battlecards = await self.stage(
-                "Battlecards", COMMS, lambda: EnablementWriter(ctx).battlecards(target, comps, usable)) or []
+                "Battlecards", WRITING,
+                lambda: BattlecardWriter(ctx).battlecards(target, comps, usable, head_to_head=self.work.h2h)) or []
 
     async def check(self) -> None:
         """QA review of the risks and battlecards, which are written after the analysis review. On standard and deep
@@ -525,7 +541,7 @@ class Engagement:
 
         avoid = {registry_family(ctx, ctx.artifact_producers.get(k, ("", ""))[1]) for k in ("risks", "battlecards")}
         review = await self.stage("Risk & battlecard review" + (f" (attempt {attempt})" if attempt > 1 else ""),
-                                  QA, lambda: QAReviewer(ctx).review("risks_battlecards", content, checks,
+                                  CHECKING, lambda: Reviewer(ctx).review("risks_battlecards", content, checks,
                                                                      avoid_families=avoid - {""}))
         if not review:
             w.check_done = True
@@ -537,7 +553,7 @@ class Engagement:
             w.check_done = True
             return
         w.check_feedback = "\n".join(f"- {i}" for i in review.issues + review.suggestions)
-        ctx.events.emit(QA, ORG["qa_reviewer"].title, "handoff",
+        ctx.events.emit(CHECKING, ORG["reviewer"].title, "handoff",
                         f"Sent risks and battlecards back for revision ({len(review.issues)} issues)")
 
     async def rework(self) -> None:
@@ -546,13 +562,13 @@ class Engagement:
         usable = ctx.usable_facts()
 
         async def redo() -> None:
-            risks = await RiskOfficer(ctx).assess(ordered, w.market, usable, w.check_feedback)
+            risks = await RiskAnalyst(ctx).assess(ordered, w.market, usable, w.check_feedback)
             if any(r.category != "research_quality" for r in risks):  # keep the old ones if the rewrite failed
                 w.risks = list(risks)
             if w.battlecards:
-                w.battlecards = await EnablementWriter(ctx).battlecards(target, comps, usable, w.check_feedback) \
+                w.battlecards = await BattlecardWriter(ctx).battlecards(target, comps, usable, w.check_feedback, w.h2h) \
                     or w.battlecards
-        await self.stage("Risk & battlecard revision", RISK, redo)
+        await self.stage("Risk & battlecard revision", WRITING, redo)
 
     async def summary(self) -> None:
         ctx, w = self.ctx, self.work
@@ -560,12 +576,12 @@ class Engagement:
         if not usable:
             return
         digest = self.company._digest(self.ordered()[0], w.matrix, w.market, w.recs, w.risks)
-        w.exec_summary = await self.stage("Executive summary", EXEC,
-                                          lambda: CEO(ctx).executive_summary(digest, usable)) or w.exec_summary
+        w.exec_summary = await self.stage("Executive summary", WRITING,
+                                          lambda: SummaryWriter(ctx).executive_summary(digest, usable)) or w.exec_summary
         ids = [(k.text, k.fact_ids) for k in w.exec_summary.key_findings]
         checks = citation_checks(ids, {f.id for f in usable}, "key findings")
         cited = sum(1 for _, x in ids if x)
-        ctx.reviews.append(StageReview(stage="executive_summary", reviewer="Validation Engine (deterministic)",
+        ctx.reviews.append(StageReview(stage="executive_summary", reviewer="Rule Checker (code)",
                                        score=round(10 * cited / max(1, len(ids)), 1),
                                        verdict="pass" if cited >= max(1, len(ids) // 2) else "revise", issues=checks))
 
@@ -579,20 +595,20 @@ class Engagement:
         report.investors = ctx.investors
         fixed = guard_report(report)  # output guardrails: secrets, personal data, instruction residue, script links
         if fixed:
-            ctx.events.emit(RISK, ORG["security_officer"].title, "warn", "Output guardrails cleaned the report: "
+            ctx.events.emit(CHECKING, ORG["security_screener"].title, "warn", "Output guardrails cleaned the report: "
                             + ", ".join(f"{k.replace('_', ' ')} {v}" for k, v in sorted(fixed.items())))
         final_dir = Path(self.out_dir) if self.out_dir else (company.settings.reports_dir / ctx.run_id)
         artifacts: dict[str, Any] = {}
         if self.publish:
-            artifacts = await self.stage("Publishing", COMMS,
+            artifacts = await self.stage("Publishing", WRITING,
                                          lambda: company._publish(ctx, report, final_dir, self.formats)) or {}
             await company._index_for_chat(ctx, report)
         new_lessons = await self.stage("Retrospective & learning", LEARNING,
-                                       lambda: LearningDepartment(ctx).retrospective(report)) or []
+                                       lambda: RunReviewer(ctx).retrospective(report)) or []
         ctx.storage.save_facts(ctx.run_id, ctx.brief.target, [f.model_dump(mode="json") for f in report.facts])
         ctx.storage.update_run(ctx.run_id, status="done", report_dir=str(final_dir), finished_at=time.time(),
                                metrics=report.metrics.model_dump(mode="json"), quality=report.metrics.quality_score)
-        ctx.events.emit(EXEC, "COO", "done",
+        ctx.events.emit(OPS, "Coordinator", "done",
                         f"Engagement closed: quality {report.metrics.quality_score}/100, {report.metrics.facts_usable} "
                         f"verified facts, {report.metrics.llm_calls} LLM calls, $0.00 spent")
         self.result = (report, new_lessons, artifacts, final_dir)
@@ -607,7 +623,7 @@ async def run_engagement(eng: Engagement, db: Path) -> tuple[ResearchReport, lis
         saved = await graph.aget_state(config)
         if saved.next and saved.values.get("snap"):
             step = saved.next[0]
-            ctx.events.emit(EXEC, "COO", "info", f"Resuming the engagement at '{step}' (finished steps are kept)")
+            ctx.events.emit(OPS, "Coordinator", "info", f"Resuming the engagement at '{step}' (finished steps are kept)")
             todo = None  # continue from the checkpoint
         else:
             todo = {"snap": {}}
@@ -638,7 +654,7 @@ async def forget(db: Path, run_id: str) -> None:
 
 
 def review_content(risks: list[Risk], cards: list[Battlecard], usable: list[Fact]) -> tuple[str, list[str]]:
-    """What the QA reviewer reads for the risks and battlecards, plus the deterministic citation checks."""
+    """What the CHECKING reviewer reads for the risks and battlecards, plus the deterministic citation checks."""
     allowed = {f.id for f in usable}
     checks = citation_checks([(r.title, r.fact_ids) for r in risks], allowed, "risks") if risks else []
     if cards:

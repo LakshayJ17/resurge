@@ -30,11 +30,17 @@ from pydantic import BaseModel, ValidationError
 from ..budget import Budget, BudgetExceeded
 from ..cache import make_key
 from ..config import Settings
-from ..events import INFRA, EventBus
+from ..events import OPS, EventBus
 from ..schemas import ModelUsage
 from ..storage import Storage
 from ..text import estimate_tokens, truncate
-from .jsonutil import JSONExtractionError, coerce_root, extract_json, schema_hint, strip_reasoning
+from .jsonutil import (
+    JSONExtractionError,
+    coerce_root,
+    extract_json,
+    schema_hint,
+    strip_reasoning,
+)
 from .ratelimit import RateLimiter
 from .registry import ModelSpec, Registry
 
@@ -142,7 +148,7 @@ class LLMGateway:
 
     def _emit(self, kind: str, msg: str, **data: Any) -> None:
         if self.events:
-            self.events.emit(INFRA, "Model Router", kind, msg, **data)
+            self.events.emit(OPS, "Model Router", kind, msg, **data)
 
     def _usage(self, m_id: str, role: str) -> ModelUsage:
         u = self.usage.get(m_id)

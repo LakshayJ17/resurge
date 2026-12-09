@@ -11,19 +11,39 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Iterable, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from collections.abc import Iterable, Mapping
-from typing import Any
 from pathlib import Path
+from typing import Any
 from xml.sax.saxutils import escape
 
 from ..schemas import CompetitorProfile, Fact, Insight, ResearchReport, best_battlecards
 from .stats import by_the_numbers
 from .tables import (
-    FAILED_STATUSES, USABLE_STATUSES, clean, domain_of, entity_names, fmt_date, fmt_int, fmt_usd, is_target,
-    key_metrics, matrix_axes, order_dimensions, pct, pretty_dimension, risk_band, risk_score, safe_url,
-    sorted_recommendations, sorted_risks, sorted_sources, target_name, threat_label,
+    FAILED_STATUSES,
+    USABLE_STATUSES,
+    clean,
+    entity_names,
+    fmt_date,
+    fmt_int,
+    fmt_usd,
+    is_target,
+    key_metrics,
+    matrix_axes,
+    order_dimensions,
+    pct,
+    pretty_dimension,
+    price_text,
+    risk_band,
+    risk_score,
+    safe_url,
+    site_label,
+    sorted_recommendations,
+    sorted_risks,
+    sorted_sources,
+    target_name,
+    threat_label,
 )
 
 log = logging.getLogger(__name__)
@@ -32,9 +52,8 @@ INK, INK2, MUTED = "#1c1b18", "#3d3b36", "#6b6862"
 RULE, RULE2, TINT = "#dcdad4", "#bdbab2", "#f3f1ec"
 ACCENT, DANGER = "#1f4e8c", "#9b2c2c"
 SEATS = (10, 50, 200)
-# A dimension key inside a 'what changed' line: 'New (Acme, recent_news): ...'. Older runs separated the parts with
-# a middle dot, which the second alternative still matches.
-_CHANGE_DIM = re.compile(r"(?<=, )([a-z]+(?:_[a-z]+)+)(?=\):)|(?<=\u00b7 )([a-z]+(?:_[a-z]+)+)(?=\s*[:\u00b7])")
+# A dimension key inside a 'what changed' line: 'New (Acme, recent_news): ...'
+_CHANGE_DIM = re.compile(r"(?<=, )([a-z]+(?:_[a-z]+)+)(?=\):)")
 TIMEFRAME = {"now": "Now (0-30 days)", "next": "Next (30-90 days)", "later": "Later (90+ days)"}
 STATUS_GLYPH = {"yes": ("✓", "Yes"), "partial": ("◐", "Partly"), "no": ("✗", "No"), "unknown": ("?", "Unknown")}
 
@@ -125,7 +144,7 @@ def esc(value: object) -> str:
 
 def link(url: str | None, label: str | None = None) -> str:
     safe = safe_url(url)
-    text = esc(label if label is not None else (domain_of(url or "") or url or ""))
+    text = esc(label if label is not None else (site_label(url or "") or url or ""))
     if not safe:
         return text
     return f'<a href="{escape(safe, {chr(34): "&quot;"})}" color="{ACCENT}">{text}</a>'
@@ -223,8 +242,18 @@ def _build(report: ResearchReport, path: Path, charts: Mapping[str, Path], cite:
     from reportlab.lib.units import mm
     from reportlab.lib.utils import ImageReader
     from reportlab.platypus import (
-        BaseDocTemplate, CondPageBreak, Frame, Image, KeepTogether, NextPageTemplate, PageBreak, PageTemplate,
-        Paragraph, Spacer, Table, TableStyle,
+        BaseDocTemplate,
+        CondPageBreak,
+        Frame,
+        Image,
+        KeepTogether,
+        NextPageTemplate,
+        PageBreak,
+        PageTemplate,
+        Paragraph,
+        Spacer,
+        Table,
+        TableStyle,
     )
     from reportlab.platypus.tableofcontents import TableOfContents
 
@@ -430,7 +459,7 @@ def _build(report: ResearchReport, path: Path, charts: Mapping[str, Path], cite:
         if report.changes_since_last_run:
             story.append(h3("What changed since the last run"))
             changes = report.changes_since_last_run
-            story += bullets(esc(_CHANGE_DIM.sub(lambda m: pretty_dimension(m.group(1) or m.group(2)), x))
+            story += bullets(esc(_CHANGE_DIM.sub(lambda m: pretty_dimension(m.group(1)), x))
                              for x in changes[:15])
             if len(changes) > 15:
                 story.append(P(f"Plus {len(changes) - 15} more.", "small"))
@@ -498,12 +527,6 @@ def _build(report: ResearchReport, path: Path, charts: Mapping[str, Path], cite:
                 rows += [[P(f"<b>{esc(pt.competitor)}</b>", "cell"), P(f"{pt.x:.0f}/10", "cell"), P(f"{pt.y:.0f}/10", "cell"),
                           P(esc(pt.rationale), "cell")] for pt in pos.points]
                 story.append(rule_table(rows, [38 * mm, 24 * mm, 24 * mm, frame_w - 86 * mm]))
-            if mk.five_forces:
-                story.append(h3("Competitive forces"))
-                rows = [[P("Force", "cell_h"), P("Strength", "cell_h"), P("Why", "cell_h")]]
-                rows += [[P(esc(f.force), "cell_b"), P(f"{f.rating}/5", "cell"), P(esc(f.rationale), "cell")]
-                         for f in mk.five_forces]
-                story.append(rule_table(rows, [48 * mm, 20 * mm, frame_w - 68 * mm]))
             if moves:
                 story.append(h3("Recent moves"))
                 story += chart("timeline", "", max_h=75 * mm)
@@ -525,7 +548,7 @@ def _build(report: ResearchReport, path: Path, charts: Mapping[str, Path], cite:
             for p in priced:
                 for i, t in enumerate(p.pricing):
                     rows.append([P(f"<b>{esc(p.name)}</b>" if i == 0 else "", "cell"), P(esc(t.name), "cell_b"),
-                                 P(f"{esc(_price(t.price))}{cite(t.fact_ids, 2)}", "cell"),
+                                 P(f"{esc(price_text(t.price))}{cite(t.fact_ids, 2)}", "cell"),
                                  P(esc(_billing(t)), "cell"), P(esc("; ".join(t.highlights)), "cell")])
             story.append(rule_table(rows, [30 * mm, 26 * mm, 32 * mm, 22 * mm, frame_w - 110 * mm]))
             cost_rows = _team_costs(priced)
@@ -830,11 +853,6 @@ def _build(report: ResearchReport, path: Path, charts: Mapping[str, Path], cite:
 def _clip(text: object, n: int) -> str:
     t = clean(text)
     return t if len(t) <= n else t[: n - 3].rstrip() + "..."
-
-
-def _price(text: str | None) -> str:
-    t = clean(text)
-    return "Not listed" if t.lower() in ("", "null", "none", "n/a", "unknown") else t
 
 
 def _plain_quote(text: str) -> str:

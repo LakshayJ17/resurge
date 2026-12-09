@@ -1,4 +1,4 @@
-"""Client Success Manager: turns one person's ratings of their earlier reports into a few reading preferences.
+"""Feedback Reader: turns one person's ratings of their earlier reports into a few reading preferences.
 
 People want different things from the same report (more pricing detail, shorter, more specific), so before a new run
 this agent reads that person's own feedback and hands the writers up to five short preferences. Ticked reasons map to
@@ -76,8 +76,8 @@ def merge(*groups: list[str]) -> list[str]:
     return out[:MAX_PREFERENCES]
 
 
-class ClientSuccessManager(Agent):
-    key = "client_success"
+class FeedbackReader(Agent):
+    key = "feedback_reader"
 
     async def preferences(self) -> list[str]:
         history = self.ctx.brief.feedback_history

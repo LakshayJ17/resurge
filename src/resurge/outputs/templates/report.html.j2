@@ -556,22 +556,6 @@ footer.page { padding: 28px 0 48px; border-top: 1px solid var(--rule); font-size
 </section>
 {% endif %}
 
-{% if show.swot %}
-<section id="swot">
-  <p class="eyebrow">SWOT</p>
-  <h2>Strengths, weaknesses, opportunities, threats</h2>
-  {% for s in r.swots %}
-  <h3><span class="dot" style="--c: {{ color(s.subject) }}"></span>{{ display(s.subject) }}</h3>
-  <div class="pair">
-    <div class="panel"><p class="label c-good">Strengths</p>{{ insight_list(s.strengths) }}</div>
-    <div class="panel"><p class="label c-bad">Weaknesses</p>{{ insight_list(s.weaknesses) }}</div>
-    <div class="panel"><p class="label c-accent">Opportunities</p>{{ insight_list(s.opportunities) }}</div>
-    <div class="panel"><p class="label c-warn">Threats</p>{{ insight_list(s.threats) }}</div>
-  </div>
-  {% endfor %}
-</section>
-{% endif %}
-
 {% if show.market %}
 <section id="market">
   <p class="eyebrow">Market</p>
@@ -579,18 +563,6 @@ footer.page { padding: 28px 0 48px; border-top: 1px solid var(--rule); font-size
   {% for para in (r.market.summary or "").split("\n\n") if para.strip() %}<p class="lede">{{ para }}</p>{% endfor %}
   {% if r.market.trends %}<h3>Trends</h3>{{ insight_list(r.market.trends) }}{% endif %}
   {{ chart("timeline") }}
-  {% if r.market.five_forces %}
-  <h3>Competitive forces</h3>
-  <div class="table-wrap"><table>
-    <thead><tr><th>Force</th><th>Strength</th><th>Why</th></tr></thead>
-    <tbody>
-    {% for f in r.market.five_forces %}
-      {% set rating = [[f.rating, 1] | max, 5] | min %}
-      <tr><td><strong>{{ f.force }}</strong></td><td class="nowrap">{{ rating }} of 5</td><td>{{ f.rationale }}</td></tr>
-    {% endfor %}
-    </tbody>
-  </table></div>
-  {% endif %}
 </section>
 {% endif %}
 

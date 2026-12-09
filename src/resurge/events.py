@@ -10,17 +10,15 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-# Departments of the Resurge company
-EXEC = "Executive Office"
-STRATEGY = "Strategy & Planning"
+# Departments: one per stage of a run
+INTAKE = "Intake"
+PLANNING = "Planning"
 RESEARCH = "Research"
-QA = "Quality Assurance"
+CHECKING = "Checking"
 ANALYSIS = "Analysis"
-RISK = "Risk Office"
-COMMS = "Design & Communications"
-LEARNING = "Learning & Development"
-INFRA = "Infrastructure (CTO)"
-FINANCE = "Finance (CFO)"
+WRITING = "Writing"
+LEARNING = "Learning"
+OPS = "Operations"
 
 
 @dataclass

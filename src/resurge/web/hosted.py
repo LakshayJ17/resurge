@@ -69,7 +69,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .. import guardrails as G
 from .. import meeting
-from ..agents.client_success import REASONS
+from ..agents.feedback import REASONS
 from ..config import load_settings
 from ..input_guard import (
     INJECTION_REPLY,
@@ -110,15 +110,14 @@ from .progress import PHASES, depth_of, summarize, typical_seconds
 log = logging.getLogger(__name__)
 
 # Report pages are served next to the API, so they get a second CSP layer: only the scripts Resurge itself writes may
-# run (the Ask page, the report's print button, and the Ask script of reports from earlier versions).
-LEGACY_SCRIPT_HASHES = ("sha256-27TzDfke4dLEUUH2Ju9MtSuDv4z7HHjk0XDZKs3Rnww=",)
+# run (the Ask page and the report's print button).
 
 
 def _report_csp() -> str:
     from ..outputs.ask_page import ASK_HASH
     from ..outputs.html_report import SCRIPT_HASH
 
-    allowed = " ".join(f"'{h}'" for h in (ASK_HASH, *LEGACY_SCRIPT_HASHES, SCRIPT_HASH.strip(chr(39))))
+    allowed = " ".join(f"'{h}'" for h in (ASK_HASH, SCRIPT_HASH.strip(chr(39))))
     return ("default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; connect-src 'self'; "
             f"script-src {allowed}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
@@ -799,7 +798,7 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
         return max(1, round(left / cfg.max_concurrent / 60))
 
     def past_feedback(user_id: int, run_id: str = "") -> list[PastFeedback]:
-        """The person's latest ratings of their other reports, for the Client Success Manager."""
+        """The person's latest ratings of their other reports, for the Feedback Reader."""
         return [PastFeedback(target=f.get("target") or "", rating=f["rating"], reasons=f["reasons"],
                              comment=f.get("comment") or "")
                 for f in accounts.feedback_history(user_id) if f["run_id"] != run_id]

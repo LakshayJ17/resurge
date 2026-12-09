@@ -21,7 +21,7 @@ function Thumb({ down = false }: { down?: boolean }) {
 }
 
 /** Thumbs up or down on a finished report, with optional reasons and a comment. The person's ratings shape their
- * next reports (the Client Success Manager turns them into preferences for the writers). */
+ * next reports (the Feedback Reader turns them into preferences for the writers). */
 export function FeedbackPanel({ runId, saved, options }: Props) {
   const [current, setCurrent] = useState<Feedback | null>(saved);
   const [editing, setEditing] = useState(!saved);

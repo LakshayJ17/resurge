@@ -48,7 +48,7 @@ _INTENTS: list[tuple[re.Pattern, set[str], set[str]]] = [
 ]
 _COMPARATIVE = re.compile(r"\b(vs\.?|versus|compare\w*|comparison|than|cheapest|most|best|which (one|of))\b", re.I)
 _DERIVED = {"finding", "summary", "threat", "opportunity", "recommendation", "risk", "battlecard", "pricing",
-            "feature", "profile", "head_to_head", "swot", "market"}
+            "feature", "profile", "head_to_head", "market"}
 
 
 @dataclass

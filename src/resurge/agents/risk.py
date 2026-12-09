@@ -1,6 +1,6 @@
 """Risk Office: a risk register spanning the market AND the research itself.
 
-* Competitive & market risks come from the Chief Risk Officer (LLM) reasoning
+* Competitive & market risks come from the Risk Analyst (LLM) reasoning
   over verified profiles and the market analysis.
 * Research-quality and compliance risks are computed deterministically from
   run telemetry (coverage gaps, single-source facts, stale data, conflicts,
@@ -36,8 +36,8 @@ class RiskRegisterOut(LLMModel):
     risks: list[RiskOut] = []
 
 
-class RiskOfficer(Agent):
-    key = "risk_officer"
+class RiskAnalyst(Agent):
+    key = "risk_analyst"
 
     async def assess(self, profiles, market, facts, feedback: str = "") -> list[Risk]:
         ctx = self.ctx
@@ -100,7 +100,7 @@ class RiskOfficer(Agent):
         if usable and len(single) / len(usable) > 0.6:
             out.append(Risk(id="", category="research_quality", title="Most findings rest on a single source",
                             description=f"{len(single)}/{len(usable)} verified facts have no independent corroboration.",
-                            likelihood=4, impact=2, owner="Quality Assurance",
+                            likelihood=4, impact=2, owner="Research team",
                             mitigation="Prioritise official sources for decisions; re-verify critical numbers before use."))
         year = date.today().year
         stale = [f for f in usable if (m := re.search(r"(20\d\d)", f.as_of or "")) and year - int(m.group(1)) >= 2]
@@ -112,14 +112,14 @@ class RiskOfficer(Agent):
         conflicts = [n for n in ctx.notes if n.startswith("Conflict")]
         if conflicts:
             out.append(Risk(id="", category="research_quality", title=f"{len(conflicts)} conflicting data points",
-                            description="; ".join(conflicts[:4]), likelihood=3, impact=3, owner="Quality Assurance",
+                            description="; ".join(conflicts[:4]), likelihood=3, impact=3, owner="Research team",
                             mitigation="Lower-confidence variants were down-weighted; verify manually if decision-critical."))
         rejected = [f for f in facts if f.status in ("rejected", "unsupported", "contradicted")]
         if facts and len(rejected) / len(facts) > 0.35:
             out.append(Risk(id="", category="research_quality", title="High rejection rate in extraction",
                             description=f"{len(rejected)}/{len(facts)} extracted claims failed grounding or verification - "
                                         "the system caught them, but recall may be reduced.",
-                            likelihood=3, impact=2, owner="Learning & Development",
+                            likelihood=3, impact=2, owner="Research team",
                             mitigation="Lessons were recorded for the extraction roles; stronger models improve recall."))
         sec = ctx.security
         attempts = sec.get("chunks_quarantined", 0) + sec.get("chunks_quarantined_ml", 0) + \
@@ -129,7 +129,7 @@ class RiskOfficer(Agent):
                             title=f"Prompt-injection content found in {attempts + sec.get('chunks_neutralised', 0)} places",
                             description="Some pages contained instruction-like text aimed at AI systems; it was quarantined "
                                         "or neutralised before analysis. Examples: " + "; ".join(ctx.security_log[:3]),
-                            likelihood=3 if attempts else 2, impact=2, owner="Security & Compliance",
+                            likelihood=3 if attempts else 2, impact=2, owner="Security team",
                             mitigation="Treat facts from flagged sources with caution (their confidence is reduced); "
                                        "review the security log in the methodology section."))
         used_training = sorted({u.model_id.split("/")[0] for u in ctx.llm.usage.values() if u.calls}

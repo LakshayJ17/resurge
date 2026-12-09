@@ -64,14 +64,20 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS users(
   id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT UNIQUE NOT NULL, pw_hash TEXT NOT NULL,
   created_at REAL NOT NULL, is_admin INTEGER NOT NULL DEFAULT 0, disabled INTEGER NOT NULL DEFAULT 0,
-  signup_ip TEXT);
+  signup_ip TEXT, email_canonical TEXT, last_login REAL, password_changed REAL);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_canonical ON users(email_canonical);
 CREATE TABLE IF NOT EXISTS sessions(
-  token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created_at REAL NOT NULL, expires_at REAL NOT NULL);
+  token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created_at REAL NOT NULL, expires_at REAL NOT NULL,
+  last_seen REAL);
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 CREATE TABLE IF NOT EXISTS jobs(
   run_id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, target TEXT NOT NULL, brief TEXT NOT NULL,
-  status TEXT NOT NULL, created_at REAL NOT NULL, started_at REAL, finished_at REAL, error TEXT, ip TEXT);
+  status TEXT NOT NULL, created_at REAL NOT NULL, started_at REAL, finished_at REAL, error TEXT, ip TEXT,
+  owner_key TEXT, restarts INTEGER NOT NULL DEFAULT 0,
+  share_token TEXT);  -- set while the owner shares the report by link
 CREATE INDEX IF NOT EXISTS idx_jobs_user ON jobs(user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_jobs_owner ON jobs(owner_key, created_at);
+CREATE INDEX IF NOT EXISTS idx_jobs_share ON jobs(share_token);
 CREATE TABLE IF NOT EXISTS usage(
   user_id INTEGER NOT NULL, kind TEXT NOT NULL, ts REAL NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_usage ON usage(user_id, kind, ts);
@@ -87,14 +93,6 @@ CREATE TABLE IF NOT EXISTS feedback(
   comment TEXT NOT NULL DEFAULT '', created_at REAL NOT NULL, updated_at REAL NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_feedback_user ON feedback(user_id, updated_at);
 """
-# columns added after the first release: (table, column, declaration)
-MIGRATIONS = [
-    ("users", "email_canonical", "TEXT"), ("users", "failed_logins", "INTEGER NOT NULL DEFAULT 0"),
-    ("users", "locked_until", "REAL NOT NULL DEFAULT 0"), ("users", "last_login", "REAL"),
-    ("users", "password_changed", "REAL"), ("sessions", "last_seen", "REAL"), ("jobs", "owner_key", "TEXT"),
-    ("users", "account_fail_since", "REAL NOT NULL DEFAULT 0"), ("jobs", "restarts", "INTEGER NOT NULL DEFAULT 0"),
-    ("jobs", "share_token", "TEXT"),  # set while the owner shares the report by link
-]
 MAX_RESTARTS = 2  # times a run interrupted by a server restart is resumed before it is given up
 
 
@@ -189,20 +187,6 @@ class Accounts:
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.executescript(SCHEMA)
-        self._migrate()
-
-    def _migrate(self) -> None:
-        for table, col, decl in MIGRATIONS:
-            cols = {r["name"] for r in self._db.execute(f"PRAGMA table_info({table})")}
-            if col not in cols:
-                self._db.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
-        self._db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_canonical ON users(email_canonical)")
-        self._db.execute("CREATE INDEX IF NOT EXISTS idx_jobs_owner ON jobs(owner_key, created_at)")
-        self._db.execute("CREATE INDEX IF NOT EXISTS idx_jobs_share ON jobs(share_token)")
-        self._db.execute("UPDATE jobs SET owner_key=(SELECT u.email_canonical FROM users u WHERE u.id=jobs.user_id) "
-                         "WHERE owner_key IS NULL")  # older rows: filled in below with the hashed form
-        for row in self._db.execute("SELECT DISTINCT owner_key FROM jobs WHERE owner_key LIKE '%@%'").fetchall():
-            self._db.execute("UPDATE jobs SET owner_key=? WHERE owner_key=?", (owner_key(row[0]), row[0]))
 
     def _exec(self, sql: str, params: tuple = ()) -> sqlite3.Cursor:
         with self._lock:
@@ -316,7 +300,7 @@ class Accounts:
             self.audit("login_disabled", user_id=row["id"], email=email, ip=ip)
             raise AccountError("This account is disabled.")
         self._exec("DELETE FROM login_failures WHERE key IN (?,?)", (key, account))
-        self._exec("UPDATE users SET failed_logins=0, locked_until=0, last_login=? WHERE id=?", (now, row["id"]))
+        self._exec("UPDATE users SET last_login=? WHERE id=?", (now, row["id"]))
         self.audit("login", user_id=row["id"], email=email, ip=ip)
         return self._user(row)
 
@@ -330,7 +314,7 @@ class Accounts:
         row = self._one("SELECT * FROM users WHERE email_canonical=?", (canonical_email(email),))
         now = time.time()
         if row:
-            self._exec("UPDATE users SET email=?, pw_hash=?, is_admin=1, disabled=0, failed_logins=0, locked_until=0, "
+            self._exec("UPDATE users SET email=?, pw_hash=?, is_admin=1, disabled=0, "
                        "password_changed=? WHERE id=?", (email, hash_password(password), now, row["id"]))
             self.revoke_sessions(row["id"])
             self._exec("DELETE FROM login_failures WHERE key=?", (self._account_key(email),))
@@ -480,7 +464,7 @@ class Accounts:
     def purge_expired_sessions(self) -> None:
         now = time.time()
         self._exec("DELETE FROM sessions WHERE expires_at<? OR last_seen<?", (now, now - SESSION_IDLE_DAYS * 86400))
-        # the security log is kept for a limited time (privacy page), and old failure counters are no longer used
+        # the security log is kept for a limited time (privacy page); failure counters reset after a quiet day
         self._exec("DELETE FROM audit WHERE ts<?", (now - AUDIT_KEEP_DAYS * 86400,))
         self._exec("DELETE FROM login_failures WHERE last_fail<? AND locked_until<?", (now - FAIL_RESET_S, now))
 

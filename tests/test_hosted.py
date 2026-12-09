@@ -459,10 +459,10 @@ def test_progress_api_shows_steps_and_hides_server_paths(make_client, tmp_path):
         run_id = start_analysis(client)
         wait_done(app, run_id)
         st = Storage(tmp_path / "data" / "resurge.db")
-        for kind, agent, msg in (("stage", "COO", "▶ Intake"), ("stage", "COO", "▶ Research & verification"),
+        for kind, agent, msg in (("stage", "Coordinator", "▶ Intake"), ("stage", "Coordinator", "▶ Research & verification"),
                                  ("info", "Research Lead", "Nimbus: fetched 3/6 pages, 20 evidence chunks"),
-                                 ("stage", "COO", "▶ Publishing"),
-                                 ("info", "Publishing Desk", f"pdf: {tmp_path}/reports/{run_id}/report.pdf")):
+                                 ("stage", "Coordinator", "▶ Publishing"),
+                                 ("info", "Publisher", f"pdf: {tmp_path}/reports/{run_id}/report.pdf")):
             st.add_event(run_id, "x", agent, kind, msg)
         d = client.get(f"/api/analyses/{run_id}").json()
         assert d["depth"] == "quick" and d["now"] > 0 and d["typical"].startswith("usually")
@@ -789,7 +789,7 @@ def test_admin_sees_how_the_free_models_are_doing(make_client, tmp_path):
     client, app = make_client()
     st = Storage(Settings(home=tmp_path).db_path)
     for ok, err in ((True, None), (True, None), (False, "429 rate limited")):
-        st.record_llm_call(run_id="r", agent="a", role="ceo", model_id="groq/openai/gpt-oss-120b", family="gpt-oss",
+        st.record_llm_call(run_id="r", agent="a", role="summary_writer", model_id="groq/openai/gpt-oss-120b", family="gpt-oss",
                            tokens_in=10, tokens_out=5, latency_ms=2000, ok=ok, cached=False, error=err)
     st.set_disabled("gemini/gemini-3.8-flash", time.time() + 3600, "daily quota used up")
     with client:

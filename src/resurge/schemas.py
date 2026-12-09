@@ -70,7 +70,7 @@ class PastFeedback(BaseModel):
 
     target: str = ""
     rating: int = 0  # 1 = useful, -1 = not useful
-    reasons: list[str] = Field(default_factory=list)  # keys of agents.client_success.REASONS
+    reasons: list[str] = Field(default_factory=list)  # keys of agents.feedback.REASONS
     comment: str = ""
 
     @field_validator("target", "comment", mode="before")
@@ -80,7 +80,7 @@ class PastFeedback(BaseModel):
 
 
 class ResearchBrief(BaseModel):
-    """What the client asked for. Produced by the CEO at intake."""
+    """What the client asked for. Produced by the Brief Writer at intake."""
 
     target: str = Field(..., description="Company/product we research FOR (or a market name)")
     target_url: str | None = None
@@ -94,7 +94,7 @@ class ResearchBrief(BaseModel):
     depth: Depth = Depth.standard
     audience: str = "executive team"
     notes: str | None = None
-    # the person's ratings of earlier reports, and what the Client Success Manager made of them (hosted app only)
+    # the person's ratings of earlier reports, and what the Feedback Reader made of them (hosted app only)
     feedback_history: list[PastFeedback] = Field(default_factory=list, exclude=True)  # never saved with a report
     preferences: list[str] = Field(default_factory=list)
     # The earlier run "what changed" is measured against. None = the latest run of this target (command line);
@@ -312,14 +312,6 @@ class FeatureMatrix(BaseModel):
         return None
 
 
-class SWOT(BaseModel):
-    subject: str
-    strengths: list[Insight] = Field(default_factory=list)
-    weaknesses: list[Insight] = Field(default_factory=list)
-    opportunities: list[Insight] = Field(default_factory=list)
-    threats: list[Insight] = Field(default_factory=list)
-
-
 class PositionPoint(BaseModel):
     competitor: str
     x: float  # 0..10
@@ -338,16 +330,9 @@ class PositioningMap(BaseModel):
     points: list[PositionPoint] = Field(default_factory=list)
 
 
-class ForceRating(BaseModel):
-    force: str  # e.g. "Threat of new entrants"
-    rating: int = 3  # 1 (weak) .. 5 (strong)
-    rationale: str = ""
-
-
 class MarketAnalysis(BaseModel):
     summary: str = ""
     trends: list[Insight] = Field(default_factory=list)
-    five_forces: list[ForceRating] = Field(default_factory=list)
     white_space: list[Insight] = Field(default_factory=list)  # unmet needs / gaps
 
 
@@ -366,7 +351,7 @@ class Recommendation(BaseModel):
 
 
 class HeadToHead(BaseModel):
-    """Client vs one competitor, from buyers' point of view (replaces generic SWOT quadrants)."""
+    """Client vs one competitor, from buyers' point of view."""
 
     competitor: str
     they_win: list[Insight] = Field(default_factory=list)  # where buyers prefer the competitor
@@ -414,7 +399,7 @@ class Battlecard(BaseModel):
 # --------------------------------------------------------------------------- #
 class StageReview(BaseModel):
     stage: str
-    reviewer: str  # "agent@provider/model" or "deterministic"
+    reviewer: str  # "agent@provider/model", or "Rule Checker (code)" for checks done by code
     score: float = 0.0  # 0..10
     verdict: Verdict = "pass"
     issues: list[str] = Field(default_factory=list)
@@ -617,7 +602,6 @@ class ResearchReport(BaseModel):
     executive_summary: ExecutiveSummary = Field(default_factory=ExecutiveSummary)
     profiles: list[CompetitorProfile] = Field(default_factory=list)
     feature_matrix: FeatureMatrix = Field(default_factory=FeatureMatrix)
-    swots: list[SWOT] = Field(default_factory=list)  # legacy; new runs use head_to_head
     head_to_head: list[HeadToHead] = Field(default_factory=list)
     positioning: PositioningMap = Field(default_factory=PositioningMap)
     market: MarketAnalysis = Field(default_factory=MarketAnalysis)
@@ -642,7 +626,7 @@ class ResearchReport(BaseModel):
         return None
 
     def usable_facts(self, competitor: str | None = None) -> list[Fact]:
-        return [f for f in self.facts if f.is_usable and (competitor is None or f.competitor == competitor)]
+        return [f for f in self.facts if f.is_usable and (competitor is None or f.competitor.lower() == competitor.lower())]
 
     def profile(self, name: str) -> CompetitorProfile | None:
         for p in self.profiles:

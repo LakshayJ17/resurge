@@ -38,7 +38,7 @@ providers:
       - {id: qwen/qwen3.8-27b, family: qwen, tags: [reasoning, extraction, verifier, analysis], quality: 0.80, context: 131072, max_output: 16384, rpm: 30, rpd: 1000, tpm: 8000, tpd: 200000, preview: true}
       # Safety reasoning model that applies a written policy (Llama Guard 4's replacement on Groq) - guardrail role only
       - {id: openai/gpt-oss-safeguard-20b, family: gpt-oss-safeguard, tags: [guardrail], quality: 0.9, context: 131072, max_output: 65536, rpm: 3, rpd: 1000, tpm: 2000, tpd: 200000, json_mode: false, reasoning_effort: low, preview: true}
-      # Prompt-injection classifier (not a chat model) - Security & Compliance Officer and input guardrails
+      # Prompt-injection classifier (not a chat model) - Security Screener and input guardrails
       - {id: meta-llama/llama-prompt-guard-2-86m, family: prompt-guard, tags: [guard], quality: 0.5, context: 512, max_output: 16, rpm: 30, rpd: 14400, tpm: 15000, json_mode: false, system_prompt: false}
 
   gemini:
@@ -156,24 +156,24 @@ providers:
 # avoid the producer's model family (cross-model checking).
 # --------------------------------------------------------------------------- #
 roles:
-  ceo:                 {prefer: [gemini/gemini-3.8-flash, openrouter/nvidia/nemotron-3-ultra-550b-a55b:free, groq/openai/gpt-oss-120b, mistral/mistral-large-latest], tags: [writer, reasoning], max_tokens: 3000}
-  chief_of_staff:      {prefer: [groq/openai/gpt-oss-20b, gemini/gemini-3.1-flash-lite, gemini/gemma-4-26b-a4b-it], tags: [fast], max_tokens: 1200}
-  client_success:      {prefer: [groq/openai/gpt-oss-20b, gemini/gemini-3.1-flash-lite, gemini/gemma-4-26b-a4b-it], tags: [fast], max_tokens: 800}
-  market_scout:        {prefer: [groq/openai/gpt-oss-120b, gemini/gemini-3.5-flash-lite, groq/qwen/qwen3.8-27b], tags: [reasoning, analysis], max_tokens: 2500}
-  research_strategist: {prefer: [groq/qwen/qwen3.8-27b, groq/openai/gpt-oss-120b, gemini/gemini-3.5-flash-lite], tags: [reasoning], max_tokens: 3500}
+  summary_writer:                 {prefer: [gemini/gemini-3.8-flash, openrouter/nvidia/nemotron-3-ultra-550b-a55b:free, groq/openai/gpt-oss-120b, mistral/mistral-large-latest], tags: [writer, reasoning], max_tokens: 3000}
+  brief_writer:      {prefer: [groq/openai/gpt-oss-20b, gemini/gemini-3.1-flash-lite, gemini/gemma-4-26b-a4b-it], tags: [fast], max_tokens: 1200}
+  feedback_reader:      {prefer: [groq/openai/gpt-oss-20b, gemini/gemini-3.1-flash-lite, gemini/gemma-4-26b-a4b-it], tags: [fast], max_tokens: 800}
+  competitor_finder:        {prefer: [groq/openai/gpt-oss-120b, gemini/gemini-3.5-flash-lite, groq/qwen/qwen3.8-27b], tags: [reasoning, analysis], max_tokens: 2500}
+  research_planner: {prefer: [groq/qwen/qwen3.8-27b, groq/openai/gpt-oss-120b, gemini/gemini-3.5-flash-lite], tags: [reasoning], max_tokens: 3500}
   researcher_product:  {prefer: [gemini/gemini-3.5-flash-lite, gemini/gemma-4-31b-it, groq/openai/gpt-oss-20b, mistral/mistral-small-latest], tags: [extraction], max_tokens: 3000}
   researcher_market:   {prefer: [gemini/gemma-4-31b-it, gemini/gemini-3.1-flash-lite, mistral/mistral-small-latest, groq/openai/gpt-oss-20b], tags: [extraction], max_tokens: 3000}
   researcher_voice:    {prefer: [groq/openai/gpt-oss-20b, gemini/gemma-4-26b-a4b-it, openrouter/google/gemma-4-31b-it:free], tags: [extraction], max_tokens: 3000}
   researcher_tech:     {prefer: [mistral/mistral-small-latest, gemini/gemini-3.1-flash-lite, groq/openai/gpt-oss-20b], tags: [extraction], max_tokens: 3000}
   # Qwen first: a family no extractor uses, so cross-family checking keeps its first choice. Gemma has 1.5K RPD; OpenRouter's 50/day shared pool is a late fallback.
   fact_checker:        {prefer: [groq/qwen/qwen3.8-27b, gemini/gemma-4-31b-it, nvidia/openai/gpt-oss-120b, openrouter/nvidia/nemotron-3-ultra-550b-a55b:free, mistral/mistral-small-latest], tags: [verifier], max_tokens: 2500, cross_family: true}
-  qa_reviewer:         {prefer: [openrouter/nvidia/nemotron-3-ultra-550b-a55b:free, groq/openai/gpt-oss-120b, gemini/gemini-3.6-flash], tags: [verifier, reasoning], max_tokens: 2000, cross_family: true}
-  data_analyst:        {prefer: [gemini/gemini-3.5-flash-lite, groq/openai/gpt-oss-120b, mistral/mistral-medium-latest], tags: [analysis], max_tokens: 4000}
+  reviewer:         {prefer: [openrouter/nvidia/nemotron-3-ultra-550b-a55b:free, groq/openai/gpt-oss-120b, gemini/gemini-3.6-flash], tags: [verifier, reasoning], max_tokens: 2000, cross_family: true}
+  profile_writer:        {prefer: [gemini/gemini-3.5-flash-lite, groq/openai/gpt-oss-120b, mistral/mistral-medium-latest], tags: [analysis], max_tokens: 4000}
   strategy_analyst:    {prefer: [groq/openai/gpt-oss-120b, gemini/gemini-3.6-flash, openrouter/nvidia/nemotron-3-ultra-550b-a55b:free, groq/qwen/qwen3.8-27b], tags: [analysis, reasoning], max_tokens: 4000}
-  risk_officer:        {prefer: [openrouter/nvidia/nemotron-3-ultra-550b-a55b:free, groq/qwen/qwen3.8-27b, groq/openai/gpt-oss-120b, gemini/gemini-3.5-flash-lite], tags: [reasoning], max_tokens: 3000}
-  report_writer:       {prefer: [mistral/mistral-medium-latest, gemini/gemini-3.6-flash, groq/openai/gpt-oss-120b, gemini/gemini-3.5-flash-lite], tags: [writer], max_tokens: 3500}
-  reflector:           {prefer: [groq/openai/gpt-oss-120b, openrouter/nvidia/nemotron-3-ultra-550b-a55b:free, gemini/gemini-3.5-flash-lite], tags: [reasoning], max_tokens: 2500}
-  security_guard:      {prefer: [groq/meta-llama/llama-prompt-guard-2-86m], tags: [guard], max_tokens: 8, fallback: false}
+  risk_analyst:        {prefer: [openrouter/nvidia/nemotron-3-ultra-550b-a55b:free, groq/qwen/qwen3.8-27b, groq/openai/gpt-oss-120b, gemini/gemini-3.5-flash-lite], tags: [reasoning], max_tokens: 3000}
+  battlecard_writer:       {prefer: [mistral/mistral-medium-latest, gemini/gemini-3.6-flash, groq/openai/gpt-oss-120b, gemini/gemini-3.5-flash-lite], tags: [writer], max_tokens: 3500}
+  run_reviewer:           {prefer: [groq/openai/gpt-oss-120b, openrouter/nvidia/nemotron-3-ultra-550b-a55b:free, gemini/gemini-3.5-flash-lite], tags: [reasoning], max_tokens: 2500}
+  security_screener:      {prefer: [groq/meta-llama/llama-prompt-guard-2-86m], tags: [guard], max_tokens: 8, fallback: false}
   # Input guardrails: policy check of what people type (gpt-oss-safeguard first; small general models apply the same policy when it is busy)
   guardrail:           {prefer: [groq/openai/gpt-oss-safeguard-20b, groq/openai/gpt-oss-20b, gemini/gemini-3.5-flash-lite, groq/qwen/qwen3.8-27b, gemini/gemini-3.1-flash-lite, cerebras/gpt-oss-120b, mistral/mistral-small-latest, gemini/gemma-4-26b-a4b-it, groq/openai/gpt-oss-120b], tags: [guardrail], max_tokens: 800, fallback: false}
   # RAG chat over finished runs (resurge chat / web app): fast, strong, generous daily quota

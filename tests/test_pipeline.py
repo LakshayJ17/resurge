@@ -145,7 +145,6 @@ async def fake_complete_json(self, *, role, system, user, schema, agent="", **kw
                 "x_axis": "Price", "y_axis": "Breadth", "points": [{"competitor": s, "x": 3 + i, "y": 6 - i} for i, s in enumerate(subs)]}
     elif name == "MarketOut":
         data = {"summary": "Crowded docs market.", "trends": [{"text": "AI assistants everywhere", "fact_ids": fids[:2]}],
-                "five_forces": [{"force": "Rivalry", "rating": 4, "rationale": "many players"}],
                 "white_space": [{"text": "Offline-first mobile"}],
                 "recommendations": [{"title": "Win Atlas Docs users on mobile sync", "rationale": "Atlas Pro costs $12",
                                      "first_step": "Ship a migration guide", "owner": "Product", "timeframe": "now",
@@ -158,7 +157,7 @@ async def fake_complete_json(self, *, role, system, user, schema, agent="", **kw
                            "mitigation": "Value packaging", "owner": "Product", "related_competitors": ["Atlas Docs"],
                            "signals": ["Atlas Docs announces a free tier"], "fact_ids": fids[:1]}]}
     elif name == "BattlecardsOut":
-        data = {"battlecards": [{"competitor": s, "one_liner": f"Beat {s} on sync", "why_we_win": ["Faster sync"],
+        data = {"battlecards": [{"competitor": s, "one_liner": f"Beat {s} on sync", "why_we_win": ["A third, different version"],
                                  "objections": [{"objection": "Cheaper?", "response": "Lower TCO"}], "fact_ids": fids[:1]}
                                 for s in subs if s != "Nimbus Notes"]}
     elif name == "ExecSummaryOutput":
@@ -211,6 +210,10 @@ async def test_full_engagement_offline(company, tmp_path):
     assert {t.name: t.price_monthly_usd for t in atlas.pricing}["Invented"] is None
     assert {t.name: t.price_monthly_usd for t in atlas.pricing}["Pro"] == 12
     assert r.feature_matrix.features and r.risks and r.battlecards and r.executive_summary.headline
+    # a battlecard reuses the head-to-head (and the profile's weaknesses) instead of writing a third version
+    card = next(c for c in r.battlecards if c.competitor == "Atlas Docs")
+    assert card.their_strengths == ["Atlas Docs has a cheaper Pro plan"] and card.why_we_win == ["Faster mobile sync"]
+    assert card.their_weaknesses == [w.text for w in atlas.weaknesses][:5] and card.one_liner == "Beat Atlas Docs on sync"
     assert any(x.category == "research_quality" or x.category == "compliance" for x in r.risks)
     assert r.metrics.quality_score > 0 and r.methodology
     assert (res.out_dir / "report.json").exists()
@@ -241,11 +244,11 @@ async def test_full_engagement_offline(company, tmp_path):
 async def test_an_interrupted_run_resumes_from_its_last_finished_step(company, monkeypatch):
     """A run stopped mid-way (server restart, deploy) continues from the saved step: nothing finished is redone."""
     from resurge.agents.analysis import StrategyAnalyst
-    from resurge.agents.strategy import ResearchStrategist
+    from resurge.agents.planning import ResearchPlanner
     from resurge.pipeline import graph
 
     calls = {"plan": 0, "market": 0}
-    real_plan, real_market = ResearchStrategist.plan, StrategyAnalyst.market
+    real_plan, real_market = ResearchPlanner.plan, StrategyAnalyst.market
     model_calls = []
 
     async def counted(self, *a, **k):
@@ -263,7 +266,7 @@ async def test_an_interrupted_run_resumes_from_its_last_finished_step(company, m
         stopped.set()
         await asyncio.sleep(3600)  # the server stops while this step runs
 
-    monkeypatch.setattr(ResearchStrategist, "plan", plan)
+    monkeypatch.setattr(ResearchPlanner, "plan", plan)
     monkeypatch.setattr(StrategyAnalyst, "market", market_then_stop)
     brief = ResearchBrief(target="Nimbus Notes", depth=Depth.quick, competitors=["Atlas Docs", "Quill Workspace"])
     task = asyncio.create_task(company.run(brief, run_id="run-resume", formats={"json"}, reuse_days=0))
@@ -355,7 +358,7 @@ async def test_an_unavailable_reviewer_means_not_reviewed_not_a_pass(company, mo
 
     async def no_reviewer(self, *a, **k):
         if k["schema"].__name__ == "ReviewOutput":
-            raise NoModelAvailable("No model available for role 'qa_reviewer'")
+            raise NoModelAvailable("No model available for role 'reviewer'")
         return await fake_complete_json(self, *a, **k)
     monkeypatch.setattr(LLMGateway, "complete_json", no_reviewer)
     brief = ResearchBrief(target="Nimbus Notes", depth=Depth.standard, competitors=["Atlas Docs"])

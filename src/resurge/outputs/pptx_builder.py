@@ -15,9 +15,8 @@ text comes from untrusted sources.
 
 from __future__ import annotations
 
-import re
-
 import logging
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -46,8 +45,14 @@ from resurge.outputs.charts import (
     color_for,
     entity_colors,
 )
+from resurge.outputs.stats import (
+    by_the_numbers,
+    feature_counts,
+    numbered_recommendations,
+    quadrant,
+    voice_of_customer,
+)
 from resurge.outputs.tables import (
-    FORCE_LABELS,
     IMPACT_LABELS,
     LIKELIHOOD_LABELS,
     QUALITY_TILE_KEYS,
@@ -55,7 +60,6 @@ from resurge.outputs.tables import (
     clamp_int,
     clip,
     competitor_names,
-    is_target,
     departments,
     display_name,
     fact_index,
@@ -64,6 +68,7 @@ from resurge.outputs.tables import (
     fmt_date,
     fmt_usd,
     insight_confidence,
+    is_target,
     join,
     metrics_by_key,
     one_line,
@@ -81,7 +86,6 @@ from resurge.outputs.tables import (
     threat_label,
     wrap_lines,
 )
-from resurge.outputs.stats import by_the_numbers, feature_counts, numbered_recommendations, quadrant, voice_of_customer
 from resurge.outputs.views import matrix_view, price_summary, timeline
 from resurge.schemas import Insight, ResearchReport
 
@@ -1070,33 +1074,11 @@ class _Deck:
             self.card(slide, MARGIN + w + GUTTER, y, w, card_h, f"Why buyers pick {us}", GREEN_DARK, ours, band=True)
             self.notes(slide, (fid for i in [*h.they_win, *h.we_win] for fid in i.fact_ids))
 
-    def swots(self) -> None:
-        w = (CONTENT_W - GUTTER) / 2
-        h = (CONTENT_H - GUTTER) / 2
-        for swot in self.r.swots:
-            known = one_line(swot.subject).casefold() in self.colors
-            slide = self.new(f"SWOT: {one_line(swot.subject)}", "SWOT analysis",
-                             swatch=self.color(swot.subject) if known else None)
-            quadrants = [
-                ("Strengths", GREEN_DARK, swot.strengths),
-                ("Weaknesses", RED_DARK, swot.weaknesses),
-                ("Opportunities", TEAL_DARK, swot.opportunities),
-                ("Threats", AMBER_DARK, swot.threats),
-            ]
-            for k, (title, accent, items) in enumerate(quadrants):
-                row, col = divmod(k, 2)
-                self.card(slide, MARGIN + col * (w + GUTTER), TOP + row * (h + GUTTER), w, h, title, accent,
-                          self.insight_paras(items[:6], size=11.5, max_lines=2, bullet_color=accent), band=True)
-            self.notes(slide, (fid for _, _, items in quadrants for i in items for fid in i.fact_ids),
-                       intro="Items marked 'Inferred' are analyst judgement rather than direct facts.")
-
     def market(self) -> None:
         m = self.r.market
-        if not (m.summary or m.trends or m.five_forces):
+        if not (m.summary or m.trends):
             return
         slide = self.new("Market dynamics", "Market")
-        forces = m.five_forces[:6]
-        left_w = 5.9 if forces else CONTENT_W
         left: list[Para] = []
         if m.summary:
             left += [heading("Market summary"), para(m.summary, size=12, color=SLATE[700], max_lines=5,
@@ -1104,29 +1086,7 @@ class _Deck:
         if m.trends:
             left += [heading("Key trends"), *self.insight_paras(m.trends, size=11.5, max_lines=2,
                                                                 bullet_color=TEAL)]
-        if left:
-            self.text(slide, MARGIN, TOP, left_w, CONTENT_H, left)
-        if forces:
-            x = MARGIN + left_w + 0.45
-            w = SLIDE_W - MARGIN - x
-            self.text(slide, x, TOP, w, 0.32, [heading("Five forces: pressure on profitability")])
-            step = min(0.86, (CONTENT_H - 0.4) / len(forces))
-            for k, force in enumerate(forces):
-                y = TOP + 0.4 + k * step
-                rating = clamp_int(force.rating, 1, 5)
-                label_w, seg, seg_gap = 2.75, 0.25, 0.06
-                self.text(slide, x, y, label_w, 0.3,
-                          [para(force.force, size=11, bold=True, color=SLATE[900], max_lines=1, space_after=0)])
-                for s_index in range(5):
-                    self.box(slide, x + label_w + s_index * (seg + seg_gap), y + 0.08, seg, 0.15,
-                             fill=NAVY if s_index < rating else SLATE[200], rounded=True)
-                rating_x = x + label_w + 5 * (seg + seg_gap) + 0.04
-                self.text(slide, rating_x, y, SLIDE_W - MARGIN - rating_x, 0.3,
-                          [para(f"{rating}/5 ({FORCE_LABELS[rating]})", size=9.5, color=SLATE[600], max_lines=1,
-                                space_after=0)])
-                if force.rationale:
-                    self.text(slide, x, y + 0.29, w, step - 0.31,
-                              [para(force.rationale, size=9.5, color=SLATE[500], max_lines=2, space_after=0)])
+        self.text(slide, MARGIN, TOP, CONTENT_W, CONTENT_H, left)
         self.notes(slide, (fid for t in m.trends for fid in t.fact_ids))
 
     def recommendations(self) -> None:
@@ -1651,7 +1611,6 @@ class _Deck:
             self.customer_chart,
             self.profiles,
             self.head_to_head,
-            self.swots,
             lambda: self.section("The market", "Trends, gaps nobody serves well, and what the company has done "
                                                "lately." if solo else
                                  "Trends, gaps no competitor serves well, and what competitors have done lately."),

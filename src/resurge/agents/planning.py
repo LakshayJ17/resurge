@@ -1,4 +1,4 @@
-"""Strategy & Planning: Market Scout (competitor discovery) and Research Strategist
+"""Planning: Competitor Finder (competitor discovery) and Research Planner
 (research design + gap closing). This is the "identify ways to research" team.
 """
 
@@ -8,7 +8,13 @@ import re
 from datetime import date
 
 from ..llm import LLMModel
-from ..schemas import Competitor, ResearchPlan, ResearchQuestion, SearchResult, StageReview
+from ..schemas import (
+    Competitor,
+    ResearchPlan,
+    ResearchQuestion,
+    SearchResult,
+    StageReview,
+)
 from ..security import spotlight_rules
 from ..text import short_hash
 from ..tools import domain_of
@@ -18,7 +24,7 @@ from .org import DEPTH_DIMENSIONS, DIMENSIONS, NOT_COMPETITORS, match_dimension
 
 
 # --------------------------------------------------------------------------- #
-# Market Scout
+# Competitor Finder
 # --------------------------------------------------------------------------- #
 class CandidateOut(LLMModel):
     name: str
@@ -40,8 +46,8 @@ def _clean_name(name: str) -> str:
     return re.sub(r"\s+", " ", name)
 
 
-class MarketScout(Agent):
-    key = "market_scout"
+class CompetitorFinder(Agent):
+    key = "competitor_finder"
 
     async def discover(self, n: int) -> list[Competitor]:
         ctx, b = self.ctx, self.ctx.brief
@@ -159,7 +165,7 @@ class MarketScout(Agent):
 
 
 # --------------------------------------------------------------------------- #
-# Research Strategist
+# Research Planner
 # --------------------------------------------------------------------------- #
 class PlanQuery(LLMModel):
     dimension: str
@@ -193,8 +199,8 @@ class GapOutput(LLMModel):
 QUERIES_PER_QUESTION = {"quick": 1, "standard": 2, "deep": 3}
 
 
-class ResearchStrategist(Agent):
-    key = "research_strategist"
+class ResearchPlanner(Agent):
+    key = "research_planner"
 
     def _available_dims(self) -> list[str]:
         b = self.ctx.brief
@@ -300,7 +306,7 @@ class ResearchStrategist(Agent):
         if empty:
             issues.append(f"{len(empty)} questions without queries")
         score = 10.0 - min(10.0, 2.0 * len(issues))
-        return StageReview(stage="plan", reviewer="Validation Engine (deterministic)", score=score,
+        return StageReview(stage="plan", reviewer="Rule Checker (code)", score=score,
                            verdict="pass" if score >= 7 else "revise", issues=issues)
 
     async def follow_up(self, gaps: list[tuple[str, str]], tried: dict[tuple[str, str], list[str]]) -> list[ResearchQuestion]:

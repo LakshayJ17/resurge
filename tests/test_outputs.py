@@ -12,10 +12,24 @@ from pptx import Presentation
 
 import resurge.outputs as outputs
 from resurge.outputs import tables as T
-from resurge.outputs.charts import CHARTS, COMPETITOR_PALETTE, TARGET_COLOR, build_charts, entity_colors
-from resurge.outputs.html_report import CONTENT_SECURITY_POLICY, SCRIPT_HASH, render_html
+from resurge.outputs.charts import (
+    CHARTS,
+    COMPETITOR_PALETTE,
+    TARGET_COLOR,
+    build_charts,
+    entity_colors,
+)
+from resurge.outputs.html_report import (
+    CONTENT_SECURITY_POLICY,
+    SCRIPT_HASH,
+    render_html,
+)
 from resurge.outputs.pptx_builder import fit_paras, para
-from resurge.sample_report import HOSTILE_URLS, INJECTION_PAYLOADS, make_adversarial_report
+from resurge.sample_report import (
+    HOSTILE_URLS,
+    INJECTION_PAYLOADS,
+    make_adversarial_report,
+)
 from resurge.schemas import Insight, ResearchReport, Source
 
 try:
@@ -24,7 +38,7 @@ except ImportError:  # ``tests`` is not a package when collected by plain ``pyte
     from fixtures.sample_report import make_minimal_report, make_sample_report
 
 SECTION_IDS = [
-    "summary", "landscape", "features", "pricing", "positioning", "profiles", "swot", "market",
+    "summary", "landscape", "features", "pricing", "positioning", "profiles", "headtohead", "market",
     "recommendations", "risks", "battlecards", "changes", "quality", "sources", "facts",
 ]
 DEFAULT_KEYS = {"charts", "html", "ask", "pdf", "pptx", "json"}
@@ -61,7 +75,7 @@ def hostile_report() -> ResearchReport:
     report.facts[0].claim = "<script>alert('x')</script> " + long
     report.facts[0].source_urls = ["javascript:alert(1)", "https://ok.example.com/a"]
     report.sources.append(Source(url="javascript:alert(2)", domain="evil.example", title="<b>bold</b>"))
-    report.market.five_forces[0].force = long
+    report.head_to_head[0].verdict = long
     report.battlecards[0].why_we_win = [long] * 9
     report.changes_since_last_run = [f"Change {i}: {long}" for i in range(40)]
     return report
@@ -152,7 +166,7 @@ def test_pptx_full_deck(full: tuple) -> None:
     assert len(prs.slides) > 10
     all_text = "\n".join(t for slide in prs.slides for t in _slide_texts(slide)).lower()
     for title in ("Executive summary", "Competitive landscape", "Feature comparison", "Pricing",
-                  "Competitive positioning", "SWOT: Nimbus Notes", "Market dynamics", "Risk register",
+                  "Competitive positioning", "Atlas Docs vs Nimbus Notes", "Market dynamics", "Risk register",
                   "Battlecard: Atlas Docs", "Changes since last run", "Methodology & quality",
                   "Research organisation", "Sources"):
         assert title.lower() in all_text, title  # a slide title or its section label
@@ -324,7 +338,7 @@ def test_safe_url_allows_only_http() -> None:
     for url in HOSTILE_URLS + ("JaVaScRiPt:alert(1)", "//evil.example/x", "https:evil.example", "ftp://x.example/"):
         assert T.safe_url(url) is None, url
     assert T.safe_url("https://ok.example/a b") == "https://ok.example/a%20b"
-    assert T.domain_of("https://user:pw@www.evil.example:8443/x") == "evil.example"
+    assert T.site_label("https://user:pw@www.evil.example:8443/x") == "evil.example"
 
 
 def test_html_neutralises_injection(adversarial: tuple) -> None:

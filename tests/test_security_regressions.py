@@ -20,9 +20,27 @@ import pytest
 from resurge.tools import http as H
 
 try:
-    from tests.test_hosted import ORIGIN, PW, login, make_client, me, signup, start_analysis, wait_done  # noqa: F401
+    from tests.test_hosted import (  # noqa: F401
+        ORIGIN,
+        PW,
+        login,
+        make_client,
+        me,
+        signup,
+        start_analysis,
+        wait_done,
+    )
 except ImportError:  # pragma: no cover
-    from test_hosted import ORIGIN, PW, login, make_client, me, signup, start_analysis, wait_done  # noqa: F401
+    from test_hosted import (  # noqa: F401
+        ORIGIN,
+        PW,
+        login,
+        make_client,
+        me,
+        signup,
+        start_analysis,
+        wait_done,
+    )
 
 
 # =========================================================================== server-side fetching
@@ -555,11 +573,11 @@ def test_long_fields_do_not_stop_the_pdf(tmp_path):
 
 
 def test_page_names_never_collide_or_get_too_long():
-    from resurge.outputs.tables import slugify
+    from resurge.text import slugify
 
-    assert slugify("Atlas Docs") == "atlas-docs"
+    assert slugify("Atlas Docs", 60, unique=True) == "atlas-docs"
     names = ["Quill Workspace", "Quill Workspace!", "株式会社", "Русский", "x" * 300]
-    slugs = [slugify(n) for n in names]
+    slugs = [slugify(n, 60, unique=True) for n in names]
     assert len(set(slugs)) == len(slugs) and all(len(s) <= 67 for s in slugs)
 
 

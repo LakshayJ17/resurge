@@ -160,6 +160,6 @@ async def write_brief(llm, report: ResearchReport, kind: str) -> dict[str, Any]:
             problems.append("ask (questions worth asking) and avoid (claims not to make) are both required")
         return problems
 
-    out, _ = await llm.complete_json(role="report_writer", system=system, user=user, schema=BriefOut,
+    out, _ = await llm.complete_json(role="summary_writer", system=system, user=user, schema=BriefOut,
                                      agent="Meeting brief", temperature=0.3, max_attempts=3, validator=check)
     return finalize(out, report, kind, facts)

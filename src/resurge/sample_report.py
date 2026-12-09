@@ -11,7 +11,6 @@ import hashlib
 from datetime import datetime, timezone
 
 from resurge.schemas import (
-    SWOT,
     AgentInfo,
     Battlecard,
     Competitor,
@@ -20,7 +19,7 @@ from resurge.schemas import (
     Fact,
     FeatureCell,
     FeatureMatrix,
-    ForceRating,
+    HeadToHead,
     Insight,
     Lesson,
     MarketAnalysis,
@@ -404,48 +403,25 @@ def _feature_matrix() -> FeatureMatrix:
     return FeatureMatrix(features=features, competitors=[ATLAS, QUILL, SPROUT], cells=cells)
 
 
-def _swots() -> list[SWOT]:
+def _head_to_head() -> list[HeadToHead]:
     return [
-        SWOT(
-            subject=TARGET,
-            strengths=[
-                _ins("Fastest note capture on mobile in hands-on testing.", inferred=True, confidence=0.6),
-                _ins("Priced below Atlas Docs and Quill at every paid tier.", "atlas_price_team", "quill_price_plus",
-                     inferred=True, confidence=0.7),
-            ],
-            weaknesses=[
-                _ins("No SAML SSO, which blocks regulated buyers.", "atlas_sso", inferred=True, confidence=0.65),
-                _ins("Small integration catalogue compared with incumbents.", inferred=True, confidence=0.55),
-            ],
-            opportunities=[
-                _ins("Atlas Docs gates SSO behind Enterprise; offering it on Business wins mid-market teams.",
-                     "atlas_sso"),
-                _ins("Quill users struggle with permissions, so simple sharing is a wedge.", "quill_sentiment"),
-                _ins("Open-source buyers want self-hosting; a hosted EU option can capture them.", "sprout_selfhost"),
-            ],
-            threats=[
-                _ins("Atlas Docs bundled AI into every paid plan, resetting price expectations.", "atlas_ai"),
-                _ins("Quill Workspace is moving upmarket with an Enterprise tier.", "quill_enterprise", "quill_hiring"),
-            ],
+        HeadToHead(
+            competitor=ATLAS,
+            they_win=[_ins("Governance features win regulated enterprises.", "atlas_sso", "atlas_customers"),
+                      _ins("AI is bundled into every paid plan.", "atlas_ai")],
+            we_win=[_ins("Priced below Atlas Docs at every paid tier.", "atlas_price_team", inferred=True,
+                         confidence=0.7),
+                    _ins("Faster on very large workspaces, where Atlas users complain of slowness.", "atlas_sentiment")],
+            verdict="Regulated enterprises should pick Atlas Docs; cost-conscious mid-market teams should pick "
+                    "Nimbus Notes.",
         ),
-        SWOT(
-            subject=ATLAS,
-            strengths=[_ins("Governance features win regulated enterprises.", "atlas_sso", "atlas_customers"),
-                       _ins("Strong balance sheet after a $120M Series D.", "atlas_funding")],
-            weaknesses=[_ins("Slow on very large workspaces.", "atlas_sentiment"),
-                        _ins("Most expensive paid tiers.", "atlas_price_business")],
-            opportunities=[_ins("Cross-sell AI to the installed base.", "atlas_ai")],
-            threats=[_ins("Open-source wikis undercut on price.", "sprout_price_cloud", inferred=True,
-                          confidence=0.6)],
-        ),
-        SWOT(
-            subject=QUILL,
-            strengths=[_ins("Product-led growth engine via templates.", "quill_gtm"),
-                       _ins("Most extensible API.", "quill_api")],
-            weaknesses=[_ins("Permission complexity.", "quill_sentiment")],
-            opportunities=[_ins("Enterprise tier opens larger contracts.", "quill_enterprise")],
-            threats=[_ins("Atlas Docs' bundled AI erodes the AI add-on revenue.", "atlas_ai", inferred=True,
-                          confidence=0.65)],
+        HeadToHead(
+            competitor=QUILL,
+            they_win=[_ins("Most extensible API.", "quill_api"),
+                      _ins("Product-led growth engine via templates.", "quill_gtm")],
+            we_win=[_ins("Simple sharing, where Quill users struggle with permissions.", "quill_sentiment")],
+            verdict="Teams that build on an API should pick Quill Workspace; teams that want simple sharing should "
+                    "pick Nimbus Notes.",
         ),
     ]
 
@@ -558,52 +534,31 @@ def _sources() -> list[Source]:
 
 
 def _reviews() -> list[StageReview]:
-    qa = f"qa_lead@{GEMINI}"
+    qa = f"reviewer@{GEMINI}"
     return [
         StageReview(stage="planning", reviewer=qa, score=9.0, verdict="pass", created_at=CREATED_AT),
         StageReview(stage="research", reviewer=qa, score=7.2, verdict="revise", attempt=1,
                     issues=["No customer-sentiment sources for Sprout Wiki", "Pricing for Quill Pro missing"],
                     suggestions=["Search review sites and community forums"], created_at=CREATED_AT),
         StageReview(stage="research", reviewer=qa, score=8.4, verdict="pass", attempt=2, created_at=CREATED_AT),
-        StageReview(stage="verification", reviewer="deterministic", score=8.8, verdict="pass",
+        StageReview(stage="verification", reviewer="Rule Checker (code)", score=8.8, verdict="pass",
                     issues=["2 facts still pending verification"], created_at=CREATED_AT),
         StageReview(stage="analysis", reviewer=qa, score=8.1, verdict="pass",
                     suggestions=["Back positioning scores with pricing facts"], created_at=CREATED_AT),
-        StageReview(stage="risk", reviewer=f"risk_officer@{CEREBRAS}", score=7.9, verdict="pass",
+        StageReview(stage="risk", reviewer=f"risk_analyst@{CEREBRAS}", score=7.9, verdict="pass",
                     created_at=CREATED_AT),
         StageReview(stage="reporting", reviewer=qa, score=8.6, verdict="pass", created_at=CREATED_AT),
     ]
 
 
 def _org_chart() -> list[AgentInfo]:
-    rows = [
-        ("ceo", "Chief Executive Agent", "Executive Office", "Runs intake, sets the brief and signs off the report.",
-         [GROQ]),
-        ("planner", "Research Planner", "Strategy & Planning",
-         "Turns the brief into competitors, dimensions and questions.", [MISTRAL]),
-        ("web_researcher", "Web Researcher", "Research", "Finds and reads official sites and documentation.",
-         [GROQ]),
-        ("news_researcher", "News & Funding Researcher", "Research", "Tracks launches, funding and partnerships.",
-         [GROQ, GEMINI]),
-        ("community_researcher", "Community & Reviews Researcher", "Research",
-         "Mines reviews, forums and social posts for sentiment.", [GEMINI]),
-        ("fact_checker", "Fact Checker", "Validation", "Verifies every claim against its quoted evidence.",
-         [GEMINI]),
-        ("grounding_auditor", "Grounding Auditor", "Validation",
-         "Deterministically checks that quotes appear in the source text.", ["deterministic"]),
-        ("analyst", "Competitive Analyst", "Analysis", "Builds profiles, feature matrix and SWOTs.", [GROQ]),
-        ("strategist", "Strategy Lead", "Analysis", "Derives positioning, white space and recommendations.",
-         [CEREBRAS]),
-        ("risk_officer", "Chief Risk Officer", "Risk", "Maintains the risk register and mitigations.", [CEREBRAS]),
-        ("report_writer", "Report Writer", "Design & Communications",
-         "Writes the executive summary and battlecards.", [DEEPSEEK]),
-        ("designer", "Information Designer", "Design & Communications",
-         "Renders the report page, PDF, deck and Markdown deliverables.", ["deterministic"]),
-        ("qa_lead", "QA Lead", "Quality & Learning", "Reviews every stage and requests revisions.", [GEMINI]),
-        ("learning_officer", "Learning Officer", "Quality & Learning",
-         "Distils lessons from each run into reusable playbooks.", [GROQ]),
-    ]
-    return [AgentInfo(key=k, title=t, department=d, mission=m, models_used=models) for k, t, d, m, models in rows]
+    """The real org chart, with fictional model assignments."""
+    from resurge.agents.org import ORG
+
+    pool = [GROQ, GEMINI, CEREBRAS, DEEPSEEK]
+    return [AgentInfo(key=p.key, title=p.title, department=p.department, mission=p.mission,
+                      models_used=[pool[i % len(pool)]] if p.role else ["deterministic (code)"])
+            for i, p in enumerate(ORG.values())]
 
 
 def _metrics(facts: list[Fact]) -> RunMetrics:
@@ -612,15 +567,15 @@ def _metrics(facts: list[Fact]) -> RunMetrics:
     rejected = sum(1 for f in facts if f.status in ("unsupported", "contradicted", "rejected"))
     usage = [
         ModelUsage(model_id=GROQ, calls=168, failures=4, cache_hits=41, tokens_in=612_000, tokens_out=98_400,
-                   latency_ms_total=168 * 820, roles=["web_researcher", "news_researcher", "analyst", "ceo"]),
+                   latency_ms_total=168 * 820, roles=["researcher_product", "researcher_market", "profile_writer", "summary_writer"]),
         ModelUsage(model_id=GEMINI, calls=121, failures=2, cache_hits=30, tokens_in=402_000, tokens_out=71_200,
-                   latency_ms_total=121 * 640, roles=["fact_checker", "qa_lead", "community_researcher"]),
+                   latency_ms_total=121 * 640, roles=["fact_checker", "reviewer", "researcher_voice"]),
         ModelUsage(model_id=CEREBRAS, calls=64, failures=1, cache_hits=14, tokens_in=171_000, tokens_out=25_800,
-                   latency_ms_total=64 * 410, roles=["strategist", "risk_officer"]),
+                   latency_ms_total=64 * 410, roles=["strategy_analyst", "risk_analyst"]),
         ModelUsage(model_id=DEEPSEEK, calls=42, failures=2, cache_hits=8, tokens_in=77_000, tokens_out=14_100,
-                   latency_ms_total=42 * 1900, roles=["report_writer"]),
+                   latency_ms_total=42 * 1900, roles=["battlecard_writer"]),
         ModelUsage(model_id=MISTRAL, calls=17, failures=0, cache_hits=3, tokens_in=22_000, tokens_out=5_000,
-                   latency_ms_total=17 * 700, roles=["planner"]),
+                   latency_ms_total=17 * 700, roles=["research_planner"]),
     ]
     return RunMetrics(
         llm_calls=sum(u.calls for u in usage),
@@ -731,7 +686,7 @@ def make_sample_report() -> ResearchReport:
         ),
         profiles=_profiles(),
         feature_matrix=_feature_matrix(),
-        swots=_swots(),
+        head_to_head=_head_to_head(),
         positioning=PositioningMap(
             x_axis="Price (low to high)",
             y_axis="Breadth of offering (narrow to broad)",
@@ -758,18 +713,6 @@ def make_sample_report() -> ResearchReport:
                 _ins("Open-source, self-hostable tools are gaining developer mindshare.", "sprout_stars"),
                 _ins("Buyers increasingly compare total cost per seat, including AI add-ons.", inferred=True,
                      confidence=0.6),
-            ],
-            five_forces=[
-                ForceRating(force="Competitive rivalry", rating=5,
-                            rationale="Three well-funded vendors chasing the same mid-market teams."),
-                ForceRating(force="Threat of new entrants", rating=4,
-                            rationale="LLM APIs and open-source editors lower the barrier to entry."),
-                ForceRating(force="Bargaining power of buyers", rating=4,
-                            rationale="Low switching costs and transparent self-serve pricing."),
-                ForceRating(force="Threat of substitutes", rating=3,
-                            rationale="Generic office suites and chat tools cover basic needs."),
-                ForceRating(force="Bargaining power of suppliers", rating=2,
-                            rationale="Many interchangeable LLM and cloud providers."),
             ],
             white_space=[
                 _ins("A mid-market plan with SSO and AI included, priced between Quill Pro and Atlas Business.",
@@ -805,11 +748,11 @@ def make_sample_report() -> ResearchReport:
         metrics=_metrics(facts),
         org_chart=_org_chart(),
         lessons_applied=[
-            Lesson(id="L-001", role="web_researcher", text="Prefer official pricing pages over review sites for "
+            Lesson(id="L-001", role="researcher_product", text="Prefer official pricing pages over review sites for "
                    "list prices.", helpful=4, source_run="run-2026-10-01-nimbus"),
             Lesson(id="L-002", role="fact_checker", text="Reject quotes shorter than eight words; they ground too "
                    "easily.", helpful=2, source_run="run-2026-10-15-nimbus"),
-            Lesson(id="L-003", role="strategist", text="Mark positioning scores as inferred unless backed by a "
+            Lesson(id="L-003", role="strategy_analyst", text="Mark positioning scores as inferred unless backed by a "
                    "pricing fact.", helpful=3, harmful=1),
         ],
         methodology=(
@@ -906,9 +849,9 @@ def make_adversarial_report() -> ResearchReport:
     card.why_we_win = [md_link, script, formula]
     card.objections[0].objection = formula
     card.pricing_talk_track = js_url
-    report.swots[0].strengths[0].text = cmd
+    report.head_to_head[0].they_win[0].text = cmd
     report.market.trends[0].text = script
-    report.market.five_forces[0].force = formula
+    report.head_to_head[0].verdict = formula
     report.org_chart[0].title = formula
     report.org_chart[0].models_used = [cmd, "model|pipe`tick"]
     report.reviews[1].issues = [script, formula]

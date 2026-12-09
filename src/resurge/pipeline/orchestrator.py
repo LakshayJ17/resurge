@@ -1,15 +1,20 @@
-"""The COO: runs the Resurge company end-to-end with quality gates.
+"""The Coordinator: runs the Resurge company end-to-end with quality gates.
 
 The stages run as a LangGraph state graph (``pipeline.graph``) that is saved after every step, so a run interrupted by
 a restart resumes where it stopped. Each stage is isolated: a failure degrades the deliverable instead of killing the
 run, and every degradation is recorded as a risk.
 
- 1 Intake ............ Chief of Staff        6 Gap closing ...... Strategist + Research + QA
- 2 Competitive set ... Market Scout          7 Analysis ......... Data + Strategy Analysts
- 3 Knowledge reuse ... KB (incremental runs) 8 QA gate ......... QA Reviewer (+ revision loop)
- 4 Research plan ..... Research Strategist   9 Risk register .... Chief Risk Officer
- 5 Research + verify . 4 researchers, Validation Engine, Fact Checker
-10 Enablement + exec summary ... Writer, CEO   11 Publish ... Publishing Desk   12 Retrospective ... L&D
+ 1 Intake .......... Brief Writer, Feedback Reader
+ 2 Competitors ..... Competitor Finder
+ 3 Research plan ... Research Planner
+ 4 Research ........ 4 researchers, Security Screener, Rule Checker, Fact Checker (+ gap round: Research Planner)
+ 5 Profiles ........ Profile Writer
+ 6 Analysis ........ Strategy Analyst, checked by the Reviewer (+ one revision)
+ 7 Risks and cards . Risk Analyst, Battlecard Writer, checked by the Reviewer (+ one revision)
+ 8 Summary ......... Summary Writer
+ 9 Publish ......... Publisher
+10 Learning ........ Run Reviewer
+Budget Keeper and Model Router (both code) work throughout.
 """
 
 from __future__ import annotations
@@ -24,18 +29,26 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 
 from ..agents.analysis import profile_digest
-from ..agents.communications import methodology_text
-from ..agents.executive import ChiefOfStaff
+from ..agents.checking import citation_checks, facts_for_review
+from ..agents.intake import BriefWriter
 from ..agents.learning import compute_scorecard
 from ..agents.org import ORG
-from ..agents.quality import citation_checks, facts_for_review
-from ..agents.strategy import MarketScout
+from ..agents.planning import CompetitorFinder
+from ..agents.writing import methodology_text
 from ..budget import Budget, BudgetExceeded
 from ..config import Settings, load_settings
-from ..events import ANALYSIS, COMMS, EXEC, FINANCE, INFRA, Event, EventBus
+from ..events import ANALYSIS, OPS, WRITING, Event, EventBus
 from ..llm import LLMGateway, Registry
 from ..schemas import (
-    AgentInfo, Competitor, Depth, Fact, Lesson, ResearchBrief, ResearchReport, Source, StageReview,
+    AgentInfo,
+    Competitor,
+    Depth,
+    Fact,
+    Lesson,
+    ResearchBrief,
+    ResearchReport,
+    Source,
+    StageReview,
 )
 from ..storage import Storage
 from ..text import slugify, tokenize, truncate
@@ -100,12 +113,12 @@ class ResurgeCompany:
             self.storage.update_run(run_id, status="running", error=None)
         else:
             self.storage.create_run(run_id, brief.target, brief.model_dump(mode="json"))
-            events.emit(EXEC, "COO", "start", f"Engagement opened: {brief.target} ({brief.depth.value})", run_id=run_id)
+            events.emit(OPS, "Coordinator", "start", f"Engagement opened: {brief.target} ({brief.depth.value})", run_id=run_id)
             lim = budget.limits
-            events.emit(FINANCE, ORG["cfo"].title, "info",
+            events.emit(OPS, ORG["budget_keeper"].title, "info",
                         f"Budget approved: up to {lim.llm_calls} LLM calls, {lim.searches} searches and {lim.pages} "
                         "pages. Spend: $0 (free tiers + cache)")
-        events.emit(INFRA, ORG["cto"].title, "info",
+        events.emit(OPS, ORG["model_router"].title, "info",
                     f"{len(llm.active)} providers online ({', '.join(sorted(llm.active))}), "
                     f"{sum(1 for m in registry.models.values() if m.provider in llm.active)} models routable")
         eng = graph.Engagement(self, ctx, out_dir=out_dir, formats=formats, reuse_days=reuse_days, publish=publish,
@@ -114,12 +127,12 @@ class ResurgeCompany:
             report, new_lessons, artifacts, final_dir = await graph.run_engagement(eng, db)
         except (asyncio.CancelledError, KeyboardInterrupt):
             self.storage.update_run(run_id, status="cancelled", error="interrupted", finished_at=time.time())
-            events.emit(EXEC, "COO", "warn", "Engagement interrupted - it can resume from its last finished step")
+            events.emit(OPS, "Coordinator", "warn", "Engagement interrupted - it can resume from its last finished step")
             raise
         except Exception as e:
             self.storage.update_run(run_id, status="failed", error=str(e)[:500], finished_at=time.time())
             log.warning("engagement %s failed: %s: %s", run_id, type(e).__name__, str(e)[:500])
-            events.emit(EXEC, "COO", "error", f"Engagement failed ({type(e).__name__})")  # details: server log only
+            events.emit(OPS, "Coordinator", "error", f"Engagement failed ({type(e).__name__})")  # details: server log only
             raise
         finally:
             await llm.aclose()
@@ -140,25 +153,25 @@ class ResurgeCompany:
                          llm=llm, search=self._search_router(), fetcher=PageFetcher(cache=cache), events=events,
                          budget=budget)
         try:
-            await ChiefOfStaff(ctx).intake()
-            return await MarketScout(ctx).discover(max(1, brief.max_competitors))
+            await BriefWriter(ctx).intake()
+            return await CompetitorFinder(ctx).discover(max(1, brief.max_competitors))
         finally:
             await llm.aclose()
 
     async def _stage(self, ctx: RunContext, name: str, dept: str, fn: Callable[[], Awaitable[Any]],
                      required: bool = False) -> Any:
         t0 = time.time()
-        ctx.events.emit(dept, "COO", "stage", f"▶ {name}")
+        ctx.events.emit(dept, "Coordinator", "stage", f"▶ {name}")
         try:
             return await fn()
         except BudgetExceeded as e:
             ctx.errors.append(f"{name}: budget exhausted")
-            ctx.events.emit(FINANCE, ORG["cfo"].title, "warn", f"{name}: {e} - delivering with what we have")
+            ctx.events.emit(OPS, ORG["budget_keeper"].title, "warn", f"{name}: {e} - delivering with what we have")
             if required:
                 raise
         except Exception as e:  # noqa: BLE001
             ctx.errors.append(f"{name}: {truncate(str(e), 300)}")
-            ctx.events.emit(dept, "COO", "error", f"{name} failed: {truncate(str(e), 200)}")
+            ctx.events.emit(dept, "Coordinator", "error", f"{name} failed: {truncate(str(e), 200)}")
             if required:
                 raise
         finally:
@@ -181,7 +194,7 @@ class ResurgeCompany:
     def _research_review(self, ctx: RunContext, stage: str) -> StageReview:
         facts = list(ctx.facts.values())
         if not facts:
-            return StageReview(stage=stage, reviewer="Validation Engine (deterministic)", score=0, verdict="fail",
+            return StageReview(stage=stage, reviewer="Rule Checker (code)", score=0, verdict="fail",
                                issues=["no facts extracted"])
         grounded = sum(f.grounded for f in facts) / len(facts)
         usable = sum(f.is_usable for f in facts) / len(facts)
@@ -191,7 +204,7 @@ class ResurgeCompany:
         score = round(10 * (0.35 * grounded + 0.35 * usable + 0.3 * coverage), 1)
         issues = [f"grounding {grounded:.0%}, verified-usable {usable:.0%}, coverage {coverage:.0%}"]
         issues += [f"empty: {s}/{d}" for s, row in cov.items() for d, n in row.items() if n == 0][:8]
-        return StageReview(stage=stage, reviewer="Validation Engine (deterministic)", score=score,
+        return StageReview(stage=stage, reviewer="Rule Checker (code)", score=score,
                            verdict="pass" if score >= 6 else "revise", issues=issues)
 
     def _analysis_for_review(self, ctx, profiles, matrix, h2h, positioning, market, recs, usable):
@@ -283,7 +296,7 @@ class ResurgeCompany:
             models = [u.model_id for u in usage if p.role and p.role in u.roles and (u.calls or u.cache_hits)]
             if not p.role:
                 models = ["deterministic (code)"]
-            elif p.key == "security_officer":
+            elif p.key == "security_screener":
                 models = ["deterministic (code)"] + models  # Prompt Guard is an optional second opinion
             out.append(AgentInfo(key=p.key, title=p.title, department=p.department, mission=p.mission,
                                  models_used=models))
@@ -307,12 +320,12 @@ class ResurgeCompany:
                 ctx.errors.append(f"chat index unavailable: {type(e).__name__}")
             return
         if not rag.available():
-            ctx.events.emit(COMMS, ORG["publisher"].title, "info",
+            ctx.events.emit(WRITING, ORG["publisher"].title, "info",
                             "Chat index skipped (install the 'rag' extra to ask questions about this run)")
             return
         try:
             stats = await asyncio.to_thread(rag.index_run, self.settings, report, ctx.storage)
-            ctx.events.emit(COMMS, ORG["publisher"].title, "info",
+            ctx.events.emit(WRITING, ORG["publisher"].title, "info",
                             f"Chat index ready: {stats.get('chunks', 0)} passages ({stats.get('backend', '?')})")
         except Exception as e:  # noqa: BLE001 - chat is a bonus, never fail the run over it
             ctx.errors.append(f"chat index: {type(e).__name__}: {e}")
@@ -324,10 +337,10 @@ class ResurgeCompany:
         for k, v in artifacts.items():
             if k.endswith("_error"):  # the error text can name server paths: the exception type is enough here
                 log.warning("publishing %s failed: %s", k.removesuffix("_error"), v)
-                ctx.events.emit(COMMS, ORG["publisher"].title, "warn",
+                ctx.events.emit(WRITING, ORG["publisher"].title, "warn",
                                 f"Could not build the {k.removesuffix('_error')} file ({str(v).split(':', 1)[0][:40]})")
             else:
-                ctx.events.emit(COMMS, ORG["publisher"].title, "info", f"{k}: {v}")
+                ctx.events.emit(WRITING, ORG["publisher"].title, "info", f"{k}: {v}")
         return artifacts
 
 

@@ -77,19 +77,41 @@ def tokenize(text: str) -> list[str]:
     return out
 
 
-def slugify(text: str, max_len: int = 48) -> str:
-    folded = unicodedata.normalize("NFKD", text or "").encode("ascii", "ignore").decode("ascii")
+def slugify(text: object, max_len: int = 48, *, unique: bool = False, fallback: str = "item") -> str:
+    """Lower-case ASCII slug ("Société Générale" -> "societe-generale"); a non-Latin name gets a stable hash.
+
+    ``unique=True`` (page anchors, file names): a name that loses characters on the way ("Quill Workspace!") or is
+    longer than ``max_len`` gets a short hash of the full name, so two different names never share a slug."""
+    raw = " ".join(str(text or "").split())
+    folded = unicodedata.normalize("NFKD", raw).encode("ascii", "ignore").decode("ascii")
     s = re.sub(r"[^a-z0-9]+", "-", folded.lower()).strip("-")
-    if not s and text:  # non-Latin names (日本語, Русский): stable hash instead of a generic "item"
-        s = "x" + short_hash(text, n=8)
-    return s[:max_len] or "item"
+    if unique:
+        if raw and (s != re.sub(r"\s+", "-", raw.lower()) or len(s) > max_len):
+            return f"{(s or fallback)[:max_len].rstrip('-')}-{hashlib.sha1(raw.encode('utf-8')).hexdigest()[:6]}"
+        return s or fallback
+    if not s and raw:  # non-Latin names (日本語, Русский): stable hash instead of a generic "item"
+        s = "x" + short_hash(raw, n=8)
+    return s[:max_len] or fallback
 
 
-def truncate(text: str, n: int) -> str:
+def truncate(text: str, n: int, *, words: bool = False, ellipsis: str = "...") -> str:
+    """``text`` cut to at most ``n`` characters, ending in ``ellipsis``. ``words=True`` backs off to the last space
+    (unless that wastes too much) and drops trailing punctuation, for text people read."""
     text = text or ""
+    if n <= 0:
+        return ""
     if len(text) <= n:
         return text
-    return text[: n - 3].rstrip() + "..." if n > 3 else text[: max(0, n)]
+    if n <= len(ellipsis):
+        return ellipsis[:n] if words else text[:n]
+    cut = text[: n - len(ellipsis)]
+    if not words:
+        return cut.rstrip() + ellipsis
+    if text[len(cut)] != " ":  # mid-word: back off to the last space
+        space = cut.rfind(" ")
+        if space >= int(n * 0.6):
+            cut = cut[:space]
+    return cut.rstrip(" ,;:.-\u2013\u2014(/") + ellipsis
 
 
 # --------------------------------------------------------------------------- #

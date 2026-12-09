@@ -2,7 +2,7 @@
 
 **Free, multi-agent company research where every finding is tied to a source and checked by a second model.**
 
-Give Resurge a company name or website. A team of 23 AI agents researches the company and its market on the public
+Give Resurge a company name or website. A team of 17 AI agents researches the company and its market on the public
 web, verifies every claim against its source, and delivers a one-page report, a PDF, a slide deck, a chat that answers
 follow-up questions from the research, and a one-page brief for the meeting you are preparing for: a stakeholder
 update, a manager review, an investor conversation, a client call or a job interview. It runs entirely on free model
@@ -20,8 +20,10 @@ resurge run "Notion" --competitors "Coda,ClickUp,Confluence"
   the page, then a model from a different family re-reads the source. Claims that fail never reach the report.
 - **Costs nothing to run.** Calls are routed across the free tiers of Groq, Google AI Studio, OpenRouter, Mistral,
   NVIDIA NIM, Cloudflare and Cerebras, or a local Ollama model, with quota tracking, automatic failover and caching.
-- **Organised like a consulting firm.** 23 agents in 10 departments (strategy, research, quality assurance, analysis,
-  risk, communications and more) hand work to each other through validated contracts.
+- **A team with one job each.** 21 agents in 8 departments, one per stage of a run (intake, planning, research,
+  checking, analysis, writing, learning, operations): 17 use AI and 4 are plain code. Each title says what the agent
+  does (Brief Writer, Competitor Finder, Fact Checker, Battlecard Writer...), and they hand work to each other
+  through validated contracts.
 - **Built for decisions.** Pricing and cost by team size, a feature matrix, head-to-head comparisons, a positioning
   map, a risk register, sales battlecards and an action plan with first steps and owners.
 - **Ready for the meeting.** Pick the meeting and get one page to walk in with: an opener, talking points, numbers
@@ -76,25 +78,29 @@ flowchart LR
   I -. "lessons for the next run" .-> C
 ```
 
-1. **Brief and competitive set.** The Chief of Staff turns the request into a brief. A website you give decides
+1. **Brief and competitive set.** The Brief Writer turns the request into a brief. A website you give decides
    which business it is: its homepage (including how the site describes itself) is read first, the name it uses for
-   itself replaces a name guessed from the address, and results about namesakes are dropped. The Market Scout finds
+   itself replaces a name guessed from the address, and results about namesakes are dropped. The Competitor Finder finds
    the main competitors, or resolves the websites of the ones you name; if there are none, the report covers the
    company alone.
-2. **Research.** The Research Strategist plans questions per company and topic. Four specialist researchers search,
+2. **Research.** The Research Planner plans questions per company and topic. Four specialist researchers search,
    fetch pages politely and extract claims, each with a verbatim quote from its source. A few searches are held back
    for a gap round on every depth: topics still without a verified fact are researched once more, the company's own
    first.
-3. **Verification.** Code rejects any quote that isn't on the page. A Fact Checker from a different model family
+3. **Verification.** The Security Screener removes hidden instructions from every page, the Rule Checker (code) rejects
+   any quote that isn't on the page, and a Fact Checker from a different model family
    re-reads the source, and each surviving fact gets a confidence score.
-4. **Analysis.** Analysts build profiles, pricing tables, the feature matrix, head-to-head comparisons and an action
-   plan from verified facts only. A QA Reviewer scores the work and sends weak sections back.
-5. **Delivery.** The Risk Office, Enablement Writer and CEO add the risk register, battlecards and executive summary.
-   The QA Reviewer checks the risks and battlecards too (on standard and deep it sends weak ones back once).
-   The Publishing Desk builds every format and indexes the run for chat.
-6. **Learning.** A retrospective turns this run's failures into lessons and updates model and source reputations.
+4. **Analysis.** The Profile Writer builds one profile per company; the Strategy Analyst builds the feature matrix,
+   head-to-head comparisons and an action plan, from verified facts only. The Reviewer scores the work and sends weak
+   sections back.
+5. **Delivery.** The Risk Analyst writes the risk register. The Battlecard Writer turns the head-to-head into sales
+   battlecards (it reuses who wins where instead of writing it a second time, and adds objections, landmine questions
+   and a pricing talk track). The Reviewer checks the risks and battlecards too (on standard and deep it sends weak
+   ones back once). The Summary Writer writes the executive summary, and the Publisher builds every format and
+   indexes the run for chat.
+6. **Learning.** The Run Reviewer turns this run's failures into lessons and updates model and source reputations.
 7. **Your feedback.** On the website you can rate each report (thumbs up or down, with reasons). Before your next
-   analysis the Client Success Manager turns your own ratings into a few preferences for the writers, such as
+   analysis the Feedback Reader turns your own ratings into a few preferences for the writers, such as
    "more pricing detail" or "shorter". They change emphasis and length only, never the facts or the checks.
 
 ## What you get

@@ -71,7 +71,7 @@ const CHAPTERS: Chapter[] = [
 
 const STEPS = [
   { title: "Type a company", text: "A name or a website. Its competitors are found for you. If it has none, the report covers the company alone." },
-  { title: "The agents get to work", text: "Twenty-three of them read public pages and check every fact. You can close the tab." },
+  { title: "The agents get to work", text: "Seventeen of them read public pages and check every fact. You can close the tab." },
   { title: "Read, download, ask", text: "A report, PDF, slides and a chat, in about 10 to 20 minutes." },
 ];
 
@@ -138,7 +138,7 @@ export default function Landing() {
       </header>
 
       <ul className="ed-stats" aria-label="At a glance" data-reveal>
-        <li><b>23</b>AI agents</li>
+        <li><b>17</b>AI agents</li>
         <li><b>2</b>checks per fact</li>
         <li><b>$0</b>to run</li>
         <li><b>15 min</b>for a quick report</li>

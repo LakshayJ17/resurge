@@ -23,18 +23,32 @@ from typing import Any
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from markupsafe import Markup
 
-from resurge.outputs.charts import CELL_STATUS, CHART_TITLES, FACT_STATUS, color_for, entity_colors
+from resurge.outputs.charts import (
+    CELL_STATUS,
+    CHART_TITLES,
+    FACT_STATUS,
+    color_for,
+    entity_colors,
+)
+from resurge.outputs.investors import investor_table
+from resurge.outputs.stats import (
+    SOURCE_TYPE_LABELS,
+    by_the_numbers,
+    evidence_by_company,
+    feature_counts,
+    quadrant,
+    voice_of_customer,
+)
 from resurge.outputs.tables import (
-    USABLE_STATUSES,
     QUALITY_TILE_KEYS,
     RISK_CATEGORY_LABELS,
+    USABLE_STATUSES,
     clamp_int,
     clip,
     compact_number,
     competitor_names,
     departments,
     display_name,
-    domain_of,
     fact_index,
     facts_table,
     fmt_date,
@@ -47,13 +61,13 @@ from resurge.outputs.tables import (
     metrics_by_key,
     one_line,
     pct,
-    price_text,
     pretty_dimension,
+    price_text,
     risk_band,
     risk_labels,
     risk_score,
     safe_url,
-    slugify,
+    site_label,
     sorted_recommendations,
     sorted_risks,
     sorted_sources,
@@ -62,17 +76,9 @@ from resurge.outputs.tables import (
     threat_label,
     verification_stats,
 )
-from resurge.outputs.stats import (
-    SOURCE_TYPE_LABELS,
-    by_the_numbers,
-    evidence_by_company,
-    feature_counts,
-    quadrant,
-    voice_of_customer,
-)
-from resurge.outputs.investors import investor_table
 from resurge.outputs.views import price_summary, timeline
 from resurge.schemas import ResearchReport, best_battlecards
+from resurge.text import slugify
 
 TEMPLATE_DIR = Path(__file__).parent / "templates"
 TEMPLATE_NAME = "report.html.j2"
@@ -118,7 +124,6 @@ SECTION_LABELS: dict[str, str] = {
     "positioning": "Positioning",
     "profiles": "Competitors",
     "headtohead": "Head to head",
-    "swot": "SWOT",
     "market": "Market",
     "recommendations": "Action plan",
     "risks": "Risks",
@@ -137,7 +142,7 @@ def anchor(fact_id: str) -> Markup:
     text = one_line(fact_id)
     if text and all(ch.isalnum() or ch in "-_" for ch in text):
         return Markup(text)
-    return Markup("fact-" + slugify(text, "unknown"))
+    return Markup("fact-" + slugify(text, 60, unique=True, fallback="unknown"))
 
 
 def conf_class(value: float | None) -> str:
@@ -171,7 +176,7 @@ def _environment() -> Environment:
         dim=pretty_dimension,
         clip=clip,
         url=safe_url,
-        domain=domain_of,
+        domain=site_label,
         anchor=anchor,
         conf_class=conf_class,
         threat_label=threat_label,
@@ -205,7 +210,7 @@ def _context(report: ResearchReport, charts: Mapping[str, Path | str] | None) ->
         website = (profile.website if profile and profile.website else None) or (comp.website if comp else None)
         landscape.append({
             "name": name,
-            "anchor": "profile-" + slugify(name),
+            "anchor": "profile-" + slugify(name, 60, unique=True),
             "has_profile": profile is not None,
             "color": color(name),
             "category": one_line((profile.category if profile and profile.category else None)
@@ -254,7 +259,7 @@ def _context(report: ResearchReport, charts: Mapping[str, Path | str] | None) ->
             "anchor": anchor(str(fid)),
             "status": FACT_STATUS.get(facts[str(fid)].status, FACT_STATUS["pending"]),
             "dimension": pretty_dimension(facts[str(fid)].dimension),
-            "links": [(u, domain_of(u) or u) for u in (safe_url(x) for x in facts[str(fid)].source_urls) if u],
+            "links": [(u, site_label(u) or u) for u in (safe_url(x) for x in facts[str(fid)].source_urls) if u],
         }
         for fid in order
         if str(fid) in facts
@@ -278,8 +283,7 @@ def _context(report: ResearchReport, charts: Mapping[str, Path | str] | None) ->
         "positioning": len(report.positioning.points) >= 1,
         "profiles": bool(report.profiles),
         "headtohead": bool(report.head_to_head),
-        "swot": bool(report.swots),
-        "market": bool(market.summary or market.trends or market.five_forces),
+        "market": bool(market.summary or market.trends),
         "recommendations": bool(report.recommendations or market.white_space),
         "risks": bool(report.risks),
         "battlecards": bool(report.battlecards),
@@ -313,7 +317,7 @@ def _context(report: ResearchReport, charts: Mapping[str, Path | str] | None) ->
         "landscape": landscape,
         "matrix": {"companies": companies, "rows": matrix_rows},
         "cell_status": CELL_STATUS,
-        "profiles": [{"p": p, "anchor": "profile-" + slugify(p.name), "color": color(p.name)}
+        "profiles": [{"p": p, "anchor": "profile-" + slugify(p.name, 60, unique=True), "color": color(p.name)}
                      for p in report.profiles],
         "recommendations": sorted_recommendations(report),
         "battlecards": best_battlecards(report.battlecards),
@@ -370,7 +374,7 @@ def _graphics(report: ResearchReport, facts: Mapping[str, Any], color: Any) -> d
                 topics[pretty_dimension(f.dimension)] = topics.get(pretty_dimension(f.dimension), 0) + 1
         top_topic = max(topics.values(), default=0)
         scorecard.append({
-            "name": display_name(p.name), "anchor": "profile-" + slugify(p.name), "color": color(p.name),
+            "name": display_name(p.name), "anchor": "profile-" + slugify(p.name, 60, unique=True), "color": color(p.name),
             "is_target": is_target(p.name, report),
             "threat": clamp_int(p.threat_level, 1, 5) if p.threat_level is not None else None,
             "caps": cap["yes"] if cap else None, "caps_partial": cap["partial"] if cap else 0, "caps_total": n_caps,

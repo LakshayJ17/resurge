@@ -9,7 +9,6 @@ tolerates a report whose optional sections are empty.
 
 from __future__ import annotations
 
-import hashlib
 import re
 import textwrap
 from collections.abc import Iterable, Mapping
@@ -29,6 +28,8 @@ from resurge.schemas import (
     Risk,
     Source,
 )
+from resurge.text import normalize_ws, truncate
+from resurge.tools.http import host_of
 
 Cell = str | int | float
 ColumnKind = Literal["text", "long", "int", "float", "percent", "usd", "url", "urls", "status"]
@@ -55,7 +56,7 @@ def clean(value: object) -> str:
 
 def one_line(value: object) -> str:
     """Clean text with every run of whitespace (including newlines) collapsed."""
-    return _WHITESPACE.sub(" ", clean(value)).strip()
+    return normalize_ws(clean(value))
 
 
 def flatten(value: object) -> str:
@@ -67,19 +68,7 @@ def flatten(value: object) -> str:
 
 def clip(value: object, limit: int, ellipsis: str = "...") -> str:
     """Single-line text cut to at most ``limit`` characters on a word boundary."""
-    text = one_line(value)
-    if limit <= 0:
-        return ""
-    if len(text) <= limit:
-        return text
-    if limit <= len(ellipsis):
-        return ellipsis[:limit]
-    cut = text[: limit - len(ellipsis)]
-    if text[len(cut)] != " ":  # mid-word: back off to the last space unless that wastes too much
-        space = cut.rfind(" ")
-        if space >= int(limit * 0.6):
-            cut = cut[:space]
-    return cut.rstrip(" ,;:.-\u2013\u2014(/") + ellipsis
+    return truncate(one_line(value), limit, words=True, ellipsis=ellipsis)
 
 
 def wrap_lines(value: object, width: int, max_lines: int | None = None) -> list[str]:
@@ -112,18 +101,6 @@ def bullets(items: Iterable[object]) -> str:
     return "\n".join(f"- {t}" for t in (one_line(i) for i in items) if t)
 
 
-def slugify(value: object, fallback: str = "item", max_len: int = 60) -> str:
-    """Lower-case ASCII slug for file names and HTML ids. Plain names keep a plain slug ("Atlas Docs" -> "atlas-docs");
-    a name that loses characters on the way ("Quill Workspace!", non-Latin names) or is too long for a file name gets
-    a short hash of the full name, so two different names never share a page or an id."""
-    text = one_line(value)
-    slug = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
-    if text and (slug != re.sub(r"\s+", "-", text.lower()) or len(slug) > max_len):
-        digest = hashlib.sha1(text.encode("utf-8")).hexdigest()[:6]
-        return f"{(slug or fallback)[:max_len].rstrip('-')}-{digest}"
-    return slug or fallback
-
-
 # --------------------------------------------------------------------------- #
 # Injection defences shared by every output format
 # --------------------------------------------------------------------------- #
@@ -152,13 +129,9 @@ def safe_url(value: object) -> str | None:
     return _URL_UNSAFE.sub(lambda match: quote(match.group(0)), url)
 
 
-def domain_of(url: str) -> str:
-    """Host name of a URL (no credentials or port) without a leading ``www.``."""
-    try:
-        host = urlsplit(one_line(url)).hostname or ""
-    except ValueError:
-        return ""
-    return host.removeprefix("www.")
+def site_label(url: str) -> str:
+    """A URL's site for display: its host name (no credentials or port) without a leading ``www.``."""
+    return host_of(one_line(url)).removeprefix("www.")
 
 
 # --------------------------------------------------------------------------- #
@@ -249,7 +222,6 @@ DIMENSION_LABELS: dict[str, str] = {
     "go_to_market": "Go-to-market",
 }
 THREAT_LABELS: dict[int, str] = {1: "Minimal", 2: "Low", 3: "Moderate", 4: "High", 5: "Critical"}
-FORCE_LABELS: dict[int, str] = {1: "Very weak", 2: "Weak", 3: "Moderate", 4: "Strong", 5: "Very strong"}
 LIKELIHOOD_LABELS: dict[int, str] = {1: "Rare", 2: "Unlikely", 3: "Possible", 4: "Likely", 5: "Almost certain"}
 IMPACT_LABELS: dict[int, str] = {1: "Minimal", 2: "Minor", 3: "Moderate", 4: "Major", 5: "Severe"}
 RISK_CATEGORY_LABELS: dict[str, str] = {

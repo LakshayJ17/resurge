@@ -16,11 +16,11 @@
 from __future__ import annotations
 
 import asyncio
-import sys
-import re
 import json
 import os
+import re
 import shutil
+import sys
 import time
 from pathlib import Path
 from typing import Optional
@@ -32,15 +32,25 @@ from rich.table import Table
 
 from . import __version__
 from .config import PROJECT_ROOT, load_settings
-from .events import ANALYSIS, COMMS, EXEC, FINANCE, INFRA, LEARNING, QA, RESEARCH, RISK, STRATEGY, Event
+from .events import (
+    ANALYSIS,
+    CHECKING,
+    INTAKE,
+    LEARNING,
+    OPS,
+    PLANNING,
+    RESEARCH,
+    WRITING,
+    Event,
+)
 from .schemas import Depth, ResearchBrief
 
-app = typer.Typer(help="Resurge - a free, multi-agent AI competitive-intelligence company.",
+app = typer.Typer(help="Resurge - a free, multi-agent AI company and competitor research tool.",
                   no_args_is_help=True, add_completion=False, rich_markup_mode="rich")
 console = Console()
 
-DEPT_STYLE = {EXEC: "bold magenta", STRATEGY: "cyan", RESEARCH: "blue", QA: "green", ANALYSIS: "yellow",
-              RISK: "red", COMMS: "bright_magenta", LEARNING: "bright_cyan", INFRA: "dim", FINANCE: "bright_green"}
+DEPT_STYLE = {INTAKE: "bold magenta", PLANNING: "cyan", RESEARCH: "blue", CHECKING: "green", ANALYSIS: "yellow",
+              WRITING: "bright_magenta", LEARNING: "bright_cyan", OPS: "dim"}
 KIND_ICON = {"start": ">", "done": "✓", "warn": "!", "error": "✗", "review": "*", "handoff": ">>", "stage": "▶",
              "info": "-", "llm": "~"}
 
@@ -121,7 +131,7 @@ def run(
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Show every LLM call"),
     keep_awake: bool = typer.Option(True, help="macOS: stop idle sleep from stalling the run (caffeinate)"),
 ):
-    """Run a full competitive-intelligence engagement."""
+    """Run a full research engagement."""
     from .pipeline.orchestrator import ResurgeCompany, new_run_id
 
     s = _settings(local, private, providers, no_cache)

@@ -14,8 +14,8 @@ from typing import Any, Callable, Iterable, TypeVar
 from pydantic import BaseModel
 
 from ..llm import LLMResponse
-from ..security import clean_snippet, fenced, make_nonce, quoted_name
 from ..pipeline.context import RunContext
+from ..security import clean_snippet, fenced, make_nonce, quoted_name
 from .org import ORG, AgentProfile
 
 T = TypeVar("T", bound=BaseModel)
@@ -50,7 +50,7 @@ class Agent:
     def system_prompt(self, rules: str = "") -> str:
         p = self.profile
         parts = [
-            f"You are the {p.title} in the {p.department} department of Resurge, an AI competitive-intelligence firm.",
+            f"You are the {p.title} in the {p.department} department of Resurge, an AI company-research firm.",
             f"Your mission: {p.mission}",
             f"Today's date: {self.ctx.today}. Client (a company name, given as data): {quoted_name(self.ctx.brief.target)}"
             f" (audience: {quoted_name(self.ctx.brief.audience, 60)}).",
@@ -103,7 +103,7 @@ def solo_block(ctx) -> str:
 
 
 def reader_block(brief) -> str:
-    """The reader's preferences from their earlier feedback (Client Success Manager), as a fenced DATA block, or ''."""
+    """The reader's preferences from their earlier feedback (Feedback Reader), as a fenced DATA block, or ''."""
     if not getattr(brief, "preferences", None):
         return ""
     lines = "\n".join(f"- {clean_snippet(p, 200)}" for p in brief.preferences)
@@ -158,3 +158,15 @@ def valid_ids(ids: Iterable[str], allowed: set[str]) -> list[str]:
         if x in allowed and x not in out:
             out.append(x)
     return out
+
+
+_REF = r"(?:F-(?:R\d{1,2}|[0-9a-fA-F]{1,8})|E-[0-9a-fA-F]{1,8}|R\d{1,2})"
+# Only clear citation shapes: "(F-2)" / "[R3, R4]", lists of two or more ("F-2, F-7"), or a full fact ID ("F-1a2b3c4d").
+# A lone "F-16" or "R8" is left alone: it may be a product name.
+_REFS = re.compile(rf"\s*[\(\[]\s*{_REF}(?:\s*,\s*{_REF})*\s*[\)\]]|\s*\b{_REF}(?:\s*,\s*{_REF})+\b"
+                   r"|\s*\b[FE]-[0-9a-f]{8}\b")
+
+
+def strip_refs(text: str | None) -> str:
+    """Remove fact/result reference codes a model copied into prose ("... held by trusts F-2, F-7, F-8.")."""
+    return re.sub(r"\s+([.,;:])", r"\1", _REFS.sub("", text or "")).strip()
