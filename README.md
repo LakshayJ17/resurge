@@ -1,8 +1,8 @@
 # Resurge
 
-**Free, multi-agent company research where every finding is tied to a source and checked by a second model.**
+**Free AI company research where every finding is tied to a source and checked by a second model.**
 
-Give Resurge a company name or website. A team of 17 AI agents researches the company and its market on the public
+Give Resurge a company name or website. A 21-step AI pipeline researches the company and its market on the public
 web, verifies every claim against its source, and delivers a one-page report, a PDF, a slide deck, a chat that answers
 follow-up questions from the research, and a one-page brief for the meeting you are preparing for: a stakeholder
 update, a manager review, an investor conversation, a client call or a job interview. It runs entirely on free model
@@ -20,10 +20,10 @@ resurge run "Notion" --competitors "Coda,ClickUp,Confluence"
   the page, then a model from a different family re-reads the source. Claims that fail never reach the report.
 - **Costs nothing to run.** Calls are routed across the free tiers of Groq, Google AI Studio, OpenRouter, Mistral,
   NVIDIA NIM, Cloudflare and Cerebras, or a local Ollama model, with quota tracking, automatic failover and caching.
-- **A team with one job each.** 21 agents in 8 departments, one per stage of a run (intake, planning, research,
-  checking, analysis, writing, learning, operations): 17 use AI and 4 are plain code. Each title says what the agent
-  does (Brief Writer, Competitor Finder, Fact Checker, Battlecard Writer...), and they hand work to each other
-  through validated contracts.
+- **One job per step.** 21 steps in 8 stages (intake, planning, research, checking, analysis, writing,
+  learning, operations): 17 are one checked AI model call each and 4 are plain code. Each step's title says its job
+  (Brief Writer, Competitor Finder, Fact Checker, Battlecard Writer...), and steps hand work to each other through
+  validated contracts. Code, not the models, decides what runs next, so a run is predictable and testable.
 - **Built for decisions.** Pricing and cost by team size, a feature matrix, head-to-head comparisons, a positioning
   map, a risk register, sales battlecards and an action plan with first steps and owners.
 - **Ready for the meeting.** Pick the meeting and get one page to walk in with: an opener, talking points, numbers
@@ -38,7 +38,7 @@ resurge run "Notion" --competitors "Coda,ClickUp,Confluence"
 - **Survives restarts.** The stages run as a LangGraph graph that saves its progress after every step, so a run
   interrupted by a crash or reboot continues where it stopped instead of starting over.
 - **Improves with every run.** Validated outcomes update model rankings, source reliability, search strategy and
-  per-agent lessons.
+  per-step lessons.
 
 ## Quick start
 
@@ -142,7 +142,7 @@ out unless `RESURGE_SHOW_PRICES=1` says your data plan allows showing them to ot
 
 `resurge serve` runs a public website: a landing page that explains Resurge, and the app behind it. People create an
 account, type a company or its website, follow the analysis live (each step, pages read, facts verified and the
-agents' activity) and then open the report, PDF, slides and Ask page. From a finished report they can:
+activity of each step) and then open the report, PDF, slides and Ask page. From a finished report they can:
 
 - write a **meeting brief** for the meeting they pick (saved with the report),
 - make a **share link**, a private read-only link they can turn off at any time,
@@ -183,7 +183,7 @@ resurge serve | init | demo | admin EMAIL | sample [RUN_ID]
   site, `Retry-After` back-off and a circuit breaker. Refusals are final: no proxies, CAPTCHA solving, logins or
   paywall bypass. Sites whose terms forbid scraping contribute search snippets only.
 - **Prompt-injection defence.** Hidden text is stripped, instruction-like text is quarantined, evidence is fenced
-  with a random marker a web page can't predict, and agents have no tools they could be tricked into using.
+  with a random marker a web page can't predict, and the AI steps have no tools they could be tricked into using.
 - **Guardrails.** Requests and chat questions pass rules, Llama Prompt Guard 2 and a policy model with a written
   acceptable-use policy. Answers and reports are checked for prompt leaks, API keys and personal data.
 - **Privacy.** Email addresses and phone numbers are redacted before storage or model calls; `resurge purge` handles

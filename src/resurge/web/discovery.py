@@ -70,7 +70,7 @@ def llms_txt(origin: str, cfg: Any, sample: str | None = None) -> str:
                "an account, with its PDF and slide deck\n" if sample else "")
     return f"""# Resurge
 
-> Resurge is a free web app for AI company and competitor research. You type a company or its website; AI agents \
+> Resurge is a free web app for AI company and competitor research. You type a company or its website; AI models \
 research it and its competitors from public web pages, check every fact against its source and produce a report with \
 an action plan, pricing and feature comparisons, risks, and a chat that answers questions with citations. People \
 use it to prepare for a stakeholder meeting, a client call or a review, or as the start of their own analysis.

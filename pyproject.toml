@@ -1,7 +1,7 @@
 [project]
 name = "resurge"
 version = "0.1.0"
-description = "Resurge - a free, multi-agent AI competitive-intelligence company (research, validation, analysis, risk, reporting, self-improvement)"
+description = "Resurge - free AI company and competitor research: a checked, multi-step pipeline (research, validation, analysis, risk, reporting)"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

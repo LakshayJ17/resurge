@@ -222,7 +222,7 @@ def methodology_text(report: ResearchReport, ctx) -> str:
     backends = ", ".join(sorted(k for k, v in (ctx.search.stats() or {}).items() if v.get("calls"))) \
         if hasattr(ctx.search, "stats") else "web search"
     return (
-        f"Resurge ran this engagement as a virtual company of {len(report.org_chart)} specialised agents. "
+        f"Resurge ran this research as a pipeline of {len(report.org_chart)} specialised steps. "
         + (f"The Competitor Finder found no competitors or substitutes for {report.brief.target} in the search results, so "
            f"this report covers {report.brief.target} alone; the " if ctx.solo else
            f"The Competitor Finder {'discovered' if not ctx.brief.competitors else 'qualified'} the competitive set; the ")

@@ -756,7 +756,7 @@ def make_sample_report() -> ResearchReport:
                    "pricing fact.", helpful=3, harmful=1),
         ],
         methodology=(
-            "Fourteen AI agents planned the research, searched the open web, news, reviews, community forums and "
+            "A 21-step pipeline planned the research, searched the open web, news, reviews, community forums and "
             "code hosts, and extracted atomic facts with verbatim quotes. Every fact was checked deterministically "
             "for its quote in the source text and then verified by a second model. Only supported or partially "
             "supported facts feed the analysis; analyst judgements are labelled as inferred."

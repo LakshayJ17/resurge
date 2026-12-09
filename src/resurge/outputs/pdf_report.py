@@ -387,7 +387,7 @@ def _build(report: ResearchReport, path: Path, charts: Mapping[str, Path], cite:
         tt.setStyle(TableStyle([("LINEABOVE", (0, 0), (-1, 0), 0.8, HexColor(RULE2)), ("LEFTPADDING", (0, 0), (-1, -1), 0),
                                 ("TOPPADDING", (0, 0), (-1, -1), 8), ("VALIGN", (0, 0), (-1, -1), "TOP")]))
         story += [tt, Spacer(1, 30 * mm),
-                  P("Researched by Resurge's AI agents from public web pages. Every fact was matched to the sentence it "
+                  P("Researched by Resurge's AI from public web pages. Every fact was matched to the sentence it "
                     "came from and checked by a second AI model; numbers in brackets link to that evidence in the "
                     "appendix. AI research can still contain mistakes: confirm important figures before you rely on "
                     "them. Resurge is not affiliated with the companies named.", "small")]

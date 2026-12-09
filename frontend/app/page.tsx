@@ -71,14 +71,14 @@ const CHAPTERS: Chapter[] = [
 
 const STEPS = [
   { title: "Type a company", text: "A name or a website. Its competitors are found for you. If it has none, the report covers the company alone." },
-  { title: "The agents get to work", text: "Seventeen of them read public pages and check every fact. You can close the tab." },
+  { title: "The research runs", text: "21 steps, 17 of them AI, read public pages and check every fact. You can close the tab." },
   { title: "Read, download, ask", text: "A report, PDF, slides and a chat, in about 10 to 20 minutes." },
 ];
 
 // Answers people (and AI assistants) look for, answer first. Shown on the page and repeated as structured data.
 const FAQ = [
   { q: "What is Resurge?",
-    a: "Resurge is a free web app for deep company research. You type a company or its website; AI agents study it "
+    a: "Resurge is a free web app for deep company research. You type a company or its website; AI models study it "
       + "and its competitors from public pages, check every fact against its source and write a report with an "
       + "action plan, pricing and feature comparisons and the risks to watch. People use it to prepare for a "
       + "stakeholder meeting, a client call or a review with a manager, or as the start of their own analysis." },
@@ -124,7 +124,7 @@ export default function Landing() {
         <p className="dateline"><span>Company research</span><span>Free to use</span><span>Every fact cited</span></p>
         <h1>Walk in with research you can <em>check</em>.</h1>
         <div className="ed-intro">
-          <p className="dropcap">Type a company. Resurge&apos;s agents study it and its competitors from public pages and
+          <p className="dropcap">Type a company. Resurge studies it and its competitors from public pages and
             write the report you open before a stakeholder meeting, a client call, a review with your manager or your
             own analysis. Every fact in it links to the sentence it came from.</p>
           <HeroActions />
@@ -138,7 +138,7 @@ export default function Landing() {
       </header>
 
       <ul className="ed-stats" aria-label="At a glance" data-reveal>
-        <li><b>17</b>AI agents</li>
+        <li><b>21</b>research steps</li>
         <li><b>2</b>checks per fact</li>
         <li><b>$0</b>to run</li>
         <li><b>15 min</b>for a quick report</li>

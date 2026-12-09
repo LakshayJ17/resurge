@@ -1,2 +1,2 @@
-"""Resurge - a free multi-agent company and competitor research tool."""
+"""Resurge - free AI company and competitor research in a checked, multi-step pipeline."""
 __version__ = "0.1.0"

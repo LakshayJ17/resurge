@@ -45,7 +45,7 @@ from .events import (
 )
 from .schemas import Depth, ResearchBrief
 
-app = typer.Typer(help="Resurge - a free, multi-agent AI company and competitor research tool.",
+app = typer.Typer(help="Resurge - a free AI company and competitor research tool.",
                   no_args_is_help=True, add_completion=False, rich_markup_mode="rich")
 console = Console()
 
@@ -362,7 +362,7 @@ def org():
     asyncio.run(reg.discover(s, cache=st))
     gw = LLMGateway(reg, st, s, budget=Budget())
     t = Table(title="Resurge org chart")
-    for col in ("Department", "Agent", "Mission", "Routes to (now)"):
+    for col in ("Stage", "Step", "Mission", "Routes to (now)"):
         t.add_column(col, overflow="fold")
     for p in ORG.values():
         if p.role:

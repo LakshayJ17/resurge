@@ -1342,7 +1342,7 @@ class _Deck:
             ])
         grid_h = 3 * tile_h + 2 * gap
         method = one_line(self.r.methodology) or (
-            "Specialist AI agents planned the research, gathered evidence from the open web, extracted atomic facts "
+            "Specialist AI steps planned the research, gathered evidence from the open web, extracted atomic facts "
             "with verbatim quotes, and verified each fact deterministically (quote found in the source) and with an "
             "independent model. Only supported or partially supported facts feed the analysis."
         )
@@ -1378,7 +1378,7 @@ class _Deck:
         per_slide = 8
         for start in range(0, len(groups), per_slide):
             chunk = groups[start : start + per_slide]
-            slide = self.new("Research organisation" + (" (cont.)" if start else ""), "Departments, their agents and the models they use")
+            slide = self.new("Research steps" + (" (cont.)" if start else ""), "Stages, their steps and the models they use")
             cols = min(4, len(chunk))
             rows = (len(chunk) + cols - 1) // cols
             col_w = (CONTENT_W - (cols - 1) * GUTTER) / cols
@@ -1402,7 +1402,7 @@ class _Deck:
                 fitted, overflow = fit_paras(paras, col_w - 0.24 - 2 * PAD_X, body_h - 0.3 - 2 * PAD_Y)
                 if overflow:
                     hidden = sum(1 for p in overflow if p.keep_with_next)
-                    fitted.append(para(f"+{hidden} more agent{'s' if hidden != 1 else ''}", size=9,
+                    fitted.append(para(f"+{hidden} more step{'s' if hidden != 1 else ''}", size=9,
                                        color=SLATE[500], max_lines=1, space_after=0))
                 self.text(slide, x + 0.12, body_y, col_w - 0.24, body_h, fitted)
 
