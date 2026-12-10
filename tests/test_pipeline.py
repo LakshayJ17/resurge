@@ -127,9 +127,6 @@ async def fake_complete_json(self, *, role, system, user, schema, agent="", **kw
             data = {"thought": "Extract.", "actions": [{"tool": "extract", "topics": re.findall(r"^- (\w+): ", user, re.M)}]}
         else:
             data = {"thought": "Done.", "actions": [{"tool": "finish"}]}
-    elif name == "FocusPlan":  # the Coordinator sends the first listed gap back
-        c, t = re.search(r"^- (.+?) \| (\w+)$", user, re.M).groups()
-        data = {"picks": [{"company": c, "topic": t, "why": "the reader needs it"}], "reason": "first gap"}
     elif name == "PlanOutput":
         data = {"dimensions": ["overview", "products_features", "pricing", "customer_sentiment"], "rationale": "test"}
     elif name == "ExtractionOutput":
@@ -583,48 +580,47 @@ async def test_a_weak_competitor_is_replaced_and_researched(company, monkeypatch
     assert r.executive_summary.headline
 
 
-async def test_the_coordinator_sends_agents_back_for_the_gaps_that_matter(company, monkeypatch):
-    """After research, the Coordinator picks empty cells that matter to the reader; only those are researched again,
+async def test_a_focused_round_goes_back_for_the_gaps_that_matter(company, monkeypatch):
+    """After research, a code rule picks the empty cells that matter to the reader; only those are researched again,
     by an agent told why."""
     from resurge.pipeline import graph
 
-    asked: list[str] = []
     prompts: list[str] = []
 
-    async def coordinator(self, *a, **k):
-        if k["schema"].__name__ == "FocusPlan":
-            asked.append(k["user"])
-            return k["schema"].model_validate({"picks": [
-                {"company": "Atlas Docs", "topic": "pricing", "why": "the client asked about price"},
-                {"company": "Atlas Docs", "topic": "not_a_gap", "why": "x"}], "reason": "price matters"}), \
-                LLMResponse(text="{}", model_id="fake/c", provider="fake", family="fake")
+    async def watch(self, *a, **k):
         if k["schema"].__name__ == "AgentStep":
             prompts.append(k["user"])
         return await fake_complete_json(self, *a, **k)
 
-    monkeypatch.setattr(graph.Engagement, "gaps", lambda self: [("Atlas Docs", "pricing"), ("Atlas Docs", "recent_news")])
-    monkeypatch.setattr(LLMGateway, "complete_json", coordinator)
+    monkeypatch.setattr(graph.Engagement, "gaps", lambda self: [("Atlas Docs", "pricing", "your questions ask about it")])
+    monkeypatch.setattr(LLMGateway, "complete_json", watch)
     brief = ResearchBrief(target="Nimbus Notes", competitors=["Atlas Docs"], questions=["How much does Atlas cost?"])
     r = (await company.run(brief, formats={"json"}, reuse_days=0)).report
-    assert len(asked) == 1 and "How much does Atlas cost?" in asked[0] and "- Atlas Docs | pricing" in asked[0]
     events = [(e["kind"], e["message"]) for e in company.storage.get_events(r.run_id)]
-    assert any(m.startswith("Next: research again: Atlas Docs pricing") for _k, m in events)
+    assert any(m.startswith("Next: research again: Atlas Docs pricing (your questions ask about it)") for _k, m in events)
     assert any(k == "stage" and "Focused research" in m for k, m in events)
-    focused = [p for p in prompts if "sent you back" in p]
-    assert focused and all("pricing: the client asked about price" in p for p in focused)
+    focused = [p for p in prompts if "focused round" in p]
+    assert focused and all("pricing: your questions ask about it" in p for p in focused)
     assert all("- recent_news:" not in p.split("Topics (verified facts so far):")[1].split("\n\n")[0] for p in focused)
 
 
-async def test_with_no_coordinator_model_the_gaps_go_in_plain_order(monkeypatch):
+def test_the_gaps_that_matter_come_first():
+    """A topic no company has, then what the client asked about, then the client, then the core topics."""
     from types import SimpleNamespace
 
-    from resurge.agents.coordinator import Coordinator
-    from resurge.llm.gateway import NoModelAvailable
+    from resurge.pipeline.graph import Engagement
+    from resurge.schemas import ResearchQuestion
 
-    async def no_model(self, *a, **k):
-        raise NoModelAvailable("No model available for role 'coordinator'")
-    monkeypatch.setattr(Coordinator, "ask", no_model)
-    c = object.__new__(Coordinator)
-    c.ctx = SimpleNamespace(errors=[])
-    picks, reason = await c.focus("s", [("Nimbus Notes", "pricing"), ("Atlas Docs", "pricing")], 1)
-    assert picks == [("Nimbus Notes", "pricing", "")] and "default order" in reason and c.ctx.errors
+    cells = {"Nimbus Notes": {"pricing": 0, "recent_news": 0, "overview": 3, "target_customers": 0},
+             "Atlas Docs": {"pricing": 1, "recent_news": 0, "overview": 0, "target_customers": 2}}
+    plan = SimpleNamespace(questions=[ResearchQuestion(id=f"Q-{c[0]}{d}", competitor=c, dimension=d, question="?")
+                                      for c, row in cells.items() for d in row])
+    eng = object.__new__(Engagement)
+    eng.ctx = SimpleNamespace(plan=plan, coverage=lambda: cells, is_target=lambda c: c == "Nimbus Notes",
+                              brief=SimpleNamespace(questions=["What is their pricing?"], focus_areas=[]))
+    assert eng.gaps() == [("Nimbus Notes", "recent_news", "no company has it yet"),
+                          ("Atlas Docs", "recent_news", "no company has it yet"),
+                          ("Nimbus Notes", "pricing", "your questions ask about it"),
+                          ("Nimbus Notes", "target_customers", "your own company"),
+                          ("Atlas Docs", "overview", "a core topic")]
+

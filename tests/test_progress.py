@@ -8,7 +8,7 @@ from resurge.web.progress import PHASES, clean_message, step_text, summarize
 
 # the stage each step runs in (graph.py), as the event log records it
 STAGE_OF = {"Intake": "Scoping", "Competitor websites": "Scoping", "Competitor discovery": "Scoping",
-            "Research planning": "Scoping", "Research & verification": "Research", "Focused research": "Focus",
+            "Research planning": "Scoping", "Research & verification": "Research", "Focused research": "Research",
             "Competitor profiles": "Analysis", "QA review": "Analysis", "Risk register": "Risks & battlecards",
             "Executive summary": "Reporting", "Publishing": "Reporting", "Retrospective & learning": "Learning"}
 
@@ -41,7 +41,7 @@ RUN = [
 def test_a_running_analysis_is_on_the_right_step_with_real_counts():
     p = summarize(RUN, "running")
     states = [ph["state"] for ph in p["phases"]]
-    assert states == ["done", "active", "pending", "pending", "pending", "pending", "pending"]
+    assert states == ["done", "active", "pending", "pending", "pending", "pending"]
     assert p["current"] == 1 and p["phases"][1]["step"] == "An agent per company is searching, reading pages and checking every fact"
     assert p["counts"] == {"pages": 9, "facts": 28, "ai_calls": 1}  # 20 reused + 8 newly verified
     assert p["phases"][0]["result"] == "Zomato, Blinkit, Zepto"
@@ -70,7 +70,7 @@ def test_server_file_paths_never_reach_the_feed():
     assert "/srv/" not in text and "C:\\" not in text and "/home/app" not in text
     assert "Could not write report.xlsx, skipped" in text  # only the file name is left
     assert all(ph["state"] == "done" for ph in p["phases"])  # skipped steps count as done once finished
-    assert p["phases"][6]["result"] == "Quality score 88.5 of 100"
+    assert p["phases"][5]["result"] == "Quality score 88.5 of 100"
 
 
 def test_failed_and_queued_runs():
@@ -95,7 +95,7 @@ def test_given_competitors_skip_discovery_and_steps_are_named():
 
 def test_every_step_has_an_expected_time():
     phases = summarize(RUN, "running")["phases"]
-    assert len(phases) == len(PHASES) == 7 and all(p["expected_s"] > 0 for p in phases)
+    assert len(phases) == len(PHASES) == 6 and all(p["expected_s"] > 0 for p in phases)
 
 
 def test_clean_message_keeps_prices_and_ratios():

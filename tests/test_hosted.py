@@ -489,14 +489,14 @@ def test_progress_api_shows_steps_and_hides_server_paths(make_client, tmp_path):
             st.add_event(run_id, stage, agent, kind, msg)
         d = client.get(f"/api/analyses/{run_id}").json()
         assert d["now"] > 0 and d["typical"].startswith("usually")
-        assert [p["state"] for p in d["progress"]["phases"]] == ["done"] * 7
+        assert [p["state"] for p in d["progress"]["phases"]] == ["done"] * 6
         assert d["progress"]["counts"]["pages"] == 3
         assert str(tmp_path) not in client.get(f"/api/analyses/{run_id}").text
         app.state.accounts.set_job(run_id, status="running")
         d = client.get(f"/api/analyses/{run_id}").json()
         assert d["status_text"] == "Building the report, PDF and slides"
         listed = client.get("/api/analyses").json()["jobs"][0]
-        assert listed["step"] == 6 and listed["steps"] == 7 and listed["status_text"] == "Step 6 of 7: Write and publish"
+        assert listed["step"] == 5 and listed["steps"] == 6 and listed["status_text"] == "Step 5 of 6: Write and publish"
 
 
 def test_the_long_report_is_the_report_and_only_pdf_and_slides_are_offered(make_client, tmp_path, monkeypatch):

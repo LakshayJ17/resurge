@@ -21,7 +21,7 @@ class BudgetLimits:
     pages: int = 48
     competitors: int = 3
     research_agent_steps: int = 6  # decisions each company's Research Agent may make
-    revision_rounds: int = 1  # rewrites the Coordinator may order after a review
+    revision_rounds: int = 1  # rewrites a review may trigger
     pages_per_competitor: int = 10
     results_per_query: int = 5
 

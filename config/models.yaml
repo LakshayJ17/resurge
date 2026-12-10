@@ -87,7 +87,6 @@ providers:
 # avoid the producer's model family (cross-model checking).
 # --------------------------------------------------------------------------- #
 roles:
-  coordinator:         {prefer: [groq/openai/gpt-oss-120b, groq/qwen/qwen3.8-27b, gemini/gemini-3.5-flash-lite], tags: [reasoning], max_tokens: 600}
   summary_writer:                 {prefer: [gemini/gemini-3.8-flash, openrouter/nvidia/nemotron-3-ultra-550b-a55b:free, groq/openai/gpt-oss-120b], tags: [writer, reasoning], max_tokens: 3000}
   brief_writer:      {prefer: [groq/openai/gpt-oss-20b, gemini/gemini-3.1-flash-lite, gemini/gemma-4-26b-a4b-it], tags: [fast], max_tokens: 1200}
   competitor_finder:        {prefer: [groq/openai/gpt-oss-120b, gemini/gemini-3.5-flash-lite, groq/qwen/qwen3.8-27b], tags: [reasoning, analysis], max_tokens: 2500}

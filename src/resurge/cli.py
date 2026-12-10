@@ -35,7 +35,6 @@ from . import __version__
 from .config import PROJECT_ROOT, load_settings
 from .events import (
     ANALYSIS,
-    FOCUS,
     LEARNING,
     OPS,
     REPORTING,
@@ -51,7 +50,7 @@ app = typer.Typer(help="Resurge - a free AI company and competitor research tool
                   no_args_is_help=True, add_completion=False, rich_markup_mode="rich")
 console = Console()
 
-STAGE_STYLE = {SCOPING: "bold magenta", RESEARCH: "blue", FOCUS: "green", ANALYSIS: "yellow", RISKS: "red",
+STAGE_STYLE = {SCOPING: "bold magenta", RESEARCH: "blue", ANALYSIS: "yellow", RISKS: "red",
               REPORTING: "bright_magenta", LEARNING: "bright_cyan", OPS: "dim"}
 KIND_ICON = {"start": ">", "done": "✓", "warn": "!", "error": "✗", "review": "*", "handoff": ">>", "stage": "▶",
              "info": "-", "llm": "~"}

@@ -1,8 +1,8 @@
 """The run as a LangGraph state graph, checkpointed after every step so an interrupted run resumes.
 
-    intake -> competitors -> plan -> research -> coordinator
-    coordinator -> research | replace | analysis | risks | summary
-    (research, review and check return to the coordinator; summary -> finish)
+    intake -> competitors -> plan -> research -> next
+    next -> research | replace | analysis | risks | summary      (a code rule picks the next group)
+    (research, review and check return to next; summary -> finish)
 
 Only plain data is saved (a :class:`Snapshot`); live objects are rebuilt per process. Only the newest checkpoint of a
 run is kept, and it is deleted when the run ends. The research agents' list of tried queries is not saved, so a
@@ -28,9 +28,8 @@ from ..agents.battlecard_writer import BattlecardWriter
 from ..agents.brief_writer import BriefWriter
 from ..agents.company_profiler import CompanyProfiler
 from ..agents.competitor_finder import CompetitorFinder
-from ..agents.coordinator import Coordinator
 from ..agents.fact_checker import score_confidence
-from ..agents.org import ORG
+from ..agents.org import ORG, match_dimension
 from ..agents.research_agent import (
     CORE_TOPICS,
     ResearchAgent,
@@ -46,7 +45,6 @@ from ..agents.strategy_analyst import StrategyAnalyst
 from ..agents.summary_writer import SummaryWriter
 from ..events import (
     ANALYSIS,
-    FOCUS,
     LEARNING,
     OPS,
     REPORTING,
@@ -75,7 +73,6 @@ from ..schemas import (
     Risk,
     StageReview,
 )
-from ..security import clean_snippet
 from ..tools import domain_of
 from .context import NothingFound, RunContext
 
@@ -84,8 +81,8 @@ if TYPE_CHECKING:
 
 RECURSION_LIMIT = 80  # graph steps per run; the longest (every loop taken) is about 22
 FOCUS_STEPS = 3  # decisions per Research Agent in the focused round
-FOCUS_PICKS = 6  # empty cells the Coordinator may send back
-FOCUS_HOLD = (8, 8)  # searches and pages kept back from the first round for the Focus stage
+FOCUS_PICKS = 6  # empty cells a focused round goes back for
+FOCUS_HOLD = (8, 8)  # searches and pages kept back from the first round for the focused round
 
 
 class Snapshot(BaseModel):
@@ -125,7 +122,7 @@ class Snapshot(BaseModel):
     phase: str = ""  # what just finished: research | review | check
     next: str = ""  # the next group, chosen by code
     targets: list[tuple[str, str]] = Field(default_factory=list)  # (company, topic) to research next
-    why: dict[str, str] = Field(default_factory=dict)  # "company|topic" -> the Coordinator's reason for a focus
+    why: dict[str, str] = Field(default_factory=dict)  # "company|topic" -> why the focused round goes back for it
     replaced: int = 0
     focused: int = 0
     review_verdict: str = ""
@@ -225,17 +222,17 @@ class Engagement:
     def build(self, saver) -> Any:
         g = StateGraph(State)
         steps = [("intake", self.intake), ("competitors", self.competitors), ("plan", self.plan),
-                 ("research", self.research), ("coordinator", self.coordinate), ("replace", self.replace),
+                 ("research", self.research), ("next", self.route), ("replace", self.replace),
                  ("analysis", self.analysis), ("review", self.review), ("risks", self.risks), ("check", self.check),
                  ("summary", self.summary), ("finish", self.finish)]
         for name, fn in steps:
             g.add_node(name, self.node(fn))
         g.add_edge(START, "intake")
         for a, b in [("intake", "competitors"), ("competitors", "plan"), ("plan", "research"),
-                     ("research", "coordinator"), ("replace", "research"), ("analysis", "review"),
-                     ("review", "coordinator"), ("risks", "check"), ("check", "coordinator"), ("summary", "finish")]:
+                     ("research", "next"), ("replace", "research"), ("analysis", "review"),
+                     ("review", "next"), ("risks", "check"), ("check", "next"), ("summary", "finish")]:
             g.add_edge(a, b)
-        g.add_conditional_edges("coordinator", lambda _s: MOVE_NODE[self.work.next], sorted(set(MOVE_NODE.values())))
+        g.add_conditional_edges("next", lambda _s: MOVE_NODE[self.work.next], sorted(set(MOVE_NODE.values())))
         g.add_edge("finish", END)
         return g.compile(checkpointer=saver)
 
@@ -372,7 +369,7 @@ class Engagement:
                 name = "New competitor research"
         else:
             questions, name = ctx.plan.questions, "Research & verification"
-        await self.stage(name, FOCUS if w.next == "focus" and w.targets else RESEARCH,
+        await self.stage(name, RESEARCH,
                          lambda: self.run_agents(questions, steps, why, hold))
         ctx.reviews.append(rules.check_research(ctx, "research"))
         w.targets, w.why, w.phase = [], {}, "research"
@@ -397,7 +394,7 @@ class Engagement:
                 return "replace", f"replace {', '.join(weak)} (almost nothing verifiable found) with another competitor"
             if (self.gaps() and w.focused < 1 and room and b.remaining("searches") >= 4
                     and b.remaining("pages") >= 3):
-                return "focus", "the Coordinator picks which empty topics are worth more research"
+                return "focus", "a focused round on the empty topics that matter most"
             return "analyse", "write the analysis from the verified facts"
         if w.phase == "review":
             if w.review_verdict == "revise" and w.qa_attempt <= b.limits.revision_rounds and room:
@@ -410,45 +407,36 @@ class Engagement:
     def weak_competitors(self) -> list[str]:
         return [c.name for c in self.ctx.competitors if len(self.ctx.usable_facts(c.name)) < 2]
 
-    def gaps(self) -> list[tuple[str, str]]:
-        """Empty (company, topic) cells of the plan: the client first, then the core topics, then plan order."""
-        ctx = self.ctx
-        planned = {(q.competitor, q.dimension) for q in ctx.plan.questions} if ctx.plan else set()
-        out = [(c, d) for c, row in ctx.coverage().items() for d, n in row.items() if n == 0 and (c, d) in planned]
-        return sorted(out, key=lambda x: (not ctx.is_target(x[0]), x[1] not in CORE_TOPICS))
-
-    def situation(self) -> str:
+    def gaps(self) -> list[tuple[str, str, str]]:
+        """Empty (company, topic) cells of the plan, most useful first, each with its reason: a topic empty for every
+        company (a whole report section would be blank), then topics the client's questions or focus areas point to,
+        then the client's own company, then the core topics, then plan order."""
         ctx, b = self.ctx, self.ctx.brief
-        rows = "\n".join(f"- {c}{' (the client)' if ctx.is_target(c) else ''}: "
-                         + ", ".join(f"{d} {n}" for d, n in row.items()) for c, row in ctx.coverage().items())
-        reader = [f"Report on {b.target}, for: {b.audience}."]
-        if b.questions:
-            reader.append("The client's questions: " + "; ".join(clean_snippet(q, 200) for q in b.questions[:6]))
-        if b.focus_areas:
-            reader.append("Focus areas: " + ", ".join(b.focus_areas[:8]))
-        if b.preferences:
-            reader.append("Reader preferences: " + "; ".join(b.preferences[:5]))
-        return ("\n".join(reader) + f"\nVerified facts per company and topic:\n{rows}\n"
-                f"Budget left: {ctx.budget.remaining('searches')} searches, {ctx.budget.remaining('pages')} pages.")
+        planned = {(q.competitor, q.dimension) for q in ctx.plan.questions} if ctx.plan else set()
+        cov = ctx.coverage()
+        out = [(c, d) for c, row in cov.items() for d, n in row.items() if n == 0 and (c, d) in planned]
+        blank = {d for d in {d for _, d in out} if all(not row.get(d) for row in cov.values())}
+        asked = {match_dimension(x) for x in [*b.questions, *b.focus_areas]} - {None}
 
-    async def coordinate(self) -> None:
+        def why(c: str, d: str) -> str:
+            return ("no company has it yet" if d in blank else "your questions ask about it" if d in asked
+                    else "your own company" if ctx.is_target(c) else "a core topic" if d in CORE_TOPICS else "")
+        ranked = sorted(out, key=lambda x: (x[1] not in blank, x[1] not in asked, not ctx.is_target(x[0]),
+                                            x[1] not in CORE_TOPICS))
+        return [(c, d, why(c, d)) for c, d in ranked]
+
+    async def route(self) -> None:
+        """Which group runs next, by rule (next_move). For a focused round, the most useful gaps by rule (gaps)."""
         ctx, w = self.ctx, self.work
         move, text = self.next_move()
         if move == "focus":
             w.focused += 1
-            gaps = self.gaps()
-            picks, reason = await Coordinator(ctx).focus(self.situation(), gaps, min(FOCUS_PICKS, len(gaps)))
-            if picks:
-                w.targets = [(c, t) for c, t, _ in picks]
-                w.why = {f"{c}|{t}": why for c, t, why in picks if why}
-                text = "research again: " + ", ".join(f"{c} {t}" for c, t, _ in picks) + (f" ({reason})" if reason else "")
-            else:
-                move, text = "analyse", "write the analysis from the verified facts"
+            picks = self.gaps()[:FOCUS_PICKS]
+            w.targets = [(c, t) for c, t, _ in picks]
+            w.why = {f"{c}|{t}": why for c, t, why in picks if why}
+            text = "research again: " + ", ".join(f"{c} {t}" + (f" ({why})" if why else "") for c, t, why in picks)
         w.next = move
-        if move == "focus":
-            ctx.events.emit(FOCUS, ORG["coordinator"].title, "handoff", f"Next: {text}")
-        else:
-            ctx.events.emit(OPS, "Workflow", "handoff", f"Next: {text}")
+        ctx.events.emit(OPS, "Workflow", "handoff", f"Next: {text}")
 
     async def replace(self) -> None:
         """Swap competitors with almost no verifiable facts for the next-best one, and give it a to-do list."""

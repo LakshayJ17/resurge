@@ -1,1 +1,1 @@
-"""Orchestration: run context (blackboard) and the Coordinator (orchestrator)."""
+"""Orchestration: the run context (blackboard), the step graph and the orchestrator."""

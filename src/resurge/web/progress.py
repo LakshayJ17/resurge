@@ -11,11 +11,11 @@ from ..outputs.tables import pretty_dimension
 
 # The 7 stages of a run (events.STAGES, in run order) in plain words for visitors. Each event carries its stage.
 TITLES = {"Scoping": "Find the company and competitors", "Research": "Read and check sources",
-          "Focus": "Fill the gaps that matter", "Analysis": "Analyse", "Risks & battlecards": "Risks and battlecards",
+          "Analysis": "Analyse", "Risks & battlecards": "Risks and battlecards",
           "Reporting": "Write and publish", "Learning": "Learn for next time"}
 PHASES: tuple[tuple[str, str], ...] = tuple((TITLES[s], s) for s in STAGES)  # (title, stage)
 # Typical seconds per stage (from real runs).
-TYPICAL_S = (50, 375, 120, 400, 220, 45, 10)
+TYPICAL_S = (50, 495, 400, 220, 45, 10)
 TYPICAL = "usually 15 to 25 minutes"
 SLOW_AFTER_S = 35 * 60  # past this, say the free models are slow
 
@@ -61,11 +61,10 @@ _TECH_AGENTS = ("Model Router",)
 _RESULTS = (
     (0, re.compile(r"^Competitive set: (.+)$"), "{0}"),
     (1, re.compile(r"^(\d+) verified facts handed"), "{0} verified facts"),
-    (2, re.compile(r"^Next: research again: (.+?)(?: \(.*)?$"), "Sent back: {0}"),
-    (3, re.compile(r"^analysis: ([\d.]+)/10"), "Reviewer score {0} of 10"),
-    (4, re.compile(r"^risks_battlecards: ([\d.]+)/10"), "Reviewer score {0} of 10"),
-    (5, re.compile(r"^Executive summary written"), "Summary and answers written"),
-    (6, re.compile(r"^Engagement closed: quality ([\d.]+)/100"), "Quality score {0} of 100"),
+    (2, re.compile(r"^analysis: ([\d.]+)/10"), "Reviewer score {0} of 10"),
+    (3, re.compile(r"^risks_battlecards: ([\d.]+)/10"), "Reviewer score {0} of 10"),
+    (4, re.compile(r"^Executive summary written"), "Summary and answers written"),
+    (5, re.compile(r"^Engagement closed: quality ([\d.]+)/100"), "Quality score {0} of 100"),
 )
 
 

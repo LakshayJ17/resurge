@@ -35,7 +35,7 @@ def test_match_dimension_maps_free_text():
 
 def test_org_chart_is_complete():
     depts = {p.stage for p in ORG.values()}
-    assert len(ORG) == 16 and len(depts) == 7
+    assert len(ORG) == 15 and len(depts) == 6
     assert sum(1 for p in ORG.values() if p.role is None) == 2  # code, not models: they cost 0 tokens
     assert len({p.title for p in ORG.values()}) == len(ORG)  # every title is unique
 

@@ -2,8 +2,8 @@
 
 A role is a job, not a count: one role can run many times in a run (a Research Agent per company, the Fact
 Checker per batch). Each role has a plain job title, a stage, a mission and a router role (``config/models.yaml -> roles``) that picks its
-free models. ``role=None`` means plain code. Four roles are agents (they choose their own next action in a loop):
-the Brief Writer (when only a name is given), the Competitor Finder, the Research Agent and the Coordinator.
+free models. ``role=None`` means plain code. Three roles are agents (a model with tools, in a loop): the Brief
+Writer (when only a name is given), the Competitor Finder and the Research Agent.
 """
 
 from __future__ import annotations
@@ -12,7 +12,6 @@ from dataclasses import dataclass
 
 from ..events import (
     ANALYSIS,
-    FOCUS,
     LEARNING,
     REPORTING,
     RESEARCH,
@@ -52,9 +51,6 @@ ORG: dict[str, AgentProfile] = {p.key: p for p in [
     AgentProfile("fact_checker", "Fact Checker", RESEARCH, "fact_checker",
                  "Checks that each quote really supports its claim, using a different model family from the one that "
                  "extracted it."),
-    AgentProfile("coordinator", "Coordinator", FOCUS, "coordinator",
-                 "An agent: after research, decides which empty company-topic cells matter most to this reader and "
-                 "sends those Research Agents back with a focus, within the budget code leaves."),
     AgentProfile("company_profiler", "Company Profiler", ANALYSIS, "company_profiler",
                  "Writes one profile per company (what it sells, prices, strengths, weaknesses) from verified facts."),
     AgentProfile("strategy_analyst", "Strategy Analyst", ANALYSIS, "strategy_analyst",

@@ -290,7 +290,7 @@ class ResearchAgent(Agent):
                  share: Share, focus: dict[str, str] | None = None) -> None:
         super().__init__(ctx)
         self.tools, self.subject, self.share = tools, subject, share
-        self.focus = focus or {}  # topic -> why the Coordinator sent this agent back for it
+        self.focus = focus or {}  # topic -> why a focused round sent this agent back for it
         self.questions: dict[str, ResearchQuestion] = {}  # one per topic; extra ones (the client's own) ride along
         for q in questions:
             self.questions.setdefault(q.dimension, q)
@@ -368,7 +368,7 @@ class ResearchAgent(Agent):
         asks = "".join(f"\n- ({q.dimension}) {clean_snippet(q.question, 200)}" for q in self.extra_questions)
         asks = f"\n\nThe client's own questions (answer them through the topic shown):{asks}" if asks else ""
         if self.focus:
-            asks += ("\n\nThe Coordinator sent you back for these topics, which earlier research left empty. Try new "
+            asks += ("\n\nYou are back for a focused round on these topics, which earlier research left empty. Try new "
                      "angles, not the searches already tried:" + "".join(f"\n- {t}: {clean_snippet(w, 160)}"
                                                                         for t, w in self.focus.items()))
         return (f"Company: {self.name}, {who}. {ctx.identity_line(self.name)}"

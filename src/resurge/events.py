@@ -13,12 +13,11 @@ from typing import Any, Callable
 # The 7 stages of a run, in the order they run; every role belongs to one
 SCOPING = "Scoping"
 RESEARCH = "Research"
-FOCUS = "Focus"
 ANALYSIS = "Analysis"
 RISKS = "Risks & battlecards"
 REPORTING = "Reporting"
 LEARNING = "Learning"
-STAGES = (SCOPING, RESEARCH, FOCUS, ANALYSIS, RISKS, REPORTING, LEARNING)
+STAGES = (SCOPING, RESEARCH, ANALYSIS, RISKS, REPORTING, LEARNING)
 OPS = "Run"  # messages about the run as a whole (start, budget, model switches): not a stage
 
 
