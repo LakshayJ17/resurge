@@ -2,7 +2,7 @@
 
 **Free AI company research where every finding is tied to a source and checked by a second model.**
 
-Give Resurge a company name or website. A team of 15 roles, three of them AI agents, researches the company and its market on the public
+Give Resurge a company name or website. A team of 17 roles, three of them AI agents, researches the company and its market on the public
 web, verifies every claim against its source, and delivers a one-page report, a PDF, a slide deck, a chat that answers
 follow-up questions from the research, and a one-page brief for the meeting you are preparing for: a stakeholder
 update, a manager review, an investor conversation, a client call or a job interview. It runs entirely on free model
@@ -20,13 +20,13 @@ resurge run "Notion" --competitors "Coda,ClickUp,Confluence"
   the page, then a model from a different family re-reads the source. Claims that fail never reach the report.
 - **Costs nothing to run.** Calls are routed across the free tiers of Groq, Google AI Studio (Gemini) and OpenRouter,
   with quota tracking, automatic failover and caching.
-- **Three agents, twelve focused roles.** 15 roles in 6 stages that run in order (Scoping, Research, Analysis, Risks &
+- **Three agents, fourteen focused roles.** 17 roles in 6 stages that run in order (Scoping, Research, Analysis, Risks &
   battlecards, Reporting, Learning); a role can run many times (one Research Agent per company), so a run makes about
   40 to 100 AI calls. An agent here is a model with tools (plain functions) and a step limit, all sharing one loop:
   the **Brief Writer** (given only a name) searches and opens pages until it knows which business you mean, or asks;
   the **Competitor Finder** searches until it can name the rivals; a **Research Agent** per company searches (web,
   news, community, reference or code), reads, extracts facts and decides when to stop. Ten roles are one checked AI
-  call each time they run, and two are plain code. Code sets every limit and makes every routing decision, including
+  call each time they run, and four are plain code (known facts, the plan, the rule checks and publishing). Code sets every limit and makes every routing decision, including
   which empty topics get a second, focused research round.
 - **Built for decisions.** Pricing and cost by team size, a feature matrix, head-to-head comparisons, a positioning
   map, a risk register, sales battlecards and an action plan with first steps and owners.

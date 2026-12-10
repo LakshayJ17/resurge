@@ -172,7 +172,7 @@ class ResurgeCompany:
                                    cache=ctx.storage if self.settings.use_cache else None,
                                    alphavantage_key=self.settings.alphavantage_key, show_prices=self.settings.show_prices)
         listed = [f"{c.company} ({c.listings[0].exchange}: {c.listings[0].ticker})" for c in view.listed]
-        ctx.events.emit(SCOPING, "Market Data Desk", "info",
+        ctx.events.emit(SCOPING, ORG["known_facts"].title, "info",
                         f"Listed companies: {', '.join(listed)}" if listed else "No stock listings found for these companies")
         return view
 

@@ -343,7 +343,7 @@ class Engagement:
                         ctx.facts[f.id] = f
                         ctx.kb_reused += 1
             if ctx.kb_reused:
-                ctx.events.emit(SCOPING, "Knowledge Base", "info",
+                ctx.events.emit(SCOPING, ORG["known_facts"].title, "info",
                                 f"Reusing {ctx.kb_reused} verified facts < {days:g} days old (saves quota)")
         await self.stage("Known facts", SCOPING, known_facts)
 
@@ -355,7 +355,7 @@ class Engagement:
             before = len(ctx.plan.questions)
             ctx.plan.questions = [q for q in ctx.plan.questions if cov.get(q.competitor, {}).get(q.dimension, 0) < 2]
             ctx.notes.append(f"Knowledge base covered {before - len(ctx.plan.questions)} research questions")
-        ctx.events.emit(RESEARCH, "Workflow", "info",
+        ctx.events.emit(SCOPING, ORG["planner"].title, "info",
                         f"Research plan: {len(ctx.plan.dimensions)} topics for {len(ctx.subjects())} companies")
 
     async def research(self) -> None:
