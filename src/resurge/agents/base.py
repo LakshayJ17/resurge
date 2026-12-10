@@ -124,7 +124,7 @@ class Agent:
         ]
         if rules:
             parts.append("Task rules:\n" + rules.strip())
-        lessons = self.ctx.lessons_for(p.role) if p.role else []
+        lessons = self.ctx.lessons_for(p.role)
         if lessons:
             parts.append("Playbook - lessons learned on previous engagements (apply them):\n"
                          + "\n".join(f"- [{x['id']}] {x['text']}" for x in lessons))

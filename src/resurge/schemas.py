@@ -390,7 +390,7 @@ class Battlecard(BaseModel):
 # --------------------------------------------------------------------------- #
 class StageReview(BaseModel):
     stage: str
-    reviewer: str  # "agent@provider/model", or "Rule Checker (code)" for checks done by code
+    reviewer: str  # "agent@provider/model", or "Code checks" for checks done by code
     score: float = 0.0  # 0..10
     verdict: Verdict = "pass"
     issues: list[str] = Field(default_factory=list)

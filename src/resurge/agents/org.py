@@ -1,10 +1,11 @@
 """The roles of a run and the research topics.
 
-A role is a job, not a count: one role can run many times in a run (a Research Agent per company, the Fact
-Checker per batch). Each role has a plain job title, a stage, a mission and a router role (``config/models.yaml -> roles``) that picks its
-free models. ``role=None`` means plain code (four roles: Known Facts, Planner, Rule Checker, Publisher). Three roles
-are agents (a model with tools, in a loop): the Brief Writer (when only a name is given), the Competitor Finder and the
-Research Agent.
+A role is a member of the team: someone who uses judgement, so every role is backed by an AI model. Three roles are
+agents (a model with tools, in a loop): the Brief Writer (when only a name is given), the Competitor Finder and the
+Research Agent. The other ten are one AI call each time they run. A role can run many times (a Research Agent per
+company, the Fact Checker per batch). Each role has a plain job title, a stage, a mission and a router role
+(``config/models.yaml -> roles``) that picks its free models. Plain code is not a role: Known facts, Plan, Code checks,
+the Gap rule and the Report build are code steps.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ class AgentProfile:
     key: str
     title: str
     stage: str
-    role: str | None
+    role: str
     mission: str
 
 
@@ -38,12 +39,6 @@ ORG: dict[str, AgentProfile] = {p.key: p for p in [
     AgentProfile("competitor_finder", "Competitor Finder", SCOPING, "competitor_finder",
                  "An agent: reads the first searches, searches again if it needs to, then names the competitors. A "
                  "name is kept only if it appears in search results."),
-    AgentProfile("known_facts", "Known Facts", SCOPING, None,
-                 "Collects what is already known before any searching: verified facts under a few days old, and "
-                 "official figures from filings (Wikidata, SEC EDGAR) for listed companies."),
-    AgentProfile("planner", "Planner", SCOPING, None,
-                 "Builds the research to-do list: the topics for each company with suggested searches and the "
-                 "person's own questions, skipping what the known facts already answer."),
     AgentProfile("research_agent", "Research Agent", RESEARCH, "research_agent",
                  "An agent, one per company: decides what to search, which results to read, when to extract facts, "
                  "which empty topics to chase and when to stop."),
@@ -52,9 +47,6 @@ ORG: dict[str, AgentProfile] = {p.key: p for p in [
                  "and hides personal contact data."),
     AgentProfile("fact_extractor", "Fact Extractor", RESEARCH, "fact_extractor",
                  "Pulls atomic facts out of the pages read for a topic, each with the exact sentence it came from."),
-    AgentProfile("rule_checker", "Rule Checker", RESEARCH, None,
-                 "Code checks at every hand-off: each quote really appears in its source, each citation points to a "
-                 "real fact, every company is covered."),
     AgentProfile("fact_checker", "Fact Checker", RESEARCH, "fact_checker",
                  "Checks that each quote really supports its claim, using a different model family from the one that "
                  "extracted it."),
@@ -72,8 +64,6 @@ ORG: dict[str, AgentProfile] = {p.key: p for p in [
                  "and a pricing talk track."),
     AgentProfile("summary_writer", "Summary Writer", REPORTING, "summary_writer",
                  "Writes the executive summary and answers the brief's questions, citing verified facts."),
-    AgentProfile("publisher", "Publisher", REPORTING, None,
-                 "Draws the charts and builds every file: report page, chat page, PDF, slides and JSON."),
     AgentProfile("run_reviewer", "Run Reviewer", LEARNING, "run_reviewer",
                  "Scores the run and turns concrete failures into lessons; code checks, de-duplicates and caps them."),
 ]}

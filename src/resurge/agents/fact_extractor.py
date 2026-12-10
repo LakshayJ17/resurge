@@ -1,6 +1,6 @@
 """Fact Extractor: pulls atomic facts out of the pages read for a topic, each with the exact sentence it came from.
 
-It sees only the BM25-top chunks for its questions; each fact needs an exact quote that the Rule Checker finds in
+It sees only the BM25-top chunks for its questions; each fact needs an exact quote that the code checks find in
 the cited chunk, or it is rejected before any model verification.
 """
 
@@ -29,7 +29,7 @@ from ..text import (
 )
 from .base import Agent
 from .org import DIMENSIONS, match_dimension
-from .rule_checker import ground_quote
+from ..checks import ground_quote
 
 NEAR_GROUNDING = 0.45  # below GROUNDING_THRESHOLD but above this: not rejected, but must pass the fact checker
 CHUNKS_PER_QUESTION, MAX_CHUNKS, MAX_FACTS = 3, 10, 10  # per extraction call

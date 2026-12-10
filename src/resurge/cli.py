@@ -381,11 +381,8 @@ def org():
     for col in ("Stage", "Role", "Mission", "Routes to (now)"):
         t.add_column(col, overflow="fold")
     for p in ORG.values():
-        if p.role:
-            cands = [m.id for m in gw.candidates(p.role, 2000)[:3]]
-            route = ", ".join(cands) if cands else "[yellow]no model available[/yellow]"
-        else:
-            route = "[dim]deterministic code (0 tokens)[/dim]"
+        cands = [m.id for m in gw.candidates(p.role, 2000)[:3]]
+        route = ", ".join(cands) if cands else "[yellow]no model available[/yellow]"
         t.add_row(f"[{STAGE_STYLE.get(p.stage, 'white')}]{p.stage}[/]", p.title, p.mission, route)
     console.print(t)
     asyncio.run(gw.aclose())

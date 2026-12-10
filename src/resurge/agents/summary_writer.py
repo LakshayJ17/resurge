@@ -1,6 +1,6 @@
 """Summary Writer: the executive summary and answers to the client's questions; also the methodology text.
 
-Charts, deck, PDF and the HTML report are produced by the deterministic Publisher in ``resurge.outputs``.
+Charts, deck, PDF and the HTML report are produced by the report build (plain code) in ``resurge.outputs``.
 """
 
 from __future__ import annotations
@@ -142,7 +142,7 @@ def methodology_text(report: ResearchReport, ctx) -> str:
         f"research covered {len(report.plan.questions) if report.plan else 0} questions across "
         f"{len(report.plan.dimensions) if report.plan else 0} topics; a Research Agent per company searched "
         f"({backends}) and read {m.pages_fetched} pages, extracting {m.facts_total} candidate facts, each with a "
-        f"verbatim quote. The Rule Checker checked every quote against its source "
+        f"verbatim quote. Code checked every quote against its source "
         f"({m.grounding_rate:.0%} grounded) and the Fact Checker - always a different model family from the extractor - "
         f"verified the claims ({m.facts_usable} usable, {m.verification_rate:.0%}). Confidence blends the verdict, learned "
         f"source reliability and cross-source corroboration. Analysts worked only from verified facts; every insight "

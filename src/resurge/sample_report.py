@@ -541,7 +541,7 @@ def _reviews() -> list[StageReview]:
                     issues=["No customer-sentiment sources for Sprout Wiki", "Pricing for Quill Pro missing"],
                     suggestions=["Search review sites and community forums"], created_at=CREATED_AT),
         StageReview(stage="research", reviewer=qa, score=8.4, verdict="pass", attempt=2, created_at=CREATED_AT),
-        StageReview(stage="verification", reviewer="Rule Checker (code)", score=8.8, verdict="pass",
+        StageReview(stage="verification", reviewer="Code checks", score=8.8, verdict="pass",
                     issues=["2 facts still pending verification"], created_at=CREATED_AT),
         StageReview(stage="analysis", reviewer=qa, score=8.1, verdict="pass",
                     suggestions=["Back positioning scores with pricing facts"], created_at=CREATED_AT),
@@ -557,7 +557,7 @@ def _org_chart() -> list[AgentInfo]:
 
     pool = [GROQ, GEMINI, QWEN, DEEPSEEK]
     return [AgentInfo(key=p.key, title=p.title, stage=p.stage, mission=p.mission,
-                      models_used=[pool[i % len(pool)]] if p.role else ["deterministic (code)"])
+                      models_used=[pool[i % len(pool)]])
             for i, p in enumerate(ORG.values())]
 
 

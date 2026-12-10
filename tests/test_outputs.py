@@ -1,4 +1,4 @@
-"""Tests for the Publisher (``resurge.outputs``): every format built from a report."""
+"""Tests for the report build (``resurge.outputs``): every format built from a report."""
 
 from __future__ import annotations
 

@@ -44,7 +44,7 @@ from .base import ToolCall, Agent, safe_search
 from .fact_checker import FactChecker, _namesake
 from .fact_extractor import FactExtractor, SubjectWorkspace
 from .org import DIMENSIONS, TOPICS, match_dimension
-from .rule_checker import same_fact
+from ..checks import same_fact
 from .security_screener import SecurityScreener
 
 SKIP_FETCH_DOMAINS = {"youtube.com", "facebook.com", "instagram.com", "tiktok.com", "x.com", "twitter.com",

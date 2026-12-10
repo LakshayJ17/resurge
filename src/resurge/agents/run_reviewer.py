@@ -19,7 +19,7 @@ from ..text import short_hash, tokenize, truncate
 from .base import Agent
 from .org import ORG
 
-LLM_ROLES = sorted({p.role for p in ORG.values() if p.role})
+LLM_ROLES = sorted({p.role for p in ORG.values()})
 
 _DOMAINISH = re.compile(r"https?://|www\.|\b[\w-]+\.(com|io|ai|co|org|net|app|dev|so|de|fr|uk|in|jp)\b", re.I)
 _SOURCE_TRUST = re.compile(r"\b(always|never|automatically)\b[^.]{0,60}\b(trust|supported|verified|reliable|accept|"
@@ -37,8 +37,10 @@ MAX_LESSONS_PER_ROLE = 12
 
 
 def is_code_review(reviewer: str) -> bool:
-    """A check done by code (the Rule Checker), not by a model: it doesn't count toward the review score."""
-    return (reviewer or "").endswith("(code)")
+    """A check done by code, not by a model: it doesn't count toward the review score."""
+    from ..checks import NAME
+
+    return reviewer == NAME
 
 
 def compute_scorecard(report: ResearchReport, ctx) -> RunMetrics:

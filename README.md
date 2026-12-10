@@ -2,7 +2,7 @@
 
 **Free AI company research where every finding is tied to a source and checked by a second model.**
 
-Give Resurge a company name or website. A team of 17 roles, three of them AI agents, researches the company and its market on the public
+Give Resurge a company name or website. A team of 13 roles, three of them AI agents, researches the company and its market on the public
 web, verifies every claim against its source, and delivers a one-page report, a PDF, a slide deck, a chat that answers
 follow-up questions from the research, and a one-page brief for the meeting you are preparing for: a stakeholder
 update, a manager review, an investor conversation, a client call or a job interview. It runs entirely on free model
@@ -20,13 +20,13 @@ resurge run "Notion" --competitors "Coda,ClickUp,Confluence"
   the page, then a model from a different family re-reads the source. Claims that fail never reach the report.
 - **Costs nothing to run.** Calls are routed across the free tiers of Groq, Google AI Studio (Gemini) and OpenRouter,
   with quota tracking, automatic failover and caching.
-- **Three agents, fourteen focused roles.** 17 roles in 6 stages that run in order (Scoping, Research, Analysis, Risks &
+- **Three agents, ten focused roles.** 13 roles in 6 stages that run in order (Scoping, Research, Analysis, Risks &
   battlecards, Reporting, Learning); a role can run many times (one Research Agent per company), so a run makes about
   40 to 100 AI calls. An agent here is a model with tools (plain functions) and a step limit, all sharing one loop:
   the **Brief Writer** (given only a name) searches and opens pages until it knows which business you mean, or asks;
   the **Competitor Finder** searches until it can name the rivals; a **Research Agent** per company searches (web,
   news, community, reference or code), reads, extracts facts and decides when to stop. Ten roles are one checked AI
-  call each time they run, and four are plain code (known facts, the plan, the rule checks and publishing). Code sets every limit and makes every routing decision, including
+  call each time they run. Plain code does the rest (known facts, the plan, the code checks, the gap rule and the report build) and is not counted as a role. Code sets every limit and makes every routing decision, including
   which empty topics get a second, focused research round.
 - **Built for decisions.** Pricing and cost by team size, a feature matrix, head-to-head comparisons, a positioning
   map, a risk register, sales battlecards and an action plan with first steps and owners.
@@ -92,7 +92,7 @@ flowchart LR
    information is replaced. Then a code rule picks the empty topics that matter most (a topic no company has yet,
    then your questions and focus areas, then your own company, then the core topics) and sends those Research Agents
    back for one focused round.
-3. **Verification.** The Security Screener removes hidden instructions from every page, the Rule Checker (code) rejects
+3. **Verification.** The Security Screener removes hidden instructions from every page, code checks reject
    any quote that isn't on the page, and a Fact Checker from a different model family
    re-reads the source, and each surviving fact gets a confidence score.
 4. **Analysis.** The Company Profiler builds one profile per company; the Strategy Analyst builds the feature matrix,
@@ -101,7 +101,7 @@ flowchart LR
 5. **Delivery.** The Risk Analyst writes the risk register. The Battlecard Writer turns the head-to-head into sales
    battlecards (it reuses who wins where instead of writing it a second time, and adds objections, landmine questions
    and a pricing talk track). The Reviewer checks the risks and battlecards too (weak ones go back
-   once). The Summary Writer writes the executive summary, and the Publisher builds every format and
+   once). The Summary Writer writes the executive summary, and the report build (code) produces every format and
    indexes the run for chat.
 6. **Learning.** The Run Reviewer turns this run's failures into lessons and updates model and source reputations.
 7. **Your feedback.** On the website you can rate each report (thumbs up or down, with reasons). Before your next

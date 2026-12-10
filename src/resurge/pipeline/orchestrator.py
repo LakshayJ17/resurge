@@ -20,7 +20,7 @@ from ..agents.company_profiler import profile_digest
 from ..agents.competitor_finder import CompetitorFinder
 from ..agents.org import ORG
 from ..agents.reviewer import facts_for_review
-from ..agents.rule_checker import citation_checks
+from ..checks import citation_checks
 from ..agents.run_reviewer import compute_scorecard
 from ..agents.summary_writer import methodology_text
 from ..budget import Budget, BudgetExceeded
@@ -172,7 +172,7 @@ class ResurgeCompany:
                                    cache=ctx.storage if self.settings.use_cache else None,
                                    alphavantage_key=self.settings.alphavantage_key, show_prices=self.settings.show_prices)
         listed = [f"{c.company} ({c.listings[0].exchange}: {c.listings[0].ticker})" for c in view.listed]
-        ctx.events.emit(SCOPING, ORG["known_facts"].title, "info",
+        ctx.events.emit(SCOPING, "Known facts", "info",
                         f"Listed companies: {', '.join(listed)}" if listed else "No stock listings found for these companies")
         return view
 
@@ -262,10 +262,8 @@ class ResurgeCompany:
         usage = ctx.llm.usage_list()
         out = []
         for p in ORG.values():
-            models = [u.model_id for u in usage if p.role and p.role in u.roles and (u.calls or u.cache_hits)]
-            if not p.role:
-                models = ["deterministic (code)"]
-            elif p.key == "security_screener":
+            models = [u.model_id for u in usage if p.role in u.roles and (u.calls or u.cache_hits)]
+            if p.key == "security_screener":
                 models = ["deterministic (code)"] + models  # Prompt Guard is an optional second opinion
             out.append(AgentInfo(key=p.key, title=p.title, stage=p.stage, mission=p.mission,
                                  models_used=models))
@@ -289,12 +287,12 @@ class ResurgeCompany:
                 ctx.errors.append(f"chat index unavailable: {type(e).__name__}")
             return
         if not rag.available():
-            ctx.events.emit(REPORTING, ORG["publisher"].title, "info",
+            ctx.events.emit(REPORTING, "Report build", "info",
                             "Chat index skipped (install the 'rag' extra to ask questions about this run)")
             return
         try:
             stats = await asyncio.to_thread(rag.index_run, self.settings, report, ctx.storage)
-            ctx.events.emit(REPORTING, ORG["publisher"].title, "info",
+            ctx.events.emit(REPORTING, "Report build", "info",
                             f"Chat index ready: {stats.get('chunks', 0)} passages ({stats.get('backend', '?')})")
         except Exception as e:  # noqa: BLE001 - chat is a bonus, never fail the run over it
             ctx.errors.append(f"chat index: {type(e).__name__}: {e}")
@@ -306,10 +304,10 @@ class ResurgeCompany:
         for k, v in artifacts.items():
             if k.endswith("_error"):  # the error text can name server paths: the exception type is enough here
                 log.warning("publishing %s failed: %s", k.removesuffix("_error"), v)
-                ctx.events.emit(REPORTING, ORG["publisher"].title, "warn",
+                ctx.events.emit(REPORTING, "Report build", "warn",
                                 f"Could not build the {k.removesuffix('_error')} file ({str(v).split(':', 1)[0][:40]})")
             else:
-                ctx.events.emit(REPORTING, ORG["publisher"].title, "info", f"{k}: {v}")
+                ctx.events.emit(REPORTING, "Report build", "info", f"{k}: {v}")
         return artifacts
 
 

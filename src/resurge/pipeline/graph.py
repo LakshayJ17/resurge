@@ -23,7 +23,7 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field
 
-from ..agents import rule_checker as rules
+from .. import checks as rules
 from ..agents.battlecard_writer import BattlecardWriter
 from ..agents.brief_writer import BriefWriter
 from ..agents.company_profiler import CompanyProfiler
@@ -39,7 +39,7 @@ from ..agents.research_agent import (
 )
 from ..agents.reviewer import Reviewer, facts_for_review
 from ..agents.risk_analyst import RiskAnalyst
-from ..agents.rule_checker import citation_checks
+from ..checks import citation_checks
 from ..agents.run_reviewer import RunReviewer
 from ..agents.strategy_analyst import StrategyAnalyst
 from ..agents.summary_writer import SummaryWriter
@@ -343,7 +343,7 @@ class Engagement:
                         ctx.facts[f.id] = f
                         ctx.kb_reused += 1
             if ctx.kb_reused:
-                ctx.events.emit(SCOPING, ORG["known_facts"].title, "info",
+                ctx.events.emit(SCOPING, "Known facts", "info",
                                 f"Reusing {ctx.kb_reused} verified facts < {days:g} days old (saves quota)")
         await self.stage("Known facts", SCOPING, known_facts)
 
@@ -355,7 +355,7 @@ class Engagement:
             before = len(ctx.plan.questions)
             ctx.plan.questions = [q for q in ctx.plan.questions if cov.get(q.competitor, {}).get(q.dimension, 0) < 2]
             ctx.notes.append(f"Knowledge base covered {before - len(ctx.plan.questions)} research questions")
-        ctx.events.emit(SCOPING, ORG["planner"].title, "info",
+        ctx.events.emit(SCOPING, "Plan", "info",
                         f"Research plan: {len(ctx.plan.dimensions)} topics for {len(ctx.subjects())} companies")
 
     async def research(self) -> None:

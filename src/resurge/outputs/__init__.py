@@ -1,4 +1,4 @@
-"""Publisher: every deliverable rendered from a ``ResearchReport``.
+"""Report build (plain code): every deliverable rendered from a ``ResearchReport``.
 
 ``publish_all`` builds the requested formats into one directory. Each builder
 runs in isolation: a failure is logged and recorded as ``"<fmt>_error"`` while

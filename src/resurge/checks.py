@@ -1,4 +1,4 @@
-"""Rule Checker: plain-code checks at every hand-off. Each quote really appears in its source, each citation
+"""Code checks (plain code, not a role): checks at every hand-off. Each quote really appears in its source, each citation
 points to a real fact, price claims about the same plan and period don't conflict, and each stage gets a score:
 the competitor set, the research and the summary. No model calls.
 """
@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import re
 
-from ..schemas import Fact, StageReview
-from ..text import GROUNDING_THRESHOLD, normalize_for_match, tokenize, truncate
+from .schemas import Fact, StageReview
+from .text import GROUNDING_THRESHOLD, normalize_for_match, tokenize, truncate
 
 _NUM = re.compile(r"[$€£]\s?\d[\d,]*(?:\.\d+)?|\d[\d,]*(?:\.\d+)?\s?(?:%|million|billion|m\b|bn\b|k\b)", re.I)
 _PERIOD = re.compile(r"\b(month|monthly|mo|year|yearly|annual|annually|week|weekly|day|daily|quarter|quarterly)\b", re.I)
@@ -86,7 +86,7 @@ def citation_checks(items: list[tuple[str, list[str]]], allowed: set[str], label
     return out
 
 
-NAME = "Rule Checker (code)"  # the reviewer name on its stage scores; learning leaves these out of the review score
+NAME = "Code checks"  # the reviewer name on its stage scores; learning leaves these out of the review score
 
 
 def check_competitor_set(found: int, wanted: int, no_site: list[str]) -> StageReview:

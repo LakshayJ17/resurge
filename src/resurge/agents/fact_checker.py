@@ -16,7 +16,7 @@ from ..text import normalize_for_match, tokenize, truncate
 from ..tools import PRIOR_RELIABILITY
 from .base import Agent, name_tokens
 from .org import match_dimension
-from .rule_checker import detect_conflicts
+from ..checks import detect_conflicts
 
 BASE_CONFIDENCE = {"supported": 0.82, "partial": 0.55, "unsupported": 0.15, "contradicted": 0.05,
                    "pending": 0.45, "rejected": 0.0}

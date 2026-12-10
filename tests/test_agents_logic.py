@@ -10,7 +10,7 @@ from resurge.agents.fact_checker import _excerpt
 from resurge.agents.fact_extractor import _norm_eid
 from resurge.agents.org import DIMENSIONS, ORG, match_dimension
 from resurge.agents.research_agent import _skip_fetch
-from resurge.agents.rule_checker import detect_conflicts
+from resurge.checks import detect_conflicts
 from resurge.budget import Budget
 from resurge.schemas import Fact
 
@@ -35,8 +35,8 @@ def test_match_dimension_maps_free_text():
 
 def test_org_chart_is_complete():
     depts = {p.stage for p in ORG.values()}
-    assert len(ORG) == 17 and len(depts) == 6
-    assert sum(1 for p in ORG.values() if p.role is None) == 4  # code, not models: they cost 0 tokens
+    assert len(ORG) == 13 and len(depts) == 6
+    assert all(p.role for p in ORG.values())  # every role is backed by a model; plain code is not a role
     assert len({p.title for p in ORG.values()}) == len(ORG)  # every title is unique
 
 
@@ -316,7 +316,7 @@ async def test_with_no_pages_left_a_read_uses_the_search_snippets():
 
 def test_the_same_fact_in_other_words_is_saved_once():
     # a Linear run saved Jira's $9.70 Standard price three times, worded differently
-    from resurge.agents.rule_checker import same_fact
+    from resurge.checks import same_fact
 
     def f(fid, claim, quote):
         x = _fact(fid, claim, comp="Jira")
