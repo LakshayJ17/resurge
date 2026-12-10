@@ -4,8 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api, ApiError, post } from "@/lib/api";
-import { DEPTH_NAME, duration, ordinal, when } from "@/lib/format";
-import type { AnalysisDetail } from "@/lib/types";
+import { duration, ordinal, when } from "@/lib/format";
+import type { AnalysisDetail, Choice } from "@/lib/types";
 import { MeetingBrief } from "@/components/MeetingBrief";
 import { ShareLink } from "@/components/ShareLink";
 import { DeleteAnalysis } from "../DeleteAnalysis";
@@ -87,7 +87,6 @@ function Analysis() {
   }
   if (!data) return <div className="wrap page"><Problem message={error} />{!error && <Loading label="Loading the analysis" screen />}</div>;
 
-  const depth = data.depth ? DEPTH_NAME[data.depth] : "";
   const phases = data.progress?.phases ?? [];
   const counts = data.progress?.counts;
   const took = data.started_at && data.finished_at ? data.finished_at - data.started_at : null;
@@ -102,7 +101,7 @@ function Analysis() {
     return (
       <div className="wrap page run reveal">
         <header className="page-head">
-          <p className="eyebrow">Company research{depth && ` (${depth})`}</p>
+          <p className="eyebrow">Company research</p>
           <h1>{data.target}</h1>
           <p className="live" aria-live="polite">
             <span className="live-dot" aria-hidden="true" />
@@ -117,7 +116,7 @@ function Analysis() {
         <Meter elapsed={elapsed} waiting={waiting} slow={slow} phases={phases} now={now} counts={counts}
           runKey={data.run_id}
           label={waiting ? "waiting: it starts when the analysis ahead finishes"
-            : `elapsed (${data.typical ?? "usually 10 to 20 minutes"})`} />
+            : `elapsed (${data.typical ?? "usually 15 to 25 minutes"})`} />
 
         <div className="run-grid">
           <section aria-labelledby="steps-title" className="run-steps">
@@ -140,7 +139,7 @@ function Analysis() {
   return (
     <div className="wrap page run reveal">
       <header className="page-head">
-        <p className="eyebrow">Company research{depth && ` (${depth})`}</p>
+        <p className="eyebrow">Company research</p>
         <h1>{data.target}</h1>
         {data.status === "done" && data.finished_at && (
           <p className="meta">
@@ -202,6 +201,8 @@ function Analysis() {
         </section>
       )}
 
+      {data.status === "unclear" && <PickCompany runId={data.run_id} question={data.error} choices={data.choices} />}
+
       {data.status === "failed" && (
         <section>
           <Problem message={data.error || "The research could not finish."} />
@@ -245,3 +246,51 @@ function Analysis() {
   );
 }
 
+/** Several businesses go by the name typed: the person picks one (or types its website) and the research starts
+ * again from that website, with the same competitors and questions. */
+function PickCompany({ runId, question, choices }: { runId: string; question: string | null; choices: Choice[] }) {
+  const [website, setWebsite] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function choose(site: string) {
+    setBusy(true);
+    setError("");
+    try {
+      const r = await post<{ run_id: string }>(`/api/analyses/${encodeURIComponent(runId)}/choose`, { website: site });
+      window.location.assign(`/analysis?id=${encodeURIComponent(r.run_id)}`); // a full load: the page reads its id once
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Couldn't start the research. Please try again.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section aria-labelledby="pick">
+      <h2 id="pick">{question || "Which one did you mean?"}</h2>
+      <p className="muted">
+        {choices.length ? "Pick one and the research starts from its website." : "Enter its website and the research starts from there."}{" "}
+        This didn&apos;t use one of today&apos;s analyses.
+      </p>
+      <Problem message={error} />
+      <ul className="pick-list">
+        {choices.map((c) => (
+          <li key={c.website}>
+            <button className="pick" type="button" disabled={busy} onClick={() => void choose(c.website)}>
+              <strong>{c.name}</strong> <span className="muted">{c.website.replace(/^https?:\/\//, "")}</span>
+              {c.description && <span className="pick-what">{c.description}</span>}
+            </button>
+          </li>
+        ))}
+      </ul>
+      <form className="field" onSubmit={(e) => { e.preventDefault(); if (website.trim()) void choose(website.trim()); }}>
+        <label htmlFor="pick-site">{choices.length ? "Not listed? Enter its website" : "Its website"}</label>
+        <div className="big-input">
+          <input id="pick-site" type="text" maxLength={300} placeholder="For example: acme.com" autoComplete="off"
+            value={website} onChange={(e) => setWebsite(e.target.value)} />
+          <button className="btn" type="submit" disabled={busy || !website.trim()}>{busy ? "Starting..." : "Research it"}</button>
+        </div>
+      </form>
+    </section>
+  );
+}

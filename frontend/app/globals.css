@@ -113,6 +113,12 @@ section > h2 { padding-top: 24px; border-top: 1px solid var(--rule); margin-bott
 .big-input .btn { min-height: 52px; padding: 0 24px; }
 .state-done::before { content: "✓ "; color: var(--accent); font-weight: 700; }
 .state-failed { color: var(--danger); }
+.state-unclear { color: var(--accent); font-weight: 600; }
+.pick-list { list-style: none; padding: 0; margin: 16px 0 24px; display: grid; gap: 10px; }
+.pick { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; width: 100%; text-align: left; padding: 14px 16px; border: 1px solid var(--rule); border-radius: 10px; background: var(--bg); color: inherit; font: inherit; cursor: pointer; }
+.pick:hover:not(:disabled), .pick:focus-visible { border-color: var(--accent); }
+.pick:disabled { opacity: .6; cursor: default; }
+.pick-what { flex-basis: 100%; color: var(--muted); font-size: .95em; }
 .choice { display: flex; gap: 10px 24px; flex-wrap: wrap; }
 .choice label { font-weight: 400; display: flex; gap: 8px; align-items: baseline; margin: 0; }
 .problem { margin: 0 0 18px; padding: 10px 0; border-top: 1px solid var(--rule-2); border-bottom: 1px solid var(--rule-2); }

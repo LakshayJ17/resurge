@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, post } from "@/lib/api";
-import { clock, DEPTH_NAME, duration, stopwatch, when } from "@/lib/format";
+import { clock, duration, stopwatch, when } from "@/lib/format";
 import type { AdminData, JobStatus } from "@/lib/types";
 import { Bars, DailyChart, Delta, pct, QualityChart, Quota, Stat } from "../AdminCharts";
 import { Loading } from "../Loading";
@@ -174,7 +174,7 @@ function RightNow({ now }: { now: AdminData["now"] }) {
         {run ? (
           <dd>
             <Link href={`/analysis?id=${encodeURIComponent(run.run_id)}`}><b>{run.target}</b></Link>
-            <span className="small muted"> · {DEPTH_NAME[run.depth]} · {run.email}</span>
+            <span className="small muted"> · {run.email}</span>
             <span className="small block">{run.status_text}</span>
             <span className="now-bar" aria-hidden="true"><span style={{ width: `${Math.min(100, (elapsed / run.typical_s) * 100)}%` }} /></span>
             <span className="small muted">{stopwatch(elapsed)} so far · usually about {duration(run.typical_s)}
@@ -234,8 +234,6 @@ function Overview({ data }: { data: AdminData }) {
       <div className="chart-grid">
         <Bars title="Most researched companies" empty="No analyses in this period."
           rows={u.companies.map((c) => ({ label: c.name, value: c.runs }))} />
-        <Bars title="Research depth" empty="No analyses in this period."
-          rows={u.depths.map((d) => ({ label: DEPTH_NAME[d.depth] ?? d.depth, value: d.runs }))} />
         <Bars title="Why analyses failed" series={2} empty="No failed analyses in this period."
           rows={u.failures.map((f) => ({ label: f.reason, value: f.runs }))} />
       </div>
@@ -279,14 +277,13 @@ function Analyses({ jobs }: { jobs: AdminData["jobs"] }) {
       </div>
       <div className="table-wrap">
         <table className="t">
-          <thead><tr><th>Company</th><th>Account</th><th>Depth</th><th>Started</th><th className="num">Took</th>
+          <thead><tr><th>Company</th><th>Account</th><th>Started</th><th className="num">Took</th>
             <th className="num">Quality</th><th>Status</th><th><span className="sr-only">Link</span></th></tr></thead>
           <tbody>
             {shown.map((j) => (
               <tr key={j.run_id}>
                 <th scope="row">{j.target}</th>
                 <td className="small">{j.email}</td>
-                <td className="small">{DEPTH_NAME[j.depth] ?? j.depth}</td>
                 <td className="small">{when(j.created_at)}</td>
                 <td className="small num">{j.started_at && j.finished_at ? duration(j.finished_at - j.started_at) : "-"}</td>
                 <td className="small num">{j.quality ?? "-"}</td>

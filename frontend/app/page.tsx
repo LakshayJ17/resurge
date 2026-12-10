@@ -71,8 +71,8 @@ const CHAPTERS: Chapter[] = [
 
 const STEPS = [
   { title: "Type a company", text: "A name or a website. Its competitors are found for you. If it has none, the report covers the company alone." },
-  { title: "The research runs", text: "21 steps, 17 of them AI, read public pages and check every fact. You can close the tab." },
-  { title: "Read, download, ask", text: "A report, PDF, slides and a chat, in about 10 to 20 minutes." },
+  { title: "The research runs", text: "AI agents read public pages for each company, and every fact is checked. You can close the tab." },
+  { title: "Read, download, ask", text: "A report, PDF, slides and a chat, in about 15 to 25 minutes." },
 ];
 
 // Answers people (and AI assistants) look for, answer first. Shown on the page and repeated as structured data.
@@ -86,8 +86,8 @@ const FAQ = [
     a: "Yes. It runs on the free tiers of AI and search services, so there is nothing to pay and no card to add. Each "
       + "account can run two analyses a day." },
   { q: "How long does an analysis take?",
-    a: "A quick analysis compares 3 competitors and takes about 10 to 20 minutes. A standard one compares 4 and takes "
-      + "about 25 to 40 minutes. You can close the page while it runs." },
+    a: "Usually 15 to 25 minutes. It compares the company with 3 competitors, or with up to 8 you name. You can "
+      + "close the page while it runs." },
   { q: "How does Resurge check its facts?",
     a: "Every fact must quote a public page word for word. Code checks that the quote really is on the page, then a "
       + "second AI model from a different company checks the claim. Facts that fail are left out, and each fact in "
@@ -138,10 +138,10 @@ export default function Landing() {
       </header>
 
       <ul className="ed-stats" aria-label="At a glance" data-reveal>
-        <li><b>21</b>research steps</li>
+        <li><b>4</b>AI agents</li>
         <li><b>2</b>checks per fact</li>
         <li><b>$0</b>to run</li>
-        <li><b>15 min</b>for a quick report</li>
+        <li><b>20 min</b>for a report</li>
       </ul>
 
       {CHAPTERS.map((c, i) => (

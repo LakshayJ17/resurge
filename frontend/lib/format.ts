@@ -27,11 +27,3 @@ export function duration(seconds: number): string {
 const ordinals = new Intl.PluralRules("en", { type: "ordinal" });
 const SUFFIX: Record<string, string> = { one: "st", two: "nd", few: "rd", other: "th" };
 export const ordinal = (n: number) => `${n}${SUFFIX[ordinals.select(n)]}`;
-
-export const DEPTH_TEXT: Record<string, string> = {
-  quick: "Quick: 3 competitors, about 10 to 20 minutes",
-  standard: "Standard: 4 competitors, about 25 to 40 minutes",
-  deep: "Deep: 6 competitors, about an hour",
-};
-
-export const DEPTH_NAME: Record<string, string> = { quick: "Quick", standard: "Standard", deep: "Deep" };

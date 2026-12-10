@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { api, post } from "@/lib/api";
-import { DEPTH_TEXT, when } from "@/lib/format";
+import { when } from "@/lib/format";
 import type { Job, SiteConfig, User } from "@/lib/types";
 import { DeleteAnalysis } from "../DeleteAnalysis";
 import { Loading } from "../Loading";
@@ -21,7 +21,6 @@ function Dashboard({ user, config }: { user: User; config: SiteConfig }) {
   const [company, setCompany] = useState("");
   const [competitors, setCompetitors] = useState("");
   const [questions, setQuestions] = useState("");
-  const [depth, setDepth] = useState(config.depths[0] ?? "quick");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [leaving, setLeaving] = useState<string | null>(null); // a deleted row fading out
@@ -54,7 +53,7 @@ function Dashboard({ user, config }: { user: User; config: SiteConfig }) {
     setBusy(true);
     setError("");
     try {
-      const r = await post<{ run_id: string }>("/api/analyses", { company, competitors, questions, depth });
+      const r = await post<{ run_id: string }>("/api/analyses", { company, competitors, questions });
       router.push(`/analysis?id=${encodeURIComponent(r.run_id)}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
@@ -97,17 +96,6 @@ function Dashboard({ user, config }: { user: User; config: SiteConfig }) {
             <p className="hint">Optional. One per line, up to three.</p>
             <textarea id="questions" maxLength={900} value={questions} onChange={(e) => setQuestions(e.target.value)} />
           </div>
-          <fieldset className="field" style={{ border: 0, padding: 0, margin: "0 0 18px" }}>
-            <legend className="label" style={{ fontWeight: 600, marginBottom: 6, padding: 0 }}>Depth</legend>
-            <div className="choice">
-              {config.depths.map((d) => (
-                <label key={d}>
-                  <input type="radio" name="depth" value={d} checked={depth === d} onChange={() => setDepth(d)} />
-                  {DEPTH_TEXT[d] ?? d}
-                </label>
-              ))}
-            </div>
-          </fieldset>
         </details>
       </form>
 
@@ -136,7 +124,7 @@ function Dashboard({ user, config }: { user: User; config: SiteConfig }) {
                     </td>
                     <td className="small row-actions">
                       <Link href={`/analysis?id=${encodeURIComponent(j.run_id)}`}>
-                        {j.status === "done" ? "View analysis" : j.status === "failed" ? "Details" : "View progress"}
+                        {j.status === "done" ? "View analysis" : j.status === "failed" ? "Details" : j.status === "unclear" ? "Choose" : "View progress"}
                       </Link>
                       <DeleteAnalysis live={j.status === "running" || j.status === "queued"} runId={j.run_id} target={j.target}
                         onDeleted={() => {

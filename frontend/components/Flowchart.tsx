@@ -5,24 +5,24 @@ type Step = { title: string; lines: [string, string, string]; text: string };
 
 const STEPS: Step[] = [
   { title: "Your request", lines: ["A company name or website,", "plus optional competitors", "and your own questions"],
-    text: "A company name or its website, plus optional competitors and your own questions." },
-  { title: "Find competitors", lines: ["A market scout picks the", "closest 3 to 6 rivals from", "live search results"],
-    text: "A market scout picks the closest 3 to 6 rivals from live search results. If there are none, the report covers the company alone." },
-  { title: "Plan the research", lines: ["Questions per company:", "pricing, features, buyers,", "news and risks"],
-    text: "Questions for each company: pricing, features, buyers, news and risks." },
-  { title: "Read public pages", lines: ["Search, then fetch pages", "robots.txt allows; hidden", "instructions are stripped"],
-    text: "Searches the web, then fetches only pages that robots.txt allows. Hidden instructions are stripped before any AI reads them." },
-  { title: "Extract facts", lines: ["AI researchers pull out", "facts, each with the exact", "sentence it came from"],
-    text: "AI researchers pull out facts, each kept with the exact sentence it came from." },
+    text: "A company name or its website, plus optional competitors and your own questions. If the name could mean several businesses, an agent asks which one you meant." },
+  { title: "Find competitors", lines: ["An agent searches, then", "picks the closest 3 rivals", "from live search results"],
+    text: "An agent searches, searches again if it needs to, then picks the closest 3 rivals from live search results. If there are none, the report covers the company alone." },
+  { title: "Plan the research", lines: ["Topics for each company:", "pricing, features, buyers,", "news, plus your questions"],
+    text: "Topics for each company: pricing, features, buyers, funding and news, plus your own questions." },
+  { title: "Read public pages", lines: ["A research agent per", "company chooses searches", "and which pages to read"],
+    text: "A research agent per company decides what to search and which pages to read. Only pages robots.txt allows are fetched, and hidden instructions are stripped before any AI reads them." },
+  { title: "Extract facts", lines: ["An AI extractor pulls out", "facts, each with the exact", "sentence it came from"],
+    text: "An AI extractor pulls out facts, each kept with the exact sentence it came from." },
   { title: "Check every fact", lines: ["The quote must match the", "page, then an AI model from", "another family verifies it"],
-    text: "The quote must match the page, then an AI model from a different family verifies the claim." },
-  { title: "Analyse and review", lines: ["Positioning, pricing and", "battlecards; a reviewer", "sends weak parts back"],
-    text: "Positioning, pricing comparisons and battlecards. A reviewer scores the draft and sends weak parts back." },
+    text: "The quote must match the page, then an AI model from a different family verifies the claim. A coordinator agent then sends researchers back for the gaps that matter most to you." },
+  { title: "Analyse and review", lines: ["Positioning, pricing and", "battlecards; a reviewer", "scores every draft"],
+    text: "Positioning, pricing comparisons and battlecards. A reviewer scores each draft, and a weak one gets one rewrite." },
   { title: "Your report", lines: ["A full report page, a PDF", "and a slide deck, plus", "answers with sources"],
     text: "A full report page, a PDF and a slide deck. Ask questions and get answers with sources." },
 ];
 
-const LOOP = "Standard and deep runs: gaps and weak parts go back for another round";
+const LOOP = "A weak draft goes back for one rewrite";
 
 const W = 220, H = 120, GAP = 40, ROW1 = 10, ROW2 = 250;
 const X = [0, W + GAP, 2 * (W + GAP), 3 * (W + GAP)];

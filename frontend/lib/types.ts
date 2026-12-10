@@ -1,4 +1,3 @@
-export type Depth = "quick" | "standard" | "deep";
 
 export type User = {
   email: string;
@@ -12,7 +11,6 @@ export type SiteConfig = {
   signup_open: boolean;
   /** the sign-up and log-in forms must send a solved proof-of-work puzzle (lib/pow.ts) */
   captcha?: boolean;
-  depths: Depth[];
   runs_per_user_day: number;
   chat_per_user_day: number;
   private_mode: boolean;
@@ -22,7 +20,10 @@ export type SiteConfig = {
 
 export type Session = { user: User | null; config: SiteConfig };
 
-export type JobStatus = "queued" | "running" | "done" | "failed";
+/** unclear: several businesses go by the name typed; the person picks one from `choices` */
+export type JobStatus = "queued" | "running" | "done" | "failed" | "unclear";
+
+export type Choice = { name: string; website: string; description: string };
 
 export type Job = {
   run_id: string;
@@ -33,6 +34,7 @@ export type Job = {
   started_at: number | null;
   finished_at: number | null;
   error: string | null;
+  choices: Choice[];
   report_url: string | null;
   step?: number; // running jobs: which of `steps` it is on
   steps?: number;
@@ -56,7 +58,6 @@ export type AnalysisDetail = Job & {
   position: number;
   wait_minutes: number | null;
   now?: number; // server clock, to correct the viewer's
-  depth?: Depth;
   typical?: string;
   slow_after_s?: number;
   progress?: { phases: Phase[]; counts: { pages: number; facts: number; ai_calls: number } };
@@ -98,7 +99,6 @@ export type Usage = {
   previous: Totals; // the same numbers for the period just before
   daily: { day: string; finished: number; failed: number; quality: number | null }[];
   companies: { name: string; runs: number }[];
-  depths: { depth: Depth; runs: number }[];
   failures: { reason: string; runs: number }[];
   feedback: {
     up: number; down: number;
@@ -107,13 +107,13 @@ export type Usage = {
   };
 };
 
-export type LiveJob = Job & { email: string; depth: Depth; typical_s: number };
+export type LiveJob = Job & { email: string; typical_s: number };
 
 export type AdminData = {
   now: { running: LiveJob[]; queued: LiveJob[]; today: number; cap: number; users: number;
     backup_age_h: number | null; server_time: number };
   usage: Usage;
-  jobs: (Job & { email: string; depth: Depth; quality: number | null })[];
+  jobs: (Job & { email: string; quality: number | null })[];
   users: { id: number; email: string; is_admin: boolean; created_at: number; last_login: number | null;
     failed_logins: number; disabled: boolean; locked: boolean; you: boolean;
     runs: number; failed: number; last_run: number | null }[];
