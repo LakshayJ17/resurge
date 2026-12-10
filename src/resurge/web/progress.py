@@ -26,7 +26,7 @@ STEP_TEXT = {
     "Competitor websites": "Finding the competitors' websites",
     "Competitor discovery": "Searching for the closest competitors",
     "Competitor replacement": "Replacing a competitor with almost no public information",
-    "Investor data": "Reading official financial filings",
+    "Known facts": "Reading official filings and facts found in the last few days",
     "Research planning": "Listing the topics to research for each company",
     "Research & verification": "An agent per company is searching, reading pages and checking every fact",
     "New competitor research": "An agent is researching the competitor that replaced a weak one",

@@ -371,3 +371,20 @@ async def test_a_claim_judged_on_a_cut_off_excerpt_is_checked_again_with_more_of
     assert widths == [False, True]  # one more call, with the wider excerpt
     assert a.status == "supported" and "re-checked with more of the page" in a.verification_notes
     assert b.status == "supported" and c.status == "unsupported"  # another company's page: more text can't fix it
+
+
+def test_the_plan_offers_the_official_homepage_and_pricing_page():
+    from types import SimpleNamespace
+
+    from resurge.agents.research_agent import plan_research
+    from resurge.schemas import Competitor
+
+    ctx = SimpleNamespace(
+        brief=SimpleNamespace(target="Linear", focus_areas=[], questions=[]),
+        storage=SimpleNamespace(kv_get=lambda *a: None), investors=None,
+        subjects=lambda: [Competitor(name="Linear"), Competitor(name="Plane")],
+        subject_dims=lambda name, dims: dims, official_domains={"Linear": "linear.app"})
+    pages = {(q.competitor, q.dimension): q.pages for q in plan_research(ctx).questions}
+    assert pages[("Linear", "overview")] == ["https://linear.app/"]
+    assert pages[("Linear", "pricing")] == ["https://linear.app/pricing"]
+    assert pages[("Linear", "target_customers")] == [] and pages[("Plane", "pricing")] == []  # no known website: nothing offered

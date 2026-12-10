@@ -219,6 +219,7 @@ class ResearchTools:
 
 
 SEARCH_KINDS = ("web", "news", "community", "reference", "code")
+OFFICIAL_PAGES = {"overview": "/", "pricing": "/pricing"}  # topic -> official page the plan suggests
 MAX_ACTIONS = 5  # per step; the actions of one step run at the same time
 MAX_READ = 4  # pages per read action
 SHOWN_RESULTS = 30  # unread results shown to the agent
@@ -328,15 +329,11 @@ class ResearchAgent(Agent):
         self.by_url[url] = rid
         return rid
 
-    def _seed_official(self) -> None:
-        """The official homepage and pricing page are always worth offering."""
-        dom = self.ctx.official_domains.get(self.name)
-        if not dom:
-            return
-        for topic, path, title in (("overview", "/", "official homepage"), ("pricing", "/pricing", "official pricing page")):
-            if topic in self.questions:
-                url = normalize_url(f"https://{dom}{path}")
-                self.ws.results.setdefault(url, SearchResult(title=f"{self.name} {title}", url=url, snippet=""))
+    def _offer_planned_pages(self) -> None:
+        """The pages the plan suggests (official homepage, pricing page) are offered like search results."""
+        for topic, q in self.questions.items():
+            for url in q.pages:
+                self.ws.results.setdefault(url, SearchResult(title=f"{self.name} official {topic} page", url=url, snippet=""))
                 self._remember(topic, url)
 
     def _label(self, x: Seen) -> str:
@@ -503,7 +500,7 @@ class ResearchAgent(Agent):
     async def run(self) -> None:
         if not self.questions:
             return
-        self._seed_official()
+        self._offer_planned_pages()
         self.say("start", f"researching {len(self.questions)} topics in up to {self.share.steps} steps")
         failed = []
 
@@ -532,7 +529,8 @@ CORE_TOPICS = ("overview", "products_features", "pricing")
 
 def plan_research(ctx) -> ResearchPlan:
     """The Research Agents' to-do list, by code: the topics (core first, then the person's focus areas), each with
-    suggested searches, the person's own questions, and results questions for listed companies."""
+    suggested searches (plus a site: search learned from earlier runs) and the official pages worth reading, the
+    person's own questions, and results questions for listed companies."""
     b = ctx.brief
     dims = list(TOPICS)
     dims += [d for d in (match_dimension(f) for f in b.focus_areas) if d and d not in dims]
@@ -541,6 +539,7 @@ def plan_research(ctx) -> ResearchPlan:
     learned = ctx.storage.kv_get("learn", "domain_yield") or {}
     questions: list[ResearchQuestion] = []
     for subj in ctx.subjects():
+        dom = ctx.official_domains.get(subj.name)
         for d in ctx.subject_dims(subj.name, dims):
             spec = DIMENSIONS[d]
             qs = [t.format(c=subj.name, t=b.target) for t in spec.queries[:per_q]]
@@ -550,6 +549,7 @@ def plan_research(ctx) -> ResearchPlan:
             questions.append(ResearchQuestion(
                 id=f"Q-{short_hash(subj.name, d)}", competitor=subj.name, dimension=d,
                 question=spec.question.format(c=subj.name, t=b.target), queries=list(dict.fromkeys(qs)),
+                pages=[normalize_url(f"https://{dom}{OFFICIAL_PAGES[d]}")] if dom and d in OFFICIAL_PAGES else [],
                 priority=1 if d in dims[:4] else 2))
         for text in b.questions[:6]:
             text = clean_snippet(text, 300)

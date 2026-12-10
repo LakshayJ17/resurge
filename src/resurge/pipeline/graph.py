@@ -324,12 +324,17 @@ class Engagement:
                 ctx.official_domains[s.name] = domain_of(s.website)
 
     async def plan(self) -> None:
-        """Last part of Scoping, all code: investor data (open data; the plan skips results questions for companies
-        whose filings already give figures), reuse of recent verified facts, then the research to-do list."""
+        """Last part of Scoping, all code. Known facts first: official filings (open data) and verified facts under a
+        few days old, so the plan skips what they already answer. Then the research to-do list."""
         ctx, days = self.ctx, self.reuse_days
-        if self.company.settings.market_data:
-            ctx.investors = await self.stage("Investor data", SCOPING, lambda: self.company._investor_view(ctx))
-        if days and days > 0:
+
+        async def known_facts():  # reuse first: it needs no network, so a failed filings lookup can't skip it
+            if days and days > 0:
+                reuse()
+            if self.company.settings.market_data:
+                ctx.investors = await self.company._investor_view(ctx)
+
+        def reuse():
             for s in ctx.subjects():
                 for d in ctx.storage.get_facts(competitor=s.name, max_age_s=days * 86400):
                     f = Fact.model_validate({k: v for k, v in d.items() if not k.startswith("_")})
@@ -338,8 +343,9 @@ class Engagement:
                         ctx.facts[f.id] = f
                         ctx.kb_reused += 1
             if ctx.kb_reused:
-                ctx.events.emit(RESEARCH, "Knowledge Base", "info",
+                ctx.events.emit(SCOPING, "Knowledge Base", "info",
                                 f"Reusing {ctx.kb_reused} verified facts < {days:g} days old (saves quota)")
+        await self.stage("Known facts", SCOPING, known_facts)
 
         async def make_plan():
             return plan_research(ctx)
