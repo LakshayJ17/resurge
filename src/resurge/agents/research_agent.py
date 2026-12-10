@@ -198,24 +198,27 @@ class ResearchTools:
     def _merge(self, facts: list[Fact]) -> list[Fact]:
         """Add to the blackboard, merging exact and near-duplicate claims."""
         ctx = self.ctx
-        added = []
+        added: dict[str, Fact] = {}
         for f in facts:
             existing = ctx.facts.get(f.id) or next((o for o in ctx.facts.values() if same_fact(f, o)), None)
             if existing is None:
                 ctx.facts[f.id] = f
-                added.append(f)
+                added[f.id] = f
                 continue
-            if f.grounded and not existing.grounded:  # keep the better-evidenced variant
+            if f.grounded and (not existing.grounded or (f.field and not existing.field)):
+                # Keep the tag with its own claim and quote, and send this representative to the verifier.
                 f.id = existing.id
-                ctx.facts[existing.id] = f
-                continue
+                ctx.facts[f.id] = added[f.id] = f
+                if not existing.grounded:
+                    continue
+                existing, f = f, existing
             for eid in f.evidence_ids:
                 if eid not in existing.evidence_ids:
                     existing.evidence_ids.append(eid)
             for u in f.source_urls:
                 if u not in existing.source_urls:
                     existing.source_urls.append(u)
-        return added
+        return list(added.values())
 
 
 SEARCH_KINDS = ("web", "news", "community", "reference", "code")

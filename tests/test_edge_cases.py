@@ -50,7 +50,7 @@ def test_ellipsis_quotes_need_every_part_verbatim():
     ("₹499/month", True), ("£8 per seat", True), ("US$9", False), ("CA$20", True), ("990 rubles", False),
 ])
 def test_non_usd_prices_are_not_charted_as_dollars(text, non_usd):
-    from resurge.agents.company_profiler import _non_usd
+    from resurge.pricing import _non_usd
 
     assert _non_usd(text) is non_usd
 

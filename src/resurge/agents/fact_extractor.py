@@ -11,7 +11,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 
 from ..llm import LLMModel
-from ..schemas import Competitor, Evidence, Fact, ResearchQuestion, SearchResult
+from ..schemas import Competitor, Evidence, Fact, FactTags, ResearchQuestion, SearchResult
 from ..security import (
     FLAG_AT,
     REMOVED,
@@ -35,7 +35,7 @@ NEAR_GROUNDING = 0.45  # below GROUNDING_THRESHOLD but above this: not rejected,
 CHUNKS_PER_QUESTION, MAX_CHUNKS, MAX_FACTS = 3, 10, 10  # per extraction call
 
 
-class ExtractedFact(LLMModel):
+class ExtractedFact(FactTags, LLMModel):
     question_id: str | None = None
     dimension: str = ""
     claim: str
@@ -60,7 +60,16 @@ EXTRACTION_RULES = """1. Use ONLY the evidence provided. Every fact needs `evide
 6. `as_of`: the date the information refers to if stated (YYYY or YYYY-MM), else null.
 7. `dimension` must be one of the allowed dimensions listed; file each fact under the dimension it really informs
    (e.g. a price -> pricing, a customer's own results -> target_customers, not the subject's financials).
-8. Most decision-relevant facts first. Do not repeat the same fact twice."""
+8. Tag a fact with `field` when the quote directly states the subject's headquarters (including "based in"),
+   founding date, employee count, funding, or a named pricing tier. Use headquarters, founded, headcount, funding,
+   or pricing_tier respectively. For the first four, put the concise answer in `value` (e.g. "San Francisco").
+   Leave all tags null on other facts.
+9. For pricing_tier, extract one plan per fact. Copy the plan name to tier_name and its display price to value
+   (keep the currency and units). Set billing to the stated billing terms and per_seat to true for a per-user,
+   seat or member rate, false for a flat rate, or null if unclear. Give price_monthly_usd only for a quoted
+   monthly USD price or a quoted annual USD price divided by 12. Use 0 for an explicit $0, and null for
+   custom, non-USD or unstated amounts. Leave these pricing tags null on other facts.
+10. Most decision-relevant facts first. Do not repeat the same fact twice."""
 
 
 CLAIM_DIMENSION_RULES = [
@@ -179,6 +188,7 @@ class FactExtractor(Agent):
             facts.append(Fact(
                 id=f"F-{short_hash(subject.name.lower(), claim.lower())}", competitor=subject.name, dimension=dim,
                 claim=claim, value=(ef.value or None), quote=(ef.quote or "").strip()[:600],
+                **ef.model_dump(include=set(FactTags.model_fields)),
                 evidence_ids=[eid] if ev else [], source_urls=[ev.url] if ev else [], as_of=ef.as_of or (ev.published if ev else None),
                 extracted_by=f"{self.title}@{resp.model_id}", status="pending" if (grounded or near) else "rejected",
                 grounded=grounded,

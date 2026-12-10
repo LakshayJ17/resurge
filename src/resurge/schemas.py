@@ -13,7 +13,9 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+from .pricing import grounded_monthly_usd
 
 
 def _strip_invisible(text: str) -> str:
@@ -196,7 +198,15 @@ class Evidence(BaseModel):
     retrieved_at: datetime = Field(default_factory=utcnow)
 
 
-class Fact(BaseModel):
+class FactTags(BaseModel):
+    field: Literal["headquarters", "founded", "headcount", "funding", "pricing_tier"] | None = None
+    tier_name: str | None = None
+    price_monthly_usd: float | None = None
+    billing: str | None = None
+    per_seat: bool | None = None
+
+
+class Fact(FactTags):
     id: str  # "F-<hash8>"
     competitor: str
     dimension: str
@@ -213,6 +223,16 @@ class Fact(BaseModel):
     verification_notes: str | None = None
     verified_by: str | None = None
     corroborations: int = 0  # number of independent domains agreeing
+
+    @model_validator(mode="after")
+    def _ground_tier(self):
+        if self.field == "pricing_tier":
+            if self.price_monthly_usd is not None and grounded_monthly_usd(self.price_monthly_usd, self.quote) is None:
+                self.price_monthly_usd = None
+                self.value = self.quote or None  # display the source wording when the normalized price failed
+        else:
+            self.tier_name = self.price_monthly_usd = self.billing = self.per_seat = None
+        return self
 
     @field_validator("confidence")
     @classmethod

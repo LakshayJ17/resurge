@@ -32,6 +32,10 @@ def same_fact(a: Fact, b: Fact) -> bool:
     numbers and most of the words, or nearly the same words. Different numbers are never the same fact."""
     if a.competitor != b.competitor or a.dimension != b.dimension:
         return False
+    if a.field and b.field and a.field != b.field:
+        return False
+    if a.tier_name and b.tier_name and a.tier_name.strip().casefold() != b.tier_name.strip().casefold():
+        return False
     na = {x.replace(" ", "").lower() for x in _NUM.findall(a.claim)}
     nb = {x.replace(" ", "").lower() for x in _NUM.findall(b.claim)}
     if na != nb:

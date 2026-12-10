@@ -5,14 +5,15 @@ from __future__ import annotations
 from collections import defaultdict
 
 from resurge.agents.base import InsightOut, plausible_official, valid_ids
-from resurge.agents.company_profiler import _num_in_facts, to_insights
+from resurge.agents.company_profiler import _fill_tagged_fields, to_insights
 from resurge.agents.fact_checker import _excerpt
 from resurge.agents.fact_extractor import _norm_eid
 from resurge.agents.org import DIMENSIONS, ORG, match_dimension
 from resurge.agents.research_agent import _skip_fetch
 from resurge.checks import detect_conflicts
 from resurge.budget import Budget
-from resurge.schemas import Fact
+from resurge.pricing import grounded_monthly_usd
+from resurge.schemas import CompetitorProfile, Fact
 
 
 def _fact(fid: str, claim: str, comp: str = "Acme", dim: str = "pricing", conf: float = 0.8, status="supported") -> Fact:
@@ -90,11 +91,51 @@ def test_a_website_target_gets_the_sites_own_name_and_self_description():
     assert site_about("<p>plain page</p>") == ""
 
 
-def test_price_guard_and_insight_labelling():
+def test_quote_grounded_monthly_prices():
+    assert grounded_monthly_usd(10, "Pro costs $120 per user per year") == 10
+    assert grounded_monthly_usd(8.33, "Pro costs $100 per year") == 8.33
+    assert grounded_monthly_usd(10, "Pro costs $120 per month") is None
+    assert grounded_monthly_usd(12, "Pro costs $12 per seat monthly, billed annually") == 12
+    assert grounded_monthly_usd(10.01, "Pro costs $10 per user per month") is None
+    assert grounded_monthly_usd(120, "Pro is $12/month or $120/year") is None
+    assert grounded_monthly_usd(10, "Pro is $12/month or $120/year") is None
+    assert grounded_monthly_usd(20, "Enterprise offers custom pricing for 20 seats") is None
+    assert grounded_monthly_usd(0, "Pro offers a free trial") is None
+    assert grounded_monthly_usd(0, "Free costs $0 per month") == 0
+    assert grounded_monthly_usd(12, "Pro costs A$12 per month") is None
+    assert grounded_monthly_usd(12, "Pro costs €12 ($13 USD) per month") is None
+
+
+def test_tagged_facts_fill_profile_by_confidence_and_tier_name():
+    def fact(fid, **fields):
+        return Fact(id=fid, competitor="Linear", dimension="overview", status="supported", **fields)
+
+    hq = fact("hq", claim="Linear is based in San Francisco.", field="headquarters", value="San Francisco",
+              confidence=0.9)
+    tier = fact("tier", claim="The Team plan costs $77 per seat.", field="pricing_tier", tier_name="Team",
+                price_monthly_usd=77, value="$77 per seat", quote="The Team plan costs $12 per seat monthly.",
+                billing="monthly", per_seat=True, confidence=0.9)
+    profile = CompetitorProfile(name="Linear")
+    _fill_tagged_fields(profile, [
+        fact("other-hq", claim="Linear is based in Oakland.", field="headquarters", value="Oakland", confidence=0.5),
+        fact("untagged", claim="Linear was founded in 2019.", value="2019"),
+        fact("duplicate", claim="Team costs $77.", field="pricing_tier", tier_name=" team ", price_monthly_usd=77,
+             quote="Team costs $77.", confidence=0.5),
+        hq, tier,
+    ])
+    assert profile.headquarters == "San Francisco"
+    assert profile.founded is None
+    assert tier.price_monthly_usd is None
+    assert len(profile.pricing) == 1
+    plan = profile.pricing[0]
+    assert plan.price == tier.quote
+    assert (plan.name, plan.price_monthly_usd, plan.billing, plan.per_seat, plan.fact_ids) == (
+        "Team", None, "monthly", True, ["tier"],
+    )
+
+
+def test_insight_labelling():
     facts = [_fact("F-00000001", "Acme Pro costs $120 per year per user")]
-    assert _num_in_facts(10.0, facts)  # $120/yr -> $10/mo is supported
-    assert _num_in_facts(120.0, facts)
-    assert not _num_in_facts(77.0, facts)
     by_id = {f.id: f for f in facts}
     ins = to_insights([InsightOut(text="Cheap", fact_ids=["F-00000001"]), InsightOut(text="Loved", fact_ids=["F-9"])],
                       set(by_id), by_id)
@@ -337,6 +378,28 @@ def test_the_same_fact_in_other_words_is_saved_once():
     other = f("F-6", a.claim, a.quote)
     other.competitor = "Linear"
     assert not same_fact(a, other)
+
+
+def test_research_merge_preserves_grounded_tags_and_distinct_plans():
+    from types import SimpleNamespace
+
+    from resurge.agents.research_agent import ResearchTools
+
+    tools = object.__new__(ResearchTools)
+    tools.ctx = SimpleNamespace(facts={})
+
+    def plan(name, tagged):
+        claim = f"Acme's {name} plan costs $12 per user per month."
+        return Fact(id=name, competitor="Acme", dimension="pricing", claim=claim, quote=claim, grounded=True,
+                    field="pricing_tier" if tagged else None, tier_name=name if tagged else None,
+                    price_monthly_usd=12 if tagged else None)
+
+    plain = plan("Business", tagged=False)
+    tagged = plan("Business", tagged=True)
+    pro = plan("Pro", tagged=True)
+    pending = tools._merge([plain, tagged, pro])
+    assert [(f.tier_name, f.price_monthly_usd) for f in pending] == [("Business", 12), ("Pro", 12)]
+    assert tools.ctx.facts["Business"] is pending[0]
 
 
 async def test_a_claim_judged_on_a_cut_off_excerpt_is_checked_again_with_more_of_the_page(monkeypatch):

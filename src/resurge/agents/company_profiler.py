@@ -1,7 +1,7 @@
 """Company Profiler: one profile per company, built ONLY from verified facts.
 
-Every insight must cite fact IDs; citations are re-validated in code, uncited insights are labelled ``inferred`` and
-any price not literally present in a cited fact is dropped from charts.
+Tagged facts supply company details and pricing. The model writes the analysis. Code checks insight citations
+and labels uncited insights as ``inferred``.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ import re
 from ..llm import LLMModel
 from ..schemas import (
     CompetitorProfile,
+    Fact,
     Insight,
     PricingTier,
 )
@@ -34,27 +35,12 @@ def to_insights(items: list[InsightOut], allowed: set[str], facts_by_id: dict) -
     return out
 
 
-class TierOut(LLMModel):
-    name: str
-    price: str = ""
-    price_monthly_usd: float | None = None
-    billing: str | None = None
-    per_seat: bool | None = None
-    highlights: list[str] = []
-    fact_ids: list[str] = []
-
-
 class ProfileOut(LLMModel):
     summary: str = ""
-    founded: str | None = None
-    headquarters: str | None = None
-    headcount: str | None = None
-    funding: str | None = None
     target_customers: list[str] = []
     products: list[str] = []
     key_features: list[str] = []
     pricing_model: str | None = None
-    pricing_tiers: list[TierOut] = []
     strengths: list[InsightOut] = []
     weaknesses: list[InsightOut] = []
     recent_moves: list[InsightOut] = []
@@ -72,13 +58,8 @@ PROFILE_RULES = """Build the profile ONLY from the verified facts listed. Unknow
   company: what it is, when and where it was founded, how big it is, and its main businesses or products (for a group
   of companies, name the main ones and what each does). For a competitor: what it sells and to whom, how it prices,
   where it is strong and what changed recently.
-- founded / headquarters / headcount / funding: fill each one a fact states (e.g. "1868", "Mumbai, India",
-  "over 1 million employees", "$1.2B raised; Series D in 2025").
 - products: the main products or businesses, up to 10, each "Name: what it is" in <= 12 words
-  (e.g. "bigbasket: online grocery delivery").
-- pricing_tiers: one entry per plan found in facts. price_monthly_usd = monthly USD per user/seat when a fact states it
-  (annual price / 12 if only annual is given); null for free (use 0 for $0 plans), custom or non-USD prices.
-  per_seat = true if priced per user/seat/member, false if a flat price, null if unclear.
+  (e.g. "bigbasket: online grocery delivery"). Exclude price plans and subscription tiers from products.
 - strengths / weaknesses: 3-6 concrete items each (a capability, number or customer fact - not adjectives), citing fact IDs.
 - recent_moves: launches, pricing changes, funding, acquisitions, leadership changes - start each with the date when known
   (e.g. "Sep 2026: acquired by Bending Spoons for $1.285B"), citing fact IDs.
@@ -89,30 +70,28 @@ PROFILE_RULES = """Build the profile ONLY from the verified facts listed. Unknow
 - threat_level: 1-5 competitive threat to the client (null for the client itself), with a one-sentence threat_rationale."""
 
 
-_NON_USD = re.compile(r"[€£¥₹₩₽₺₪₫฿]|(?<![A-Za-z])(A|AU|C|CA|NZ|S|SG|HK|R|MX|NT)\$|\b(EUR|GBP|JPY|INR|CNY|RMB|KRW|RUB|"
-                      r"AUD|CAD|CHF|SEK|NOK|DKK|PLN|BRL|MXN|SGD|HKD|NZD|ZAR|TRY|ILS|AED|SAR|IDR|THB|VND|PHP)\b|"
-                      r"\b(euros?|pounds? sterling|rupees?|yen|yuan)\b", re.I)
-_USD = re.compile(r"(?<![A-Za-z])(US)?\$|\bUSD\b|\bUS dollars?\b", re.I)
-
-
-def _non_usd(text: str) -> bool:
-    """True when the price text is in another currency (and not also given in USD)."""
-    if not _NON_USD.search(text or ""):
-        return False
-    stripped = _NON_USD.sub(" ", text or "")  # 'A$' contains '$' - remove non-USD markers before looking for USD
-    return not _USD.search(stripped)
-
-
-def _num_in_facts(value: float, facts) -> bool:
-    text = " ".join(f"{f.claim} {f.value or ''} {f.quote}" for f in facts)
-    nums = [float(x.replace(",", "")) for x in re.findall(r"\d[\d,]*(?:\.\d+)?", text)]
-    return any(abs(n - value) <= max(0.51, 0.02 * value) or abs(n / 12 - value) <= max(0.51, 0.02 * value) for n in nums)
-
-
 # Complaint wording that never describes a strength ("users report call drops", "engine is mediocre").
 _COMPLAINT = re.compile(r"\b(complain\w*|criticis\w*|mediocre|lagging|jerky|hit or miss|call drops|outages?|"
                         r"users? report (?:issues|problems|bugs)|report(?:s|ed)? (?:issues|problems) with|steep learning)\b",
                         re.I)
+
+
+def _fill_tagged_fields(profile: CompetitorProfile, facts: list[Fact]) -> None:
+    seen_tiers: set[str] = set()
+    for fact in sorted(facts, key=lambda f: (-f.confidence, f.id)):
+        if fact.field is None:
+            continue
+        if fact.field == "pricing_tier":
+            name = (fact.tier_name or "").strip()
+            if not name or name.casefold() in seen_tiers:
+                continue
+            seen_tiers.add(name.casefold())
+            profile.pricing.append(PricingTier(
+                name=name, price=fact.value or fact.quote, price_monthly_usd=fact.price_monthly_usd,
+                billing=fact.billing, per_seat=fact.per_seat, fact_ids=[fact.id],
+            ))
+        elif getattr(profile, fact.field) is None:
+            setattr(profile, fact.field, (fact.value or fact.claim).strip())
 
 
 class CompanyProfiler(Agent):
@@ -126,38 +105,27 @@ class CompanyProfiler(Agent):
                 f" - {subject.website or ''}\nClient: {self.ctx.brief.target}\n\nVERIFIED FACTS:\n{lines or '(none)'}")
         prof = CompetitorProfile(name=subject.name, website=subject.website,
                                  category="target" if is_target else subject.category, fact_ids=sorted(allowed))
+        _fill_tagged_fields(prof, facts)
         if not facts:
             prof.summary = "Insufficient verified information was found for this company."
             return prof
+
         def check(o: ProfileOut) -> list[str]:
             wrong = [x.text for x in o.strengths if _COMPLAINT.search(x.text)]
             return [f"these describe problems, so they belong in weaknesses, not strengths: {'; '.join(wrong[:3])}"] \
                 if wrong else []
 
-        out, resp = await self.ask(ProfileOut, user, rules=PROFILE_RULES, temperature=0.1, validator=check,
-                                   max_attempts=2)
+        try:
+            out, resp = await self.ask(ProfileOut, user, rules=PROFILE_RULES, temperature=0.1, validator=check,
+                                       max_attempts=2)
+        except Exception as e:
+            self.ctx.errors.append(f"profile {subject.name}: {e}")
+            prof.summary = "Profile unavailable."
+            return prof
         self.ctx.artifact_producers[f"profile:{subject.name}"] = (self.profile.role or "", resp.model_id)
-        tiers = []
-        for t in out.pricing_tiers[:8]:
-            ids = valid_ids(t.fact_ids, allowed)
-            cited = [by_id[i] for i in ids] or [f for f in facts if f.dimension == "pricing"]
-            price = t.price_monthly_usd
-            if price is not None:
-                try:
-                    price = float(price)
-                except (TypeError, ValueError):
-                    price = None
-            if price is not None and price > 0 and not _num_in_facts(price, cited):
-                price = None  # never chart a number that no source states
-            if price is not None and price > 0 and _non_usd(" ".join([t.price or ""] + [f"{f.claim} {f.value or ''} "
-                                                                                     f"{f.quote}" for f in cited])):
-                price = None  # €/£/₹/A$... prices are shown as text, never charted as US dollars
-            tiers.append(PricingTier(name=t.name.strip()[:60], price=t.price.strip()[:80], price_monthly_usd=price,
-                                     billing=t.billing, per_seat=t.per_seat, highlights=t.highlights[:5], fact_ids=ids))
         prof.summary = out.summary.strip()
-        prof.founded, prof.headquarters, prof.headcount, prof.funding = out.founded, out.headquarters, out.headcount, out.funding
         prof.target_customers, prof.products = out.target_customers[:8], [x.strip()[:120] for x in out.products[:10] if x.strip()]
-        prof.key_features, prof.pricing_model, prof.pricing = out.key_features[:12], out.pricing_model, tiers
+        prof.key_features, prof.pricing_model = out.key_features[:12], out.pricing_model
         prof.strengths = to_insights(out.strengths[:6], allowed, by_id)
         prof.weaknesses = to_insights(out.weaknesses[:6], allowed, by_id)
         prof.recent_moves = to_insights(out.recent_moves[:5], allowed, by_id)
@@ -170,7 +138,7 @@ class CompanyProfiler(Agent):
         if not is_target and out.threat_level is not None:
             prof.threat_level = int(max(1, min(5, round(float(out.threat_level)))))
             prof.threat_rationale = (out.threat_rationale or "").strip()[:300] or None
-        self.emit("done", f"Profile ready: {subject.name} ({len(tiers)} pricing tiers, {len(prof.key_features)} features)",
+        self.emit("done", f"Profile ready: {subject.name} ({len(prof.pricing)} pricing tiers, {len(prof.key_features)} features)",
                   model=resp.signature)
         return prof
 

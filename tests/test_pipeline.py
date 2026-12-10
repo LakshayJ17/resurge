@@ -26,7 +26,7 @@ COMPANIES = {
 
 def _page_text(name: str) -> str:
     return "\n\n".join([
-        f"{name} Pro costs $12 per user per month when billed annually. A free plan is available for individuals.",
+        f"{name} Pro costs $12 per user per month when billed annually. The Enterprise plan requires a custom quote from sales.",
         f"{name} was founded in 2016 and is headquartered in Austin, Texas, with about 250 employees.",
         f"{name} offers collaborative docs, wikis, real-time editing and an AI writing assistant for teams.",
         f"Reviewers praise {name} for its clean editor but complain that the mobile app is slow to sync.",
@@ -145,16 +145,21 @@ async def fake_complete_json(self, *, role, system, user, schema, agent="", **kw
                     continue
                 facts.append({"dimension": dims[i % len(dims)] if dims else "overview", "claim": sent + ".",
                               "quote": sent, "evidence_id": eid, "value": None})
+                if "headquartered in Austin" in sent:
+                    facts[-1].update(field="headquarters", value="Austin, Texas")
+                elif "Pro costs $12" in sent:
+                    facts[-1].update(field="pricing_tier", tier_name="Pro", value="$12 per user per month",
+                                     price_monthly_usd=12, billing="annual", per_seat=True)
+                elif "custom quote" in sent:
+                    facts[-1].update(field="pricing_tier", tier_name="Enterprise", value="Contact sales",
+                                     price_monthly_usd=77, billing="custom")
                 i += 1
         data = {"facts": facts}
     elif name == "VerificationOutput":
         data = {"verdicts": [{"fact_id": f, "verdict": "supported", "note": "ok"} for f in fids]}
     elif name == "ProfileOut":
-        data = {"summary": "A collaborative docs tool.", "founded": "2016", "key_features": ["Docs", "Wikis", "AI assistant"],
+        data = {"summary": "A collaborative docs tool.", "key_features": ["Docs", "Wikis", "AI assistant"],
                 "pricing_model": "per-seat",
-                "pricing_tiers": [{"name": "Free", "price": "$0", "price_monthly_usd": 0, "fact_ids": fids[:1]},
-                                  {"name": "Pro", "price": "$12/user/mo", "price_monthly_usd": 12, "fact_ids": fids[:2]},
-                                  {"name": "Invented", "price": "$77", "price_monthly_usd": 77, "fact_ids": fids[:1]}],
                 "strengths": [{"text": "Clean editor", "fact_ids": fids[:1]}], "weaknesses": [{"text": "Slow mobile sync", "fact_ids": ["F-deadbeef"]}],
                 "recent_moves": [{"text": "Enterprise tier", "fact_ids": fids[1:2]}], "sentiment_score": 0.3, "threat_level": 4,
                 "best_for": "Small teams", "customer_complaints": [{"text": "Sync is slow", "fact_ids": fids[:1]}, {"text": "uncited"}]}
@@ -236,8 +241,9 @@ async def test_full_engagement_offline(company, tmp_path):
     # citation integrity: unknown fact IDs were stripped -> weakness became 'inferred'
     atlas = r.profile("Atlas Docs")
     assert atlas.weaknesses and atlas.weaknesses[0].inferred and not atlas.weaknesses[0].fact_ids
+    assert atlas.headquarters == "Austin, Texas"
     # price guard: $77 is not in any source -> not charted
-    assert {t.name: t.price_monthly_usd for t in atlas.pricing}["Invented"] is None
+    assert {t.name: t.price_monthly_usd for t in atlas.pricing}["Enterprise"] is None
     assert {t.name: t.price_monthly_usd for t in atlas.pricing}["Pro"] == 12
     assert r.feature_matrix.features and r.risks and r.battlecards and r.executive_summary.headline
     # a battlecard reuses the head-to-head (and the profile's weaknesses) instead of writing a third version
