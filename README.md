@@ -2,7 +2,7 @@
 
 **Free AI company research where every finding is tied to a source and checked by a second model.**
 
-Give Resurge a company name or website. A 21-step AI pipeline researches the company and its market on the public
+Give Resurge a company name or website. A team of 16 roles, four of them AI agents, researches the company and its market on the public
 web, verifies every claim against its source, and delivers a one-page report, a PDF, a slide deck, a chat that answers
 follow-up questions from the research, and a one-page brief for the meeting you are preparing for: a stakeholder
 update, a manager review, an investor conversation, a client call or a job interview. It runs entirely on free model
@@ -20,10 +20,14 @@ resurge run "Notion" --competitors "Coda,ClickUp,Confluence"
   the page, then a model from a different family re-reads the source. Claims that fail never reach the report.
 - **Costs nothing to run.** Calls are routed across the free tiers of Groq, Google AI Studio, OpenRouter, Mistral,
   NVIDIA NIM, Cloudflare and Cerebras, or a local Ollama model, with quota tracking, automatic failover and caching.
-- **One job per step.** 21 steps in 8 stages (intake, planning, research, checking, analysis, writing,
-  learning, operations): 17 are one checked AI model call each and 4 are plain code. Each step's title says its job
-  (Brief Writer, Competitor Finder, Fact Checker, Battlecard Writer...), and steps hand work to each other through
-  validated contracts. Code, not the models, decides what runs next, so a run is predictable and testable.
+- **Four agents, twelve focused roles.** 16 roles in 7 stages that run in order (Scoping, Research, Focus, Analysis, Risks &
+  battlecards, Reporting, Learning); a role can run many times (one Research Agent per
+  company), so a run makes about 40 to 100 AI calls. Given only a name, the **Brief Writer** searches, may search
+  again or open a page, and asks which business you meant when several share the name. The **Coordinator** decides, after research, which empty
+  topics matter most to the reader and sends those Research Agents back for a focused round; the **Competitor Finder** searches again before it answers, and a
+  **Research Agent** per company decides what to search (web, news, community, reference or code), what to read and
+  extract, and when to stop. Ten roles are one checked AI call each time they run, and two are plain code. Code sets every
+  limit: agent steps, searches, pages and AI calls.
 - **Built for decisions.** Pricing and cost by team size, a feature matrix, head-to-head comparisons, a positioning
   map, a risk register, sales battlecards and an action plan with first steps and owners.
 - **Ready for the meeting.** Pick the meeting and get one page to walk in with: an opener, talking points, numbers
@@ -52,7 +56,7 @@ pip install -e ".[web,rag]"
 resurge init                        # creates .env and lists where to get free API keys
 resurge doctor                      # checks your keys and search backends
 resurge demo                        # sample deliverables with fictional data, no keys needed
-resurge run "Linear" --depth quick  # competitors are found automatically
+resurge run "Linear"                # competitors are found automatically
 resurge chat                        # ask questions about the latest report
 ```
 
@@ -83,24 +87,25 @@ flowchart LR
    itself replaces a name guessed from the address, and results about namesakes are dropped. The Competitor Finder finds
    the main competitors, or resolves the websites of the ones you name; if there are none, the report covers the
    company alone.
-2. **Research.** The Research Planner plans questions per company and topic. Four specialist researchers search,
-   fetch pages politely and extract claims, each with a verbatim quote from its source. A few searches are held back
-   for a gap round on every depth: topics still without a verified fact are researched once more, the company's own
-   first.
+2. **Research.** One Research Agent per company works from a to-do list of topics with suggested searches: it
+   searches, reads the results it picks (fetched politely), asks the Fact Extractor for facts with a verbatim quote
+   from the source, sees what is verified, and chases the empty topics until done. A competitor with almost no public
+   information is replaced. Then the Coordinator picks the empty topics that matter most to the reader (your
+   questions and focus areas count) and sends those Research Agents back with a focus.
 3. **Verification.** The Security Screener removes hidden instructions from every page, the Rule Checker (code) rejects
    any quote that isn't on the page, and a Fact Checker from a different model family
    re-reads the source, and each surviving fact gets a confidence score.
-4. **Analysis.** The Profile Writer builds one profile per company; the Strategy Analyst builds the feature matrix,
-   head-to-head comparisons and an action plan, from verified facts only. The Reviewer scores the work and sends weak
-   sections back.
+4. **Analysis.** The Company Profiler builds one profile per company; the Strategy Analyst builds the feature matrix,
+   head-to-head comparisons and an action plan, from verified facts only. The Reviewer scores the work; a draft it
+   marks "revise" gets one rewrite.
 5. **Delivery.** The Risk Analyst writes the risk register. The Battlecard Writer turns the head-to-head into sales
    battlecards (it reuses who wins where instead of writing it a second time, and adds objections, landmine questions
-   and a pricing talk track). The Reviewer checks the risks and battlecards too (on standard and deep it sends weak
-   ones back once). The Summary Writer writes the executive summary, and the Publisher builds every format and
+   and a pricing talk track). The Reviewer checks the risks and battlecards too (weak ones go back
+   once). The Summary Writer writes the executive summary, and the Publisher builds every format and
    indexes the run for chat.
 6. **Learning.** The Run Reviewer turns this run's failures into lessons and updates model and source reputations.
 7. **Your feedback.** On the website you can rate each report (thumbs up or down, with reasons). Before your next
-   analysis the Feedback Reader turns your own ratings into a few preferences for the writers, such as
+   analysis the Brief Writer turns your own ratings into a few preferences for the writers, such as
    "more pricing detail" or "shorter". They change emphasis and length only, never the facts or the checks.
 
 ## What you get
@@ -162,7 +167,7 @@ HTTPS through Caddy. On a fresh Ubuntu 24.04 server: run
 ### Command reference
 
 ```
-resurge run TARGET [-c a,b] [--depth quick|standard|deep] [--focus pricing,AI] [-q "question"] [--local] [--private]
+resurge run TARGET [-c a,b] [--focus pricing,AI] [-q "question"] [--local] [--private]
                    [--providers groq,gemini] [--reuse-days 3] [-v]
                                          # TARGET: a name, or a website such as fix-it.ai
 resurge discover TARGET                  # competitive set only
@@ -183,7 +188,8 @@ resurge serve | init | demo | admin EMAIL | sample [RUN_ID]
   site, `Retry-After` back-off and a circuit breaker. Refusals are final: no proxies, CAPTCHA solving, logins or
   paywall bypass. Sites whose terms forbid scraping contribute search snippets only.
 - **Prompt-injection defence.** Hidden text is stripped, instruction-like text is quarantined, evidence is fenced
-  with a random marker a web page can't predict, and the AI steps have no tools they could be tricked into using.
+  with a random marker a web page can't predict, and the agents' only tools are search and read, run by code that keeps robots.txt, site terms, screening and
+  budgets, so a hostile page can at most waste a few of their steps.
 - **Guardrails.** Requests and chat questions pass rules, Llama Prompt Guard 2 and a policy model with a written
   acceptable-use policy. Answers and reports are checked for prompt leaks, API keys and personal data.
 - **Privacy.** Email addresses and phone numbers are redacted before storage or model calls; `resurge purge` handles
@@ -212,7 +218,7 @@ resurge serve | init | demo | admin EMAIL | sample [RUN_ID]
 ```
 config/            models, quotas and role routing (models.yaml); sites never fetched (compliance.yaml)
 src/resurge/
-  agents/          the org chart and one module per department
+  agents/          one file per role (all 16 listed in org.py), plus shared helpers in base.py
   pipeline/        orchestrator, the LangGraph step graph (saved after each step) and the shared run context
   llm/             model registry, rate limiter, gateway (routing, failover, JSON repair)
   tools/           search backends, polite fetcher, compliance, safe HTTP, MCP client
