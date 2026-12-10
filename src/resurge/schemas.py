@@ -144,7 +144,6 @@ class ResearchQuestion(BaseModel):
     dimension: str
     question: str
     queries: list[str] = Field(default_factory=list)
-    pages: list[str] = Field(default_factory=list)  # pages worth offering without a search (official homepage, pricing)
     priority: int = 2  # 1 = highest
 
 
