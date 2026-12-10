@@ -1,4 +1,4 @@
-"""Tests for the Research Tools Department (``resurge.tools``).
+"""Tests for the research tools (``resurge.tools``).
 
 Unit tests are offline (fake backends, ``httpx.MockTransport``, sample payloads
 shaped after each API's documentation). Live smoke tests hit the real free

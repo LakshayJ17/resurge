@@ -504,7 +504,7 @@ def test_the_hosted_site_leaves_prices_off_by_default(make_client, monkeypatch):
 
 async def test_the_pipeline_adds_the_investor_view(company, monkeypatch):
     """The stage passes the client first, then the competitors, with their websites, and keeps the result."""
-    from resurge.schemas import Depth, ResearchBrief
+    from resurge.schemas import ResearchBrief
 
     seen = {}
 
@@ -517,7 +517,7 @@ async def test_the_pipeline_adds_the_investor_view(company, monkeypatch):
     monkeypatch.setattr(M, "investor_view", fake_view)
     company.settings.market_data = True
     company.settings.show_prices, company.settings.alphavantage_key = False, "secret-key"
-    res = await company.run(ResearchBrief(target="Nimbus Notes", depth=Depth.quick, max_competitors=2),
+    res = await company.run(ResearchBrief(target="Nimbus Notes", max_competitors=2),
                             formats={"json"})
     assert [(n, t) for n, _, t in seen["subjects"]] == [("Nimbus Notes", True), ("Atlas Docs", False),
                                                          ("Quill Workspace", False)]
@@ -535,8 +535,8 @@ async def test_the_pipeline_survives_the_investor_stage_failing(company, monkeyp
 
     monkeypatch.setattr(M, "investor_view", broken)
     company.settings.market_data = True
-    from resurge.schemas import Depth, ResearchBrief
+    from resurge.schemas import ResearchBrief
 
-    res = await company.run(ResearchBrief(target="Nimbus Notes", depth=Depth.quick, max_competitors=2),
+    res = await company.run(ResearchBrief(target="Nimbus Notes", max_competitors=2),
                             formats={"json"})
     assert res.report.investors is None and res.report.executive_summary.headline

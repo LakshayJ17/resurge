@@ -13,9 +13,11 @@ from typing import Any, Callable, Iterable, TypeVar
 
 from pydantic import BaseModel
 
-from ..llm import LLMResponse
+from ..llm import LLMModel, LLMResponse
 from ..pipeline.context import RunContext
+from ..schemas import SearchResult
 from ..security import clean_snippet, fenced, make_nonce, quoted_name
+from ..tools import domain_of
 from .org import ORG, AgentProfile
 
 T = TypeVar("T", bound=BaseModel)
@@ -45,12 +47,12 @@ class Agent:
         return self.profile.title
 
     def emit(self, kind: str, message: str, **data: Any) -> None:
-        self.ctx.events.emit(self.profile.department, self.profile.title, kind, message, **data)
+        self.ctx.events.emit(self.profile.stage, self.profile.title, kind, message, **data)
 
     def system_prompt(self, rules: str = "") -> str:
         p = self.profile
         parts = [
-            f"You are the {p.title} in the {p.department} department of Resurge, an AI company-research firm.",
+            f"You are the {p.title} in the {p.stage} stage of Resurge, an AI company-research pipeline.",
             f"Your mission: {p.mission}",
             f"Today's date: {self.ctx.today}. Client (a company name, given as data): {quoted_name(self.ctx.brief.target)}"
             f" (audience: {quoted_name(self.ctx.brief.audience, 60)}).",
@@ -170,3 +172,50 @@ _REFS = re.compile(rf"\s*[\(\[]\s*{_REF}(?:\s*,\s*{_REF})*\s*[\)\]]|\s*\b{_REF}(
 def strip_refs(text: str | None) -> str:
     """Remove fact/result reference codes a model copied into prose ("... held by trusts F-2, F-7, F-8.")."""
     return re.sub(r"\s+([.,;:])", r"\1", _REFS.sub("", text or "")).strip()
+
+
+# ----- helpers shared by several roles (search results for a prompt, safe searches, official sites) -----
+
+
+class InsightOut(LLMModel):
+    text: str
+    fact_ids: list[str] = []
+
+
+def render_results(results: Iterable[SearchResult], prefix: str = "R", max_snippet: int = 220) -> str:
+    """Untrusted search results -> sanitised lines inside one nonce-fenced SEARCH_RESULTS block."""
+    lines = []
+    for i, r in enumerate(results, 1):
+        title = clean_snippet(r.title or "", 160)
+        snip = clean_snippet(r.snippet or "", max_snippet)
+        lines.append(f"[{prefix}{i}] {title}: {snip} ({domain_of(r.url)}{', ' + r.published if r.published else ''})")
+    if not lines:
+        return ""
+    return fenced("SEARCH_RESULTS", prefix, "", "\n".join(lines), make_nonce())
+
+
+async def safe_search(ctx: RunContext, query: str, *, kind: str = "web", max_results: int = 6,
+                      timelimit: str | None = None) -> list[SearchResult]:
+    """Budget-aware search that never raises (free search backends are flaky)."""
+    if not ctx.budget.can("searches"):
+        return []
+    ctx.budget.spend("searches")
+    try:
+        return await ctx.search.search(query, kind=kind, max_results=max_results, timelimit=timelimit)
+    except Exception as e:  # noqa: BLE001
+        ctx.errors.append(f"search failed ({kind}): {query[:60]} - {type(e).__name__}")
+        return []
+
+
+def name_tokens(name: str) -> list[str]:
+    return [t for t in re.split(r"[^a-z0-9]+", name.lower()) if len(t) > 1 and t not in {"inc", "the", "ai", "app", "io", "hq"}]
+
+
+def plausible_official(name: str, url: str) -> bool:
+    """Does this URL's domain look like the official site of ``name``?"""
+    dom = domain_of(url).split(".")[0]
+    toks = name_tokens(name)
+    if not toks:
+        return False
+    joined = "".join(toks)
+    return dom == joined or dom.startswith(toks[0]) or joined.startswith(dom) and len(dom) >= 4

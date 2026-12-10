@@ -1,18 +1,9 @@
-"""Learning - how the company gets better every run.
+"""Learning: four feedback loops, all driven by validated outcome signals.
 
-Four feedback loops, all driven by *validated* outcome signals (ACE's known
-failure mode is learning from unreliable signals; our validators supply them):
-
-1. Model reputation  - per (role, model): extraction grounding/verification
-   rates and QA scores feed the router's Thompson sampling.
-2. Source reputation - per domain: supported vs unsupported verdicts update a
-   Bayesian reliability used in confidence scoring.
-3. Research strategy - which domains yield verified facts per dimension; the
-   strategist adds ``site:`` queries for proven sources next time.
-4. Playbooks (ACE)   - Run Reviewer (run_reviewer) proposes delta lessons
-   per role from concrete failures; code (the curator step) de-duplicates,
-   caps and prunes them; helpful/harmful counters track whether lessons
-   correlate with better run scores.
+1. Model reputation: per (role, model) grounding/verification rates and review scores feed the router.
+2. Source reputation: per domain, supported vs unsupported verdicts update a reliability score.
+3. Research strategy: domains that yield verified facts per topic become ``site:`` hints next time.
+4. Playbooks: the Run Reviewer proposes lessons from concrete failures; code de-duplicates, caps and prunes them.
 """
 
 from __future__ import annotations
@@ -87,7 +78,7 @@ class RunReviewer(Agent):
     async def retrospective(self, report: ResearchReport) -> list[Lesson]:
         ctx, st = self.ctx, self.ctx.storage
         m = report.metrics
-        # 1) model reputation from validated outcomes ---------------------------------
+        # 1) model reputation from validated outcomes
         per_model: dict[tuple[str, str], list[float]] = defaultdict(list)
         for f in report.facts:
             prod = ctx.fact_producers.get(f.id)
@@ -102,7 +93,7 @@ class RunReviewer(Agent):
             r = review_by_stage.get(stage)
             if r and r.verdict != "skipped" and model != "cache" and role:
                 st.add_model_quality(role, model, r.score / 10)
-        # 2) source reputation ----------------------------------------------------------
+        # 2) source reputation
         domain_yield: dict[str, dict[str, int]] = st.kv_get("learn", "domain_yield") or {}
         for f in report.facts:
             if f.status == "rejected" or not f.evidence_ids:
@@ -116,7 +107,7 @@ class RunReviewer(Agent):
                 d = domain_yield.setdefault(f.dimension, {})
                 d[ev.domain] = d.get(ev.domain, 0) + 1
         st.kv_set("learn", "domain_yield", domain_yield)
-        # 4a) lesson feedback: did the lessons we used correlate with a better run? ---------
+        # 4a) lesson feedback: did the lessons we used correlate with a better run?
         history = [v for rid, v in st.score_history("quality_score", 10) if rid != report.run_id]
         used = [lid for ids in ctx.lessons_used.values() for lid in ids]
         if history and used:
@@ -133,7 +124,7 @@ class RunReviewer(Agent):
         st.set_scores(report.run_id, {"quality_score": m.quality_score, "verification_rate": m.verification_rate,
                                       "grounding_rate": m.grounding_rate, "coverage": m.coverage,
                                       "avg_qa_score": m.avg_qa_score, "llm_calls": m.llm_calls})
-        # 4b) reflection -> delta lessons ------------------------------------------------
+        # 4b) reflection -> delta lessons
         if not ctx.settings.learning_enabled or not ctx.budget.can("llm_calls"):
             return []
         evidence = self._failure_evidence(report)
@@ -175,7 +166,7 @@ class RunReviewer(Agent):
         cov = ctx.coverage()
         gaps = [f"{s}/{d}" for s, row in cov.items() for d, n in row.items() if n == 0]
         if gaps:
-            ev.append(f"[research_planner] no verified facts for: {', '.join(gaps[:10])}")
+            ev.append(f"[research_agent] no verified facts for: {', '.join(gaps[:10])}")
         for err in ctx.errors[:5]:
             ev.append(f"[system] {truncate(err, 160)}")
         return ev[:16]
@@ -184,9 +175,8 @@ class RunReviewer(Agent):
     def _implicated_roles(evidence: list[str]) -> set[str]:
         """Roles that actually had observed problems this run (lessons must be grounded in them)."""
         roles: set[str] = set()
-        stage_roles = {"analysis": {"strategy_analyst", "profile_writer"}, "executive_summary": {"summary_writer"},
-                       "research": {"research_planner"} | {r for r in LLM_ROLES if r.startswith("researcher_")},
-                       "plan": {"research_planner"}}
+        stage_roles = {"analysis": {"strategy_analyst", "company_profiler"}, "executive_summary": {"summary_writer"},
+                       "research": {"research_agent", "fact_extractor"}}
         for line in evidence:
             tag = line[1:].split("]")[0].split(" ")[0] if line.startswith("[") else ""
             if tag in LLM_ROLES:

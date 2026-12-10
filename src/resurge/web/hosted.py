@@ -81,7 +81,7 @@ from ..input_guard import (
     website_input,
 )
 from ..llm.registry import Registry
-from ..schemas import Depth, PastFeedback, ResearchBrief, ResearchReport
+from ..schemas import PastFeedback, ResearchBrief, ResearchReport
 from ..storage import Storage
 from . import sample as sample_report
 from .accounts import (
@@ -105,7 +105,7 @@ from .discovery import (
     robots_txt,
     sitemap_xml,
 )
-from .progress import PHASES, depth_of, summarize, typical_seconds
+from .progress import PHASES, summarize, typical_seconds
 
 log = logging.getLogger(__name__)
 
@@ -131,7 +131,8 @@ STRIKE_EVENTS = ("input_blocked", "chat_blocked", "guardrail_blocked")
 BRIEFS_PER_DAY = 10  # new meeting briefs a person can have written in a day (saved ones are free to reopen)
 PAUSED_MSG = ("Your account is paused for 24 hours because several requests were blocked by the safety checks. "
               "If this is a mistake, contact the site owner.")
-STATUS_TEXT = {"queued": "Waiting in line", "running": "Researching", "done": "Ready", "failed": "Did not finish"}
+STATUS_TEXT = {"queued": "Waiting in line", "running": "Researching", "done": "Ready", "failed": "Did not finish",
+               "unclear": "Which one did you mean?"}
 DOWNLOADS = {"report.pdf": "Full report (PDF)", "report.pptx": "Slide deck"}
 # What a web run produces: the report page, the PDF and the slides, plus the data the app itself reads (report.json,
 # the Ask page). No Markdown: nobody downloads it from the web app.
@@ -255,9 +256,6 @@ class HostedConfig:
     max_concurrent: int = field(default_factory=lambda: max(1, _env_int("RESURGE_MAX_CONCURRENT_RUNS", 1)))
     max_queue: int = field(default_factory=lambda: _env_int("RESURGE_MAX_QUEUE", 15))
     chat_per_user_day: int = field(default_factory=lambda: _env_int("RESURGE_CHAT_PER_USER_DAY", 40))
-    allowed_depths: list[str] = field(default_factory=lambda: [d.strip() for d in
-                                                               os.getenv("RESURGE_ALLOWED_DEPTHS", "quick,standard").split(",")
-                                                               if d.strip() in {"quick", "standard", "deep"}] or ["quick"])
     # self-hosted proof-of-work bot check on sign-up and log-in (resurge.web.captcha); RESURGE_CAPTCHA=off disables it
     captcha: bool = field(default_factory=lambda: os.getenv("RESURGE_CAPTCHA", "on").strip().lower()
                           not in ("0", "off", "false", "no"))
@@ -367,7 +365,10 @@ class AnalysisBody(BaseModel):
     company: str = Field("", max_length=400)
     competitors: str = Field("", max_length=1000)
     questions: str = Field("", max_length=2000)
-    depth: str = Field("quick", max_length=20)
+
+
+class ChooseBody(BaseModel):
+    website: str = Field("", max_length=300)  # one of the offered choices, or the website the person typed
 
 
 # --------------------------------------------------------------------------- static frontend
@@ -562,7 +563,7 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
 
     # ---------------------------------------------------------------- engine
     async def worker() -> None:
-        from ..pipeline.context import NothingFound
+        from ..pipeline.context import CompanyUnclear, NothingFound
         from ..pipeline.orchestrator import ResurgeCompany
 
         while True:
@@ -604,6 +605,10 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
                                      error=None if ok else "The research could not finish. Please try again later.")
                 except asyncio.CancelledError:
                     raise
+                except CompanyUnclear as e:  # the person picks the business they meant, then it starts again
+                    accounts.set_job(run_id, status="unclear", finished_at=time.time(), choices=json.dumps(e.choices),
+                                     error=(f"More than one business is called {e.name}. Which one did you mean?" if e.choices else
+                                           f"We couldn't tell which business {e.name} is. What is its website?"))
                 except Exception as e:  # noqa: BLE001 - details go to the server log, never to the user
                     log.warning("analysis %s failed: %s: %s", run_id, type(e).__name__, str(e)[:300])
                     msg = ("We couldn't find enough public information about this company to write a report. "
@@ -766,15 +771,9 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
             return None  # no limit
         return max(0, cfg.runs_per_user_day - accounts.jobs_since(start_of_day(), email=user.email))
 
-    def depths_for(user: User | None) -> list[str]:
-        """The depths a user may pick: admins can always run deep (it uses about six quick runs' worth of quota)."""
-        if user and user.is_admin:
-            return [d.value for d in Depth if d.value in cfg.allowed_depths or d is Depth.deep]
-        return cfg.allowed_depths
-
     def session_view(user: User | None) -> dict:
         conf = {"signup_open": cfg.signup_open, "captcha": cfg.captcha,
-                "depths": depths_for(user), "runs_per_user_day": cfg.runs_per_user_day,
+                "runs_per_user_day": cfg.runs_per_user_day,
                 "chat_per_user_day": cfg.chat_per_user_day, "private_mode": cfg.private_mode,
                 "sample": (sample_report.info(settings.data_dir) or {}).get("target")}
         me = None
@@ -790,11 +789,11 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
             return None
         now, left = time.time(), 0.0
         for j in accounts.running_jobs():
-            left += max(60.0, typical_seconds(depth_of(j.get("brief"))) - (now - (j.get("started_at") or now)))
+            left += max(60.0, typical_seconds() - (now - (j.get("started_at") or now)))
         for j in accounts.queued_jobs():
             if j["created_at"] >= job["created_at"]:
                 break
-            left += typical_seconds(depth_of(j.get("brief")))
+            left += typical_seconds()
         return max(1, round(left / cfg.max_concurrent / 60))
 
     def past_feedback(user_id: int, run_id: str = "") -> list[PastFeedback]:
@@ -826,7 +825,8 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
         return {"run_id": job["run_id"], "target": job["target"], "status": job["status"],
                 "status_text": status_text(job), "created_at": job["created_at"],
                 "started_at": job.get("started_at"), "finished_at": job.get("finished_at"),
-                "error": job.get("error") if job["status"] == "failed" else None,
+                "error": job.get("error") if job["status"] in ("failed", "unclear") else None,
+                "choices": json.loads(job.get("choices") or "[]") if job["status"] == "unclear" else [],
                 "report_url": f"/a/{job['run_id']}/report.html" if job["status"] == "done" else None}
 
     @app.middleware("http")
@@ -1038,8 +1038,6 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
         ip = client_ip(request)
         if paused(user):
             return fail(PAUSED_MSG, 429)
-        if body.depth not in depths_for(user):
-            return fail("Choose one of the offered research depths.")
         try:
             site = website_input(body.company)  # "linear.app" -> ("Linear", "https://linear.app")
             name, comps, qs = screen_brief_inputs(site[0] if site else body.company, body.competitors, body.questions)
@@ -1051,7 +1049,7 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
 
         try:
             brief = untrusted_brief(target=name, target_url=site[1] if site else None, competitors=comps,
-                                    questions=qs, depth=Depth(body.depth))
+                                    questions=qs)
         except ValueError:
             return fail("Enter the name of a company, product or market.")
         run_id = new_run_id(brief.target)
@@ -1103,7 +1101,7 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
 
     @app.post("/api/analyses/{run_id}/refresh")
     async def refresh_analysis(request: Request, run_id: str):
-        """Research the same company again, with the same competitors, questions and depth. It is a new analysis
+        """Research the same company again, with the same competitors and questions. It is a new analysis
         (it uses one of today's), and its report says what changed since this one."""
         same_origin(request)
         user = require_user(request)
@@ -1111,10 +1109,28 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
         if not job or job["user_id"] != user.id or job["status"] not in ("done", "failed"):
             raise HTTPException(404, "Not found.")
         old = ResearchBrief.model_validate_json(job["brief"])
-        depth = old.depth.value if old.depth.value in depths_for(user) else depths_for(user)[0]
         body = AnalysisBody(company=old.target_url or old.target, competitors=", ".join(old.competitors),
-                            questions="\n".join(old.questions), depth=depth)
+                            questions="\n".join(old.questions))
         return await new_analysis(request, body)
+
+    @app.post("/api/analyses/{run_id}/choose")
+    async def choose_company(request: Request, run_id: str, body: ChooseBody):
+        """The name was unclear: start the analysis again from the website of the business the person meant, with
+        the same competitors and questions. The unclear one is removed (it never counted toward the daily limit)."""
+        same_origin(request)
+        user = require_user(request)
+        job = accounts.job(run_id)
+        if not job or job["user_id"] != user.id or job["status"] != "unclear":
+            raise HTTPException(404, "Not found.")
+        if not website_input(body.website):
+            return fail("Enter the company's website, for example acme.com.")
+        old = ResearchBrief.model_validate_json(job["brief"])
+        res = await new_analysis(request, AnalysisBody(company=body.website, competitors=", ".join(old.competitors),
+                                                       questions="\n".join(old.questions)))
+        if res.status_code == 201:
+            accounts.forget_unclear(run_id)
+            await asyncio.to_thread(purge_run, run_id)
+        return res
 
     @app.post("/api/analyses/{run_id}/feedback")
     def give_feedback(request: Request, run_id: str, body: FeedbackBody):
@@ -1177,12 +1193,11 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
         job = owned_job(user, run_id, request)
         out = job_view(job)
         out["position"], out["wait_minutes"] = accounts.queue_position(run_id), wait_minutes(job)
-        depth = depth_of(job.get("brief"))
-        prog = summarize(storage.get_events(run_id, after_id=0, limit=5000), job["status"], depth)
+        prog = summarize(storage.get_events(run_id, after_id=0, limit=5000), job["status"])
         if job["status"] == "running":
             current = prog["current"]
             out["status_text"] = prog["phases"][current]["step"] if current is not None else "Getting started"
-        out["now"], out["depth"], out["typical"], out["slow_after_s"] = time.time(), depth, prog["typical"], prog["slow_after_s"]
+        out["now"], out["typical"], out["slow_after_s"] = time.time(), prog["typical"], prog["slow_after_s"]
         out["progress"] = {"phases": prog["phases"], "counts": prog["counts"]}
         out["events"] = prog["feed"][-60:]
         out["summary"], out["files"], out["missing"] = None, [], False
@@ -1358,8 +1373,7 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
         return user
 
     def running_view(job: dict, email: str) -> dict:
-        depth = depth_of(job.get("brief"))
-        return {**job_view(job), "email": email, "depth": depth, "typical_s": typical_seconds(depth)}
+        return {**job_view(job), "email": email, "typical_s": typical_seconds()}
 
     @app.get("/api/admin")
     def admin(request: Request, days: int = 30):
@@ -1372,7 +1386,7 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
         all_jobs = accounts.stats_jobs()
         qualities = storage.qualities()
         jobs = [{**job_view(j), "email": emails.get(j["user_id"], "(deleted)"), "error": j.get("error"),
-                 "depth": depth_of(j.get("brief")), "quality": qualities.get(j["run_id"])}
+                 "quality": qualities.get(j["run_id"])}
                 for j in accounts.all_jobs(200)]
         per_person = people_stats(all_jobs)
         people = [{"id": u["id"], "email": u["email"], "is_admin": bool(u["is_admin"]), "created_at": u["created_at"],

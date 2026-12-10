@@ -74,7 +74,8 @@ CREATE TABLE IF NOT EXISTS jobs(
   run_id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, target TEXT NOT NULL, brief TEXT NOT NULL,
   status TEXT NOT NULL, created_at REAL NOT NULL, started_at REAL, finished_at REAL, error TEXT, ip TEXT,
   owner_key TEXT, restarts INTEGER NOT NULL DEFAULT 0,
-  share_token TEXT);  -- set while the owner shares the report by link
+  share_token TEXT,  -- set while the owner shares the report by link
+  choices TEXT);  -- for an unclear name: the businesses it could mean (JSON), for the person to pick
 CREATE INDEX IF NOT EXISTS idx_jobs_user ON jobs(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_jobs_owner ON jobs(owner_key, created_at);
 CREATE INDEX IF NOT EXISTS idx_jobs_share ON jobs(share_token);
@@ -187,6 +188,8 @@ class Accounts:
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.executescript(SCHEMA)
+        if "choices" not in {r["name"] for r in self._db.execute("PRAGMA table_info(jobs)")}:  # made before it existed
+            self._db.execute("ALTER TABLE jobs ADD COLUMN choices TEXT")
 
     def _exec(self, sql: str, params: tuple = ()) -> sqlite3.Cursor:
         with self._lock:
@@ -377,7 +380,7 @@ class Accounts:
         runs = [r["run_id"] for r in self._all("SELECT run_id FROM jobs WHERE user_id=?", (user_id,))]
         # the jobs stay as anonymous usage records (no owner, no company, no brief), so the daily limits still count
         # them; queued and running ones are cancelled
-        self._exec("UPDATE jobs SET user_id=0, target='', brief='{}', error=NULL, share_token=NULL, status=CASE WHEN status IN "
+        self._exec("UPDATE jobs SET user_id=0, target='', brief='{}', error=NULL, share_token=NULL, choices=NULL, status=CASE WHEN status IN "
                    "('done','failed') THEN status ELSE 'cancelled' END WHERE user_id=?", (user_id,))
         self._exec("UPDATE usage SET user_id=? WHERE user_id=?", (-user_id, user_id))
         for sql in ("DELETE FROM sessions WHERE user_id=?", "DELETE FROM feedback WHERE user_id=?",
@@ -393,7 +396,7 @@ class Accounts:
         row = self._one("SELECT status FROM jobs WHERE run_id=? AND user_id=? AND status!='checking'", (run_id, user_id))
         if not row:
             return None
-        self._exec("UPDATE jobs SET user_id=0, target='', brief='{}', error=NULL, share_token=NULL, status=CASE WHEN status IN "
+        self._exec("UPDATE jobs SET user_id=0, target='', brief='{}', error=NULL, share_token=NULL, choices=NULL, status=CASE WHEN status IN "
                    "('done','failed') THEN status ELSE 'cancelled' END WHERE run_id=?", (run_id,))
         self._exec("DELETE FROM feedback WHERE run_id=?", (run_id,))
         self.audit("analysis_deleted", user_id=user_id, ip=ip, detail=run_id)
@@ -492,11 +495,12 @@ class Accounts:
             if dup:
                 return dict(dup)
             if not user.is_admin:
-                if n("SELECT COUNT(*) FROM jobs WHERE created_at>?", (since,)) >= total:
+                # an unclear name only used a few searches and needs the person's answer: it doesn't count
+                if n("SELECT COUNT(*) FROM jobs WHERE created_at>? AND status!='unclear'", (since,)) >= total:
                     return "total"
-                if n("SELECT COUNT(*) FROM jobs WHERE created_at>? AND owner_key=?", (since, owner)) >= per_user:
+                if n("SELECT COUNT(*) FROM jobs WHERE created_at>? AND owner_key=? AND status!='unclear'", (since, owner)) >= per_user:
                     return "user"
-                if n("SELECT COUNT(*) FROM jobs WHERE created_at>? AND ip=?", (since, ip)) >= per_ip:
+                if n("SELECT COUNT(*) FROM jobs WHERE created_at>? AND ip=? AND status!='unclear'", (since, ip)) >= per_ip:
                     return "ip"
                 if n("SELECT COUNT(*) FROM jobs WHERE status IN ('checking','queued')", ()) >= max_queue:
                     return "queue"
@@ -508,6 +512,10 @@ class Accounts:
     def confirm_job(self, run_id: str) -> bool:
         """Move a reservation that passed the checks into the queue; False if it is gone (account deleted)."""
         return self._exec("UPDATE jobs SET status='queued' WHERE run_id=? AND status='checking'", (run_id,)).rowcount == 1
+
+    def forget_unclear(self, run_id: str) -> None:
+        """Remove an analysis whose name was unclear once the person has picked the business they meant."""
+        self._exec("DELETE FROM jobs WHERE run_id=? AND status='unclear'", (run_id,))
 
     def drop_job(self, run_id: str) -> None:
         """Forget a reservation the guardrails refused (it never ran, so it does not count)."""
@@ -597,7 +605,7 @@ class Accounts:
 
     def jobs_since(self, since: float, user_id: int | None = None, ip: str | None = None,
                    email: str | None = None) -> int:
-        sql, params = "SELECT COUNT(*) AS n FROM jobs WHERE created_at>?", [since]
+        sql, params = "SELECT COUNT(*) AS n FROM jobs WHERE created_at>? AND status!='unclear'", [since]
         if email is not None:
             sql += " AND owner_key=?"
             params.append(owner_key(email))

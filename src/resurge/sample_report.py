@@ -556,7 +556,7 @@ def _org_chart() -> list[AgentInfo]:
     from resurge.agents.org import ORG
 
     pool = [GROQ, GEMINI, CEREBRAS, DEEPSEEK]
-    return [AgentInfo(key=p.key, title=p.title, department=p.department, mission=p.mission,
+    return [AgentInfo(key=p.key, title=p.title, stage=p.stage, mission=p.mission,
                       models_used=[pool[i % len(pool)]] if p.role else ["deterministic (code)"])
             for i, p in enumerate(ORG.values())]
 
@@ -567,15 +567,15 @@ def _metrics(facts: list[Fact]) -> RunMetrics:
     rejected = sum(1 for f in facts if f.status in ("unsupported", "contradicted", "rejected"))
     usage = [
         ModelUsage(model_id=GROQ, calls=168, failures=4, cache_hits=41, tokens_in=612_000, tokens_out=98_400,
-                   latency_ms_total=168 * 820, roles=["researcher_product", "researcher_market", "profile_writer", "summary_writer"]),
+                   latency_ms_total=168 * 820, roles=["fact_extractor", "company_profiler", "summary_writer"]),
         ModelUsage(model_id=GEMINI, calls=121, failures=2, cache_hits=30, tokens_in=402_000, tokens_out=71_200,
-                   latency_ms_total=121 * 640, roles=["fact_checker", "reviewer", "researcher_voice"]),
+                   latency_ms_total=121 * 640, roles=["fact_checker", "reviewer"]),
         ModelUsage(model_id=CEREBRAS, calls=64, failures=1, cache_hits=14, tokens_in=171_000, tokens_out=25_800,
                    latency_ms_total=64 * 410, roles=["strategy_analyst", "risk_analyst"]),
         ModelUsage(model_id=DEEPSEEK, calls=42, failures=2, cache_hits=8, tokens_in=77_000, tokens_out=14_100,
                    latency_ms_total=42 * 1900, roles=["battlecard_writer"]),
         ModelUsage(model_id=MISTRAL, calls=17, failures=0, cache_hits=3, tokens_in=22_000, tokens_out=5_000,
-                   latency_ms_total=17 * 700, roles=["research_planner"]),
+                   latency_ms_total=17 * 700, roles=["research_agent"]),
     ]
     return RunMetrics(
         llm_calls=sum(u.calls for u in usage),
@@ -622,10 +622,10 @@ def make_sample_report() -> ResearchReport:
         questions=[
             ResearchQuestion(id="Q1", competitor=ATLAS, dimension="pricing",
                              question="What does each Atlas Docs plan cost per seat?",
-                             queries=["atlas docs pricing"], source_hints=["official"], priority=1),
+                             queries=["atlas docs pricing"], priority=1),
             ResearchQuestion(id="Q2", competitor=SPROUT, dimension="customer_sentiment",
                              question="What do users say about Sprout Wiki?",
-                             queries=["sprout wiki review"], source_hints=["review", "community"]),
+                             queries=["sprout wiki review"]),
         ],
         rationale="Cover pricing and product depth first; sentiment second.",
     )
@@ -748,7 +748,7 @@ def make_sample_report() -> ResearchReport:
         metrics=_metrics(facts),
         org_chart=_org_chart(),
         lessons_applied=[
-            Lesson(id="L-001", role="researcher_product", text="Prefer official pricing pages over review sites for "
+            Lesson(id="L-001", role="fact_extractor", text="Prefer official pricing pages over review sites for "
                    "list prices.", helpful=4, source_run="run-2026-10-01-nimbus"),
             Lesson(id="L-002", role="fact_checker", text="Reject quotes shorter than eight words; they ground too "
                    "easily.", helpful=2, source_run="run-2026-10-15-nimbus"),
@@ -756,7 +756,7 @@ def make_sample_report() -> ResearchReport:
                    "pricing fact.", helpful=3, harmful=1),
         ],
         methodology=(
-            "A 21-step pipeline planned the research, searched the open web, news, reviews, community forums and "
+            "AI agents planned the research, searched the open web, news, reviews, community forums and "
             "code hosts, and extracted atomic facts with verbatim quotes. Every fact was checked deterministically "
             "for its quote in the source text and then verified by a second model. Only supported or partially "
             "supported facts feed the analysis; analyst judgements are labelled as inferred."

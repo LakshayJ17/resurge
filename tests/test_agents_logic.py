@@ -1,17 +1,18 @@
-"""Unit tests for the deterministic decision logic inside departments (no LLM, no network)."""
+"""Unit tests for the deterministic decision logic inside the roles (no LLM, no network)."""
 
 from __future__ import annotations
 
 from collections import defaultdict
 
-from resurge.agents.analysis import _num_in_facts, to_insights
-from resurge.agents.base import valid_ids
-from resurge.agents.common import InsightOut, plausible_official
+from resurge.agents.base import InsightOut, plausible_official, valid_ids
+from resurge.agents.company_profiler import _num_in_facts, to_insights
+from resurge.agents.fact_checker import _excerpt
+from resurge.agents.fact_extractor import _norm_eid
 from resurge.agents.org import DIMENSIONS, ORG, match_dimension
-from resurge.agents.checking import _excerpt, detect_conflicts
-from resurge.agents.research import _norm_eid, _skip_fetch
+from resurge.agents.research_agent import _skip_fetch
+from resurge.agents.rule_checker import detect_conflicts
 from resurge.budget import Budget
-from resurge.schemas import Depth, Fact
+from resurge.schemas import Fact
 
 
 def _fact(fid: str, claim: str, comp: str = "Acme", dim: str = "pricing", conf: float = 0.8, status="supported") -> Fact:
@@ -33,9 +34,9 @@ def test_match_dimension_maps_free_text():
 
 
 def test_org_chart_is_complete():
-    depts = {p.department for p in ORG.values()}
-    assert len(ORG) == 21 and len(depts) == 8
-    assert sum(1 for p in ORG.values() if p.role is None) == 4  # code, not models: they cost 0 tokens
+    depts = {p.stage for p in ORG.values()}
+    assert len(ORG) == 16 and len(depts) == 7
+    assert sum(1 for p in ORG.values() if p.role is None) == 2  # code, not models: they cost 0 tokens
     assert len({p.title for p in ORG.values()}) == len(ORG)  # every title is unique
 
 
@@ -48,7 +49,7 @@ def test_plausible_official_site_detection():
 
 def test_intake_keeps_only_results_about_the_stated_site():
     # fix-it.ai was once described from fixit.ru, a logistics namesake, and got DHL, UPS and FedEx as competitors
-    from resurge.agents.intake import BriefWriter
+    from resurge.agents.brief_writer import BriefWriter
     from resurge.schemas import SearchResult
 
     def r(url: str, title: str = "", snippet: str = "") -> SearchResult:
@@ -63,7 +64,7 @@ def test_intake_keeps_only_results_about_the_stated_site():
 
 
 def test_a_website_target_gets_the_sites_own_name_and_self_description():
-    from resurge.agents.intake import BriefWriter
+    from resurge.agents.brief_writer import BriefWriter
     from resurge.cli import _site_target
     from resurge.tools.fetch import extract_html, site_about
 
@@ -126,20 +127,13 @@ def test_excerpt_centres_on_quote():
 
 
 def test_budget_reserve_protects_analysis():
-    b = Budget(Depth.quick)
+    b = Budget()
     b.reserved_llm_calls = 10
     b.used["llm_calls"] = b.limits.llm_calls - 10
     assert not b.can("llm_calls")  # research is blocked...
     b.reserved_llm_calls = 0
     assert b.can("llm_calls")  # ...but analysis can still run
-    # searches held back for the gap round: the main research can't spend them (a quick run once used 43 of 48
-    # and skipped the round that fills empty topics)
-    assert b.limits.follow_up_rounds >= 1
-    b.reserved_searches = 8
-    b.used["searches"] = b.limits.searches - 8
-    assert not b.can("searches")
-    b.reserved_searches = 0
-    assert b.can("searches") and b.remaining("searches") == 8
+    assert b.limits.research_agent_steps >= 1
 
 
 # --------------------------------------------------------------------------- regressions from the live run
@@ -163,7 +157,7 @@ def test_forgiving_parser_handles_small_model_quirks():
 
 
 def test_claim_dimension_fallback():
-    from resurge.agents.research import claim_dimension
+    from resurge.agents.fact_extractor import claim_dimension
 
     assert claim_dimension("Acme Pro costs $12 per user per month", {"pricing", "overview"}) == "pricing"
     assert claim_dimension("Acme raised a $40M Series B", {"funding_financials", "recent_news"}) == "funding_financials"
@@ -174,7 +168,7 @@ def test_claim_dimension_fallback():
 def test_namesake_domains_are_flagged():
     from types import SimpleNamespace
 
-    from resurge.agents.checking import _namesake
+    from resurge.agents.fact_checker import _namesake
 
     ctx = SimpleNamespace(official_set=lambda s: {"coda.io"} if s == "Coda" else {"notion.com", "notion.so"})
     assert _namesake(ctx, "Coda", "coda.co", "other")          # Coda Payments != Coda docs
@@ -205,7 +199,7 @@ async def test_single_model_never_dead_ends(monkeypatch):
         content = '{"n": "oops"}' if calls["n"] < 3 else '{"n": 7}'
         return httpx.Response(200, json={"choices": [{"message": {"content": content}}], "usage": {}})
 
-    gw = LLMGateway(reg, Storage(":memory:"), Settings(), budget=Budget(Depth.quick))
+    gw = LLMGateway(reg, Storage(":memory:"), Settings(), budget=Budget())
     gw.http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     obj, _ = await gw.complete_json(role="r", system="s", user="u", schema=Out, max_attempts=3)
     assert obj.n == 7 and calls["n"] == 3  # third attempt reused the only model instead of failing
@@ -227,7 +221,7 @@ def test_watch_diff_ignores_rephrasing_and_detects_changes():
 
 
 def test_other_entity_notes_override_verdict():
-    from resurge.agents.checking import OTHER_ENTITY
+    from resurge.agents.fact_checker import OTHER_ENTITY
 
     assert OTHER_ENTITY.search("The news article is about ClickHouse, not ClickUp.")
     assert OTHER_ENTITY.search("Different company in source.")
@@ -237,7 +231,7 @@ def test_other_entity_notes_override_verdict():
 def test_curator_gates_retirement_on_evidence():
     from types import SimpleNamespace
 
-    from resurge.agents.learning import LessonOut, RunReviewer
+    from resurge.agents.run_reviewer import LessonOut, RunReviewer
     from resurge.storage import Storage
 
     st = Storage(":memory:")
@@ -245,16 +239,16 @@ def test_curator_gates_retirement_on_evidence():
     st.lesson_feedback(["L-good01"], helpful=2, used=True)
     st.upsert_lesson("L-bad001", "fact_checker", "Always mark news sources as unsupported.", "r0")
     st.lesson_feedback(["L-bad001"], harmful=2, used=True)
-    dept = RunReviewer.__new__(RunReviewer)
-    dept.ctx = SimpleNamespace(storage=st)
-    dept.curate([LessonOut(role="fact_checker", op="retire", target_id="L-good01"),
+    reviewer = RunReviewer.__new__(RunReviewer)
+    reviewer.ctx = SimpleNamespace(storage=st)
+    reviewer.curate([LessonOut(role="fact_checker", op="retire", target_id="L-good01"),
                  LessonOut(role="fact_checker", op="retire", target_id="L-bad001")], "r1")
     active = {x["id"] for x in st.all_lessons()}
     assert "L-good01" in active and "L-bad001" not in active
 
 
 def test_feature_absence_requires_evidence():
-    from resurge.agents.analysis import _mentions_feature
+    from resurge.agents.strategy_analyst import _mentions_feature
 
     plans = _fact("F-0000a123", "ClickUp offers plans for different team sizes, from free to enterprise.")
     ai = _fact("F-0000a124", "ClickUp Brain is an AI assistant built into every workspace.")
@@ -265,7 +259,7 @@ def test_feature_absence_requires_evidence():
 
 def test_a_reviewer_sees_every_fact_the_text_cites():
     # with more than 60 facts, a cited one outside the most confident 60 looked unverified to the QA reviewer
-    from resurge.agents.checking import facts_for_review
+    from resurge.agents.reviewer import facts_for_review
 
     facts = [_fact(f"F-{i:08x}", f"Claim {i}") for i in range(80)]
     for i, f in enumerate(facts):
@@ -273,3 +267,107 @@ def test_a_reviewer_sees_every_fact_the_text_cites():
     listed = facts_for_review(facts, "Profile ... [F-0000004f]", limit=60)
     assert "[F-0000004f] Claim 79" in listed and listed.count("\n") == 59
     assert "[F-00000000]" in listed and "[F-0000003c]" not in listed
+
+
+def test_the_first_research_round_leaves_room_for_the_focus_stage():
+    from resurge.agents.research_agent import share_for
+    from resurge.budget import Budget
+
+    b = Budget()
+    full = share_for(b, 4)
+    held = share_for(b, 4, hold=(8, 8))
+    assert full.pages == 10 and held.pages == 10  # 48 pages: 4 companies still get 10 each
+    assert 4 * held.pages + 8 <= b.limits.pages and 4 * held.searches + 8 <= b.limits.searches
+
+
+def test_a_malformed_review_is_sent_back():
+    from resurge.agents.reviewer import ReviewOutput, _review_problems
+
+    assert _review_problems(ReviewOutput(score=8, issues=["Market: the trend claim cites no fact"])) == []
+    assert _review_problems(ReviewOutput(issues=["Market: weak"]))  # no score given
+    assert _review_problems(ReviewOutput(score=5, issues=["['F-b795c4d2', 'F-3f44120e']"]))  # only fact IDs
+    assert _review_problems(ReviewOutput(score=5))  # a low score with no reasons
+
+
+async def test_with_no_pages_left_a_read_uses_the_search_snippets():
+    # agents spent their pages on the first topics; recent news then came back empty for every company
+    from types import SimpleNamespace
+
+    from resurge.agents.research_agent import ResearchAgent, Seen, Share
+    from resurge.budget import Budget
+    from resurge.schemas import ResearchQuestion, SearchResult
+
+    got = {}
+
+    async def read(subject, urls, snippets):
+        got.update(urls=urls, snippets=snippets)
+        return []
+    a = object.__new__(ResearchAgent)
+    a.ctx = SimpleNamespace(budget=Budget(), fetched_urls=set())
+    a.tools, a.subject = SimpleNamespace(read=read), SimpleNamespace(name="Jira")
+    a.share = Share(steps=6, searches=8, pages=10, used_pages=10)
+    a.read_urls, a.unextracted, a.say = set(), set(), lambda *x: None
+    a.questions = {"recent_news": ResearchQuestion(id="Q-1", competitor="Jira", dimension="recent_news", question="?")}
+    news = SearchResult(title="Atlassian launches Rovo", url="https://news.example/a", snippet="Mar 2026: Atlassian launched")
+    a.seen, a.by_url = {"R1": Seen("R1", "recent_news", news.url, news)}, {news.url: "R1"}
+    out = await a._read("recent_news", ["R1"])
+    assert got == {"urls": [], "snippets": [news]} and "1 snippets" in out
+
+
+def test_the_same_fact_in_other_words_is_saved_once():
+    # a Linear run saved Jira's $9.70 Standard price three times, worded differently
+    from resurge.agents.rule_checker import same_fact
+
+    def f(fid, claim, quote):
+        x = _fact(fid, claim, comp="Jira")
+        x.quote = quote
+        return x
+    a = f("F-1", "Atlassian Jira lists the Standard plan at $9.70 per user per month billed monthly.",
+          "Standard $9.70/mo per user · billed monthly")
+    b = f("F-2", "Jira standard plan starts at $9.70 per user per month billed monthly.",
+          "Atlassian Jira starts at $9.70 per user a month (Standard).")
+    c = f("F-3", "Jira free plan covers up to 10 users.", "The Free plan covers up to 10 users")
+    d = f("F-4", "Atlassian Jira offers a Free plan that covers up to 10 users.", "The Free plan covers up to 10 users")
+    yearly = f("F-5", "Jira Standard costs $8.60 per user per month billed annually.", "Standard $8.60/mo billed annually")
+    assert same_fact(a, b) and same_fact(c, d)
+    assert not same_fact(a, yearly) and not same_fact(a, c)  # another price, another fact
+    hq = f("F-7", "ClickUp is headquartered in San Diego, United States.", "ClickUp is based in San Diego with offices in Canada")
+    offices = f("F-8", "ClickUp has a presence in Canada.", hq.quote)
+    assert not same_fact(hq, offices)  # one sentence, two facts
+    other = f("F-6", a.claim, a.quote)
+    other.competitor = "Linear"
+    assert not same_fact(a, other)
+
+
+async def test_a_claim_judged_on_a_cut_off_excerpt_is_checked_again_with_more_of_the_page(monkeypatch):
+    from types import SimpleNamespace
+
+    from resurge.agents.fact_checker import FactChecker, VerificationOutput
+    from resurge.schemas import Evidence
+
+    page = ("Pricing. " + "Filler about the product. " * 40 + "Business costs $16 per user per month. "
+            + "More filler text here. " * 40 + "Annual billing only.")
+    ev = Evidence(id="E-00000001", url="https://acme.com/pricing", domain="acme.com", text=page)
+    a = _fact("F-0000000a", "Acme Business costs $16 per user per month, billed annually.", status="pending")
+    b = _fact("F-0000000b", "Acme Business costs $16 per user per month.", status="pending")
+    c = _fact("F-0000000c", "Acme Business costs $16 per user per month.", status="pending")
+    for f in (a, b, c):
+        f.evidence_ids, f.quote = [ev.id], "Business costs $16 per user per month."
+    widths = []
+
+    async def ask(schema, user, **kw):
+        wide = "annual billing only" in user.lower()
+        widths.append(wide)
+        v = [{"fact_id": a.id, "verdict": "supported" if wide else "partial", "note": "billing period not in excerpt"},
+             {"fact_id": b.id, "verdict": "supported"},
+             {"fact_id": c.id, "verdict": "partial", "note": "this page is about a different company"}]
+        return VerificationOutput.model_validate({"verdicts": v}), SimpleNamespace(model_id="m", signature="m")
+    fc = object.__new__(FactChecker)
+    fc.ctx = SimpleNamespace(budget=Budget(), evidence={ev.id: ev}, fact_producers={}, errors=[],
+                             identity_line=lambda n: n)
+    fc.ask, fc.emit = ask, lambda *x, **k: None
+    monkeypatch.setattr(FactChecker, "title", "Fact Checker")
+    await fc.verify([a, b, c])
+    assert widths == [False, True]  # one more call, with the wider excerpt
+    assert a.status == "supported" and "re-checked with more of the page" in a.verification_notes
+    assert b.status == "supported" and c.status == "unsupported"  # another company's page: more text can't fix it

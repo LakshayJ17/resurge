@@ -1,4 +1,4 @@
-"""Research Tools Department: web/news/community/reference/code search, page fetching, source typing.
+"""Research tools: web/news/community/reference/code search, page fetching, source typing.
 
 Search uses sanctioned access paths only: Parallel's free hosted MCP, published
 APIs (Hacker News/Algolia, Wikipedia, GitHub). Unofficial sources (DDGS scraping, the Google

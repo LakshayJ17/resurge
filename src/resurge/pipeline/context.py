@@ -1,4 +1,4 @@
-"""RunContext - the shared blackboard every department reads and writes.
+"""RunContext - the shared blackboard every role reads and writes.
 
 Holds the brief, working memory (competitors, plan, evidence, facts, reviews),
 infrastructure handles (LLM gateway, search, fetcher, storage, events, budget)
@@ -17,12 +17,29 @@ from ..budget import Budget
 from ..config import Settings
 from ..events import EventBus
 from ..llm import LLMGateway, Registry
-from ..schemas import Competitor, Evidence, Fact, ResearchBrief, ResearchPlan, StageReview
+from ..schemas import (
+    Competitor,
+    Evidence,
+    Fact,
+    ResearchBrief,
+    ResearchPlan,
+    StageReview,
+)
 from ..storage import Storage
 
 
 class NothingFound(RuntimeError):
     """Neither competitors nor any verifiable public information: there is nothing to write a report from."""
+
+
+class CompanyUnclear(RuntimeError):
+    """Several different businesses go by the name typed, and nothing in the request says which one is meant. The
+    person picks one (each choice: name, website, description) and the analysis starts again from its website."""
+
+    def __init__(self, name: str, choices: list[dict[str, str]]) -> None:
+        super().__init__(f"'{name}' could mean {len(choices)} different businesses" if choices
+                         else f"could not tell which business '{name}' is")
+        self.name, self.choices = name, choices
 
 
 @dataclass
@@ -92,7 +109,9 @@ class RunContext:
     def subject_dims(self, name: str, dims: list[str]) -> list[str]:
         """The topics researched for a company. The client is a baseline for comparisons, so it gets the few that
         are compared, unless it is the only subject: then it gets them all."""
-        from ..agents.org import TARGET_DIMENSIONS  # local import: org has no runtime deps on context
+        from ..agents.org import (
+            TARGET_DIMENSIONS,  # local import: org has no runtime deps on context
+        )
 
         return [d for d in dims if d in TARGET_DIMENSIONS] if self.is_target(name) and not self.solo else list(dims)
 

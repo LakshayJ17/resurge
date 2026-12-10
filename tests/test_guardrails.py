@@ -236,7 +236,7 @@ def test_hosted_guardrail_blocks_request_then_pauses_after_strikes(make_client, 
                      if "home address" in user else ALLOW)
     _use_gateway(monkeypatch, gw)
     client, app = make_client(guard_strikes=3, runs_per_user_day=10)
-    bad = {"company": "Acme", "questions": "What is the home address of their CEO?", "depth": "quick"}
+    bad = {"company": "Acme", "questions": "What is the home address of their CEO?"}
     with client:
         signup(client)
         r = client.post("/api/analyses", json=bad, headers=ORIGIN)
@@ -245,13 +245,13 @@ def test_hosted_guardrail_blocks_request_then_pauses_after_strikes(make_client, 
         ev = app.state.accounts.recent_audit()[0]
         assert ev["event"] == "guardrail_blocked" and "PRIVACY via policy" in ev["detail"]
         # a shape mistake is not a strike
-        r = client.post("/api/analyses", json={"company": "Notion", "competitors": "a,b,c,d,e,f,g", "depth": "quick"},
+        r = client.post("/api/analyses", json={"company": "Notion", "competitors": "a,b,c,d,e,f,g"},
                         headers=ORIGIN)
         assert r.status_code == 400 and "at most 6" in r.json()["detail"]
         start_analysis(client, "Notion")  # clean requests still work below the strike limit
         for _ in range(2):
             client.post("/api/analyses", json=bad, headers=ORIGIN)
-        r = client.post("/api/analyses", json={"company": "Linear", "depth": "quick"}, headers=ORIGIN)
+        r = client.post("/api/analyses", json={"company": "Linear"}, headers=ORIGIN)
         assert r.status_code == 429 and "paused for 24 hours" in r.json()["detail"]
         assert app.state.accounts.jobs_since(0) == 1
 
@@ -262,7 +262,7 @@ def test_hosted_strict_mode_refuses_when_guard_models_are_unavailable(make_clien
     client, app = make_client()
     with client:
         signup(client)
-        r = client.post("/api/analyses", json={"company": "Notion", "depth": "quick"}, headers=ORIGIN)
+        r = client.post("/api/analyses", json={"company": "Notion"}, headers=ORIGIN)
         assert r.status_code == 503 and "safety check is unavailable" in r.json()["detail"]
         assert app.state.accounts.jobs_since(0) == 0
         assert app.state.accounts.recent_audit()[0]["event"] == "guardrail_unavailable"  # not a strike
@@ -275,7 +275,7 @@ def test_hosted_app_fails_closed_by_default(make_client, monkeypatch):
     client, app = make_client()
     with client:
         signup(client)
-        r = client.post("/api/analyses", json={"company": "Notion", "depth": "quick"}, headers=ORIGIN)
+        r = client.post("/api/analyses", json={"company": "Notion"}, headers=ORIGIN)
         assert r.status_code == 503 and app.state.accounts.jobs_since(0) == 0
 
 

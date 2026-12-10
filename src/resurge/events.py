@@ -10,21 +10,22 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-# Departments: one per stage of a run
-INTAKE = "Intake"
-PLANNING = "Planning"
+# The 7 stages of a run, in the order they run; every role belongs to one
+SCOPING = "Scoping"
 RESEARCH = "Research"
-CHECKING = "Checking"
+FOCUS = "Focus"
 ANALYSIS = "Analysis"
-WRITING = "Writing"
+RISKS = "Risks & battlecards"
+REPORTING = "Reporting"
 LEARNING = "Learning"
-OPS = "Operations"
+STAGES = (SCOPING, RESEARCH, FOCUS, ANALYSIS, RISKS, REPORTING, LEARNING)
+OPS = "Run"  # messages about the run as a whole (start, budget, model switches): not a stage
 
 
 @dataclass
 class Event:
     run_id: str | None
-    department: str
+    stage: str
     agent: str
     kind: str  # start | done | info | warn | error | handoff | review | llm | metric
     message: str
@@ -43,11 +44,11 @@ class EventBus:
     def subscribe(self, cb: Callable[[Event], None]) -> None:
         self._callbacks.append(cb)
 
-    def emit(self, department: str, agent: str, kind: str, message: str, **data: Any) -> Event:
-        ev = Event(self.run_id, department, agent, kind, message, data)
+    def emit(self, stage: str, agent: str, kind: str, message: str, **data: Any) -> Event:
+        ev = Event(self.run_id, stage, agent, kind, message, data)
         if self.storage is not None:
             try:
-                ev.id = self.storage.add_event(self.run_id, department, agent, kind, message, data)
+                ev.id = self.storage.add_event(self.run_id, stage, agent, kind, message, data)
             except Exception:  # noqa: BLE001 - logging must never break the pipeline
                 pass
         self.history.append(ev)

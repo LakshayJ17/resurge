@@ -1,7 +1,7 @@
 """LLM gateway - the single door every agent uses to reach a model.
 
 Responsibilities
-  * Routing: rank candidate models for a *role* (department preference list,
+  * Routing: rank candidate models for a *role* (the role's preference list,
     capability tags, learned success rates via Thompson sampling, quota headroom,
     cross-family penalties for verifiers) and fall through on failure.
   * Quotas: reserve RPM/TPM/RPD/TPD before calling; learn from 429s/headers.

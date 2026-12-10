@@ -1,15 +1,12 @@
-"""The Budget Keeper: per-run budgets that keep a run inside free-tier quotas.
+"""The Budget Keeper: one run's budget, sized to stay inside free-tier quotas.
 
-Departments ask ``budget.can(kind)`` before spending; when pressure rises the
-orchestrator trims optional work (follow-up research rounds, revision loops,
-battlecards) instead of failing. ``depth`` presets trade thoroughness for quota.
+Steps ask ``budget.can(kind)`` before spending. 18 AI calls are held back during research so analysis and reporting
+can always finish.
 """
 
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-
-from .schemas import Depth
 
 
 class BudgetExceeded(RuntimeError):
@@ -18,46 +15,29 @@ class BudgetExceeded(RuntimeError):
 
 @dataclass
 class BudgetLimits:
-    llm_calls: int
-    tokens: int
-    searches: int
-    pages: int
-    competitors: int
-    dimensions: int  # max research dimensions per competitor
-    follow_up_rounds: int
-    revision_rounds: int
-    pages_per_competitor: int
-    results_per_query: int
-
-
-PRESETS: dict[Depth, BudgetLimits] = {
-    # quick still gets one small gap round: small, young companies otherwise leave topics empty
-    Depth.quick: BudgetLimits(llm_calls=52, tokens=520_000, searches=48, pages=28, competitors=3, dimensions=6,
-                              follow_up_rounds=1, revision_rounds=0, pages_per_competitor=6, results_per_query=5),
-    Depth.standard: BudgetLimits(llm_calls=110, tokens=1_400_000, searches=120, pages=70, competitors=4, dimensions=9,
-                                 follow_up_rounds=1, revision_rounds=1, pages_per_competitor=12, results_per_query=6),
-    Depth.deep: BudgetLimits(llm_calls=260, tokens=3_500_000, searches=300, pages=170, competitors=6, dimensions=11,
-                             follow_up_rounds=2, revision_rounds=2, pages_per_competitor=22, results_per_query=8),
-}
+    llm_calls: int = 100
+    tokens: int = 1_100_000
+    searches: int = 64
+    pages: int = 48
+    competitors: int = 3
+    research_agent_steps: int = 6  # decisions each company's Research Agent may make
+    revision_rounds: int = 1  # rewrites the Coordinator may order after a review
+    pages_per_competitor: int = 10
+    results_per_query: int = 5
 
 
 class Budget:
-    def __init__(self, depth: Depth | str = Depth.standard, **overrides: int) -> None:
-        depth = Depth(depth)
-        base = asdict(PRESETS[depth])
+    def __init__(self, **overrides: int) -> None:
+        base = asdict(BudgetLimits())
         base.update({k: v for k, v in overrides.items() if v is not None and k in base})
-        self.depth = depth
         self.limits = BudgetLimits(**base)
         self.used: dict[str, int] = {"llm_calls": 0, "tokens": 0, "searches": 0, "pages": 0}
         self.reserved_llm_calls = 0  # held back during research so analysis/reporting can always finish
-        self.reserved_searches = 0  # held back during the main research so the gap round gets a turn
 
     def can(self, kind: str, n: int = 1) -> bool:
         limit = getattr(self.limits, kind)
         if kind == "llm_calls":
             limit -= self.reserved_llm_calls
-        elif kind == "searches":
-            limit -= self.reserved_searches
         return self.used.get(kind, 0) + n <= limit
 
     def spend(self, kind: str, n: int = 1) -> None:
@@ -76,5 +56,5 @@ class Budget:
                    self.used["tokens"] / max(1, self.limits.tokens))
 
     def snapshot(self) -> dict:
-        return {"depth": self.depth.value, "used": dict(self.used), "limits": asdict(self.limits),
+        return {"used": dict(self.used), "limits": asdict(self.limits),
                 "pressure": round(self.pressure(), 3)}

@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS runs(
   id TEXT PRIMARY KEY, created_at REAL NOT NULL, target TEXT, status TEXT,
   brief TEXT, report_dir TEXT, metrics TEXT, quality REAL, finished_at REAL, error TEXT);
 CREATE TABLE IF NOT EXISTS events(
-  id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT, ts REAL, department TEXT,
+  id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT, ts REAL, stage TEXT,
   agent TEXT, kind TEXT, message TEXT, data TEXT);
 CREATE INDEX IF NOT EXISTS idx_events_run ON events(run_id, id);
 CREATE TABLE IF NOT EXISTS llm_calls(
@@ -91,6 +91,9 @@ class Storage:
                 self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.execute("PRAGMA synchronous=NORMAL")
             self._conn.executescript(SCHEMA)
+            cols = {r[1] for r in self._conn.execute("PRAGMA table_info(events)")}
+            if "department" in cols:  # databases made before the field was called stage
+                self._conn.execute("ALTER TABLE events RENAME COLUMN department TO stage")
             self._conn.commit()
 
     # ------------------------------------------------------------------ core
@@ -208,10 +211,10 @@ class Storage:
         return d
 
     # --------------------------------------------------------------- events
-    def add_event(self, run_id: str | None, department: str, agent: str, kind: str, message: str, data: dict | None = None) -> int:
+    def add_event(self, run_id: str | None, stage: str, agent: str, kind: str, message: str, data: dict | None = None) -> int:
         cur = self._exec(
-            "INSERT INTO events(run_id,ts,department,agent,kind,message,data) VALUES(?,?,?,?,?,?,?)",
-            (run_id, time.time(), department, agent, kind, message, _dumps(data or {})),
+            "INSERT INTO events(run_id,ts,stage,agent,kind,message,data) VALUES(?,?,?,?,?,?,?)",
+            (run_id, time.time(), stage, agent, kind, message, _dumps(data or {})),
         )
         return int(cur.lastrowid or 0)
 

@@ -1,4 +1,4 @@
-"""Numbers for the admin dashboard: analyses over time, companies, depths, failures, speed, quality, feedback, people
+"""Numbers for the admin dashboard: analyses over time, companies, failures, speed, quality, feedback, people
 and the health of the free AI models.
 
 Pure functions over rows the app already stores (jobs, run quality scores, ratings, model calls), so nothing extra
@@ -12,7 +12,6 @@ from collections import Counter, defaultdict
 from typing import Any
 
 from ..agents.feedback import REASONS
-from .progress import depth_of
 
 FINISHED, FAILED = "done", "failed"
 RANGES = (7, 30, 90)
@@ -77,7 +76,6 @@ def usage_stats(jobs: list[dict], qualities: dict[str, float], feedback: list[di
         if target:  # empty once the account that ran it was deleted
             names.setdefault(target.lower(), Counter())[target] += 1
     companies = sorted(((c.most_common(1)[0][0], sum(c.values())) for c in names.values()), key=lambda x: (-x[1], x[0]))
-    depths = Counter(depth_of(j.get("brief")) for j in period if j.get("brief") not in (None, "", "{}"))
     failures = Counter((j.get("error") or "Unknown reason").strip() for j in period if j["status"] == FAILED)
 
     rated = [f for f in feedback if f["updated_at"] >= start]
@@ -90,7 +88,6 @@ def usage_stats(jobs: list[dict], qualities: dict[str, float], feedback: list[di
         "daily": [{"day": d, "finished": v["finished"], "failed": v["failed"], "quality": _avg(v["q"])}
                   for d, v in per_day.items()],
         "companies": [{"name": n, "runs": c} for n, c in companies[:10]],
-        "depths": [{"depth": d, "runs": depths[d]} for d in ("quick", "standard", "deep") if depths[d]],
         "failures": [{"reason": r, "runs": c} for r, c in failures.most_common(5)],
         "feedback": {
             "up": up,

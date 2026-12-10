@@ -220,8 +220,8 @@ blockquote { margin: 8px 0 0; padding: 0 0 0 14px; box-shadow: inset 2px 0 0 var
 .tile span { display: block; margin-top: 2px; font-size: 14px; color: var(--ink-2); }
 .tile small { display: block; font-size: 12.5px; color: var(--muted); }
 .org { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 20px; }
-.dept { background: var(--paper); border-radius: var(--radius); padding: 18px 20px; }
-.dept h4 { margin-bottom: 10px; font-size: 12.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); }
+.stage-roles { background: var(--paper); border-radius: var(--radius); padding: 18px 20px; }
+.stage-roles h4 { margin-bottom: 10px; font-size: 12.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); }
 .agent { padding: 8px 0; }
 .agent + .agent { border-top: 1px solid var(--rule); }
 .agent p { margin: 2px 0 4px; font-size: 13.5px; color: var(--ink-2); }
@@ -272,7 +272,7 @@ footer.page { padding: 28px 0 48px; border-top: 1px solid var(--rule); font-size
   .layout { display: block; padding: 0; }
   header.top { padding: 0 0 24px; }
   section { padding-top: 24px; }
-  h2, h3, figure, tr, .panel, .num-tile, .tile, .dept { break-inside: avoid; }
+  h2, h3, figure, tr, .panel, .num-tile, .tile, .stage-roles { break-inside: avoid; }
   details.profile > summary::after { display: none; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
@@ -328,7 +328,7 @@ footer.page { padding: 28px 0 48px; border-top: 1px solid var(--rule); font-size
   <h1>{{ target }}</h1>
   {% if compared %}<p class="compared">Compared with {{ compared }}</p>{% elif solo %}<p class="compared">No competitors were found, so this report covers {{ target }} on its own.</p>{% endif %}
   {% if es.headline %}<p class="headline">{{ es.headline }}</p>{% endif %}
-  <p class="meta">{% if r.brief.industry %}{{ r.brief.industry }}, {% endif %}{{ r.brief.depth.value | title }} research, run {{ r.run_id }}</p>
+  <p class="meta">{% if r.brief.industry %}{{ r.brief.industry }}, {% endif %}Research run {{ r.run_id }}</p>
   <div class="kpis">
     {% for m in hero_metrics %}<div class="kpi"><b>{{ m.display }}</b><span>{{ m.label }}</span></div>{% endfor %}
   </div>
@@ -730,11 +730,11 @@ footer.page { padding: 28px 0 48px; border-top: 1px solid var(--rule); font-size
     </tbody>
   </table></div>
   {% endif %}
-  {% if departments %}
-  <h3>The research steps</h3>
+  {% if roles_by_stage %}
+  <h3>The research roles</h3>
   <div class="org">
-    {% for dept, agents in departments.items() %}
-    <div class="dept"><h4>{{ dept }}</h4>
+    {% for stage, agents in roles_by_stage.items() %}
+    <div class="stage-roles"><h4>{{ stage }}</h4>
       {% for a in agents %}<div class="agent"><strong>{{ a.title or a.key }}</strong><p>{{ a.mission }}</p>{% for m in a.models_used %}<span class="model">{{ m }}</span>{% endfor %}</div>{% endfor %}
     </div>
     {% endfor %}

@@ -17,7 +17,6 @@ from resurge.llm.gateway import NoModelAvailable
 from resurge.llm.jsonutil import coerce_root
 from resurge.llm.ratelimit import RateLimiter
 from resurge.llm.registry import ModelSpec, ProviderSpec, RoleSpec
-from resurge.schemas import Depth
 from resurge.storage import Storage
 from resurge.text import BM25, GroundingIndex, chunk_text, estimate_tokens
 
@@ -112,7 +111,7 @@ def test_router_prefers_and_avoids_family(monkeypatch):
     monkeypatch.setenv("FAKE_KEY", "k")
     reg = _registry()
     st = Storage(":memory:")
-    gw = LLMGateway(reg, st, Settings(), budget=Budget(Depth.quick))
+    gw = LLMGateway(reg, st, Settings(), budget=Budget())
     assert [m.id for m in gw.candidates("analyst", 100)][0] == "fake/big"
     # a checker role (cross_family) never gets the writer's family, even its best model ...
     assert [m.id for m in gw.candidates("checker", 100, avoid_families={"alpha"})] == ["other/small"]
@@ -128,7 +127,7 @@ def test_router_prefers_and_avoids_family(monkeypatch):
 def _mock_gateway(handler, monkeypatch) -> LLMGateway:
     monkeypatch.setenv("FAKE_KEY", "k")
     reg = _registry(rpm=100, rpd=100)
-    gw = LLMGateway(reg, Storage(":memory:"), Settings(max_wait_s=0.2), budget=Budget(Depth.quick), run_id="t")
+    gw = LLMGateway(reg, Storage(":memory:"), Settings(max_wait_s=0.2), budget=Budget(), run_id="t")
     gw.http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     return gw
 
@@ -206,7 +205,7 @@ def test_a_checker_never_reuses_a_cached_answer_from_a_banned_family(monkeypatch
     """The LLM cache is keyed on the prompt, not the model, so the ban must apply to cached answers too."""
     monkeypatch.setenv("FAKE_KEY", "k")
     st = Storage(":memory:")
-    gw = LLMGateway(_registry(), st, Settings(), budget=Budget(Depth.quick))
+    gw = LLMGateway(_registry(), st, Settings(), budget=Budget())
     msgs = [{"role": "user", "content": "check this"}]
     st.kv_set("llm", make_key("llm", "checker", msgs, False, 0.2),
               {"text": "ok", "model_id": "fake/big", "provider": "fake", "family": "alpha"}, 3600)
@@ -217,3 +216,22 @@ def test_a_checker_never_reuses_a_cached_answer_from_a_banned_family(monkeypatch
             await gw.complete(role="checker", messages=msgs, avoid_families={"alpha", "beta"})
     asyncio.run(go())
     asyncio.run(gw.aclose())
+
+
+def test_an_older_database_gets_its_event_column_renamed(tmp_path):
+    # the live server's database was made when an event's stage was called "department"
+    import sqlite3
+
+    from resurge.storage import Storage
+
+    db = tmp_path / "old.db"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE events(id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT, ts REAL, department TEXT, "
+                "agent TEXT, kind TEXT, message TEXT, data TEXT)")
+    con.execute("INSERT INTO events(run_id, ts, department, agent, kind, message, data) "
+                "VALUES('r1', 1, 'Research', 'Research Agent', 'info', 'old', '{}')")
+    con.commit()
+    con.close()
+    st = Storage(db)
+    st.add_event("r1", "Focus", "Coordinator", "handoff", "new")
+    assert [(e["stage"], e["message"]) for e in st.get_events("r1")] == [("Research", "old"), ("Focus", "new")]

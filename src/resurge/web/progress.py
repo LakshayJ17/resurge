@@ -1,33 +1,23 @@
-"""Live progress of one analysis for the website: seven plain-language steps, running counts and a clean feed.
-
-Everything is derived from the run's event log. The feed leaves out pipeline-internal lines (stage markers, file
-locations on the server) and flags model-routing lines as technical, so the page can hide them by default.
-"""
+"""Live progress of one analysis for the website, derived from the run's event log: plain-language steps, running
+counts and a clean feed (internal lines and server paths left out)."""
 
 from __future__ import annotations
 
-import json
 import re
 from typing import Any
 
+from ..events import STAGES
 from ..outputs.tables import pretty_dimension
 
-# (title, the pipeline stages that belong to it). Order matters: it is the order a run moves through.
-PHASES: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("Understand the request", ("Intake", "Reader preferences")),
-    ("Find competitors", ("Competitor websites", "Competitor discovery")),
-    ("Plan the research", ("Research planning",)),
-    ("Read and check sources", ("Research & verification", "Gap closing", "Follow-up research")),
-    ("Analyse", ("Competitor profiles", "Feature matrix", "Head-to-head", "Market analysis", "QA review",
-                 "Risk register")),
-    ("Write the report", ("Battlecards", "Risk & battlecard", "Executive summary")),
-    ("Publish", ("Publishing", "Retrospective")),
-)
-# Typical seconds per step for a quick run (medians of real runs); deeper runs take proportionally longer.
-TYPICAL_S = (10, 10, 20, 300, 420, 200, 35)
-DEPTH_SCALE = {"quick": 1.0, "standard": 1.8, "deep": 3.2}
-DEPTH_TYPICAL = {"quick": "usually 10 to 20 minutes", "standard": "usually 25 to 40 minutes", "deep": "usually about an hour"}
-DEPTH_SLOW_S = {"quick": 25 * 60, "standard": 50 * 60, "deep": 80 * 60}  # past this, say the free models are slow
+# The 7 stages of a run (events.STAGES, in run order) in plain words for visitors. Each event carries its stage.
+TITLES = {"Scoping": "Find the company and competitors", "Research": "Read and check sources",
+          "Focus": "Fill the gaps that matter", "Analysis": "Analyse", "Risks & battlecards": "Risks and battlecards",
+          "Reporting": "Write and publish", "Learning": "Learn for next time"}
+PHASES: tuple[tuple[str, str], ...] = tuple((TITLES[s], s) for s in STAGES)  # (title, stage)
+# Typical seconds per stage (from real runs).
+TYPICAL_S = (50, 375, 120, 400, 220, 45, 10)
+TYPICAL = "usually 15 to 25 minutes"
+SLOW_AFTER_S = 35 * 60  # past this, say the free models are slow
 
 # What each pipeline stage is doing, in words a visitor understands
 STEP_TEXT = {
@@ -35,10 +25,12 @@ STEP_TEXT = {
     "Reader preferences": "Using your feedback on earlier reports",
     "Competitor websites": "Finding the competitors' websites",
     "Competitor discovery": "Searching for the closest competitors",
-    "Research planning": "Writing questions for each company",
-    "Research & verification": "Searching, reading pages and checking every fact",
-    "Gap closing": "Looking for what is still missing",
-    "Follow-up research": "Filling the gaps with another round of reading",
+    "Competitor replacement": "Replacing a competitor with almost no public information",
+    "Investor data": "Reading official financial filings",
+    "Research planning": "Listing the topics to research for each company",
+    "Research & verification": "An agent per company is searching, reading pages and checking every fact",
+    "New competitor research": "An agent is researching the competitor that replaced a weak one",
+    "Focused research": "Researching the gaps that matter most for you",
     "Competitor profiles": "Profiling each company",
     "Feature matrix": "Comparing features side by side",
     "Head-to-head": "Comparing each competitor with the company",
@@ -50,10 +42,10 @@ STEP_TEXT = {
     "Risk & battlecard revision": "Fixing the risks and battlecards the reviewer flagged",
     "Executive summary": "Writing the summary and answering your questions",
     "Publishing": "Building the report, PDF and slides",
-    "Retrospective": "Wrapping up",
+    "Retrospective": "Saving lessons for next time",
 }
 
-_ROUND = re.compile(r"\((?:round|attempt) (\d+)\)")
+_ATTEMPT = re.compile(r"\(attempt (\d+)\)")
 _PAGES = re.compile(r"fetched (\d+)/\d+ pages")
 _VERIFIED = re.compile(r"Batch verified: (\d+)/\d+ usable")
 _REUSED = re.compile(r"Reusing (\d+) verified facts")
@@ -67,11 +59,11 @@ _UNKNOWN_INDUSTRY = re.compile(r"^unknown industry \((.+)\)$")
 _TECH_AGENTS = ("Model Router",)
 # What a finished step produced, shown under its title: (step, pattern, template)
 _RESULTS = (
-    (0, re.compile(r"^Brief ready: company in (.+)$"), "{0}"),
-    (1, re.compile(r"^Competitive set: (.+)$"), "{0}"),
-    (2, re.compile(r"^Plan: (\d+) questions"), "{0} research questions"),
-    (3, re.compile(r"^(\d+) verified facts handed"), "{0} verified facts"),
-    (4, re.compile(r"^analysis: ([\d.]+)/10"), "Reviewer score {0} of 10"),
+    (0, re.compile(r"^Competitive set: (.+)$"), "{0}"),
+    (1, re.compile(r"^(\d+) verified facts handed"), "{0} verified facts"),
+    (2, re.compile(r"^Next: research again: (.+?)(?: \(.*)?$"), "Sent back: {0}"),
+    (3, re.compile(r"^analysis: ([\d.]+)/10"), "Reviewer score {0} of 10"),
+    (4, re.compile(r"^risks_battlecards: ([\d.]+)/10"), "Reviewer score {0} of 10"),
     (5, re.compile(r"^Executive summary written"), "Summary and answers written"),
     (6, re.compile(r"^Engagement closed: quality ([\d.]+)/100"), "Quality score {0} of 100"),
 )
@@ -82,33 +74,21 @@ def stage_name(message: str) -> str:
 
 
 def phase_of(stage: str) -> int | None:
-    for i, (_, stages) in enumerate(PHASES):
-        if any(stage.startswith(s) for s in stages):
-            return i
-    return None
+    """Which of the 7 stages an event belongs to (None for messages about the run as a whole)."""
+    return next((i for i, (_, s) in enumerate(PHASES) if s == stage), None)
 
 
 def step_text(stage: str) -> str:
     text = next((t for key, t in STEP_TEXT.items() if stage.startswith(key)), stage)
-    m = _ROUND.search(stage)
-    if m and stage.startswith(("Gap closing", "Follow-up")):
-        return f"{text} (round {m.group(1)})"
+    m = _ATTEMPT.search(stage)
     if "(revision)" in stage or (m and int(m.group(1)) > 1):
         return f"{text} (second pass)"
     return text
 
 
-def typical_seconds(depth: str) -> float:
-    """How long a whole run of this depth usually takes."""
-    return sum(TYPICAL_S) * DEPTH_SCALE.get(depth, 1.0)
-
-
-def depth_of(brief_json: str | None) -> str:
-    try:
-        depth = json.loads(brief_json or "{}").get("depth", "quick")
-    except (ValueError, AttributeError):
-        depth = "quick"
-    return depth if depth in DEPTH_SCALE else "quick"
+def typical_seconds() -> float:
+    """How long a whole run usually takes."""
+    return float(sum(TYPICAL_S))
 
 
 def clean_message(message: str) -> str:
@@ -119,10 +99,9 @@ def clean_message(message: str) -> str:
     return _ABS_PATH.sub(lambda m: re.split(r"[/\\]", m.group(0).rstrip("/\\"))[-1], text).strip()
 
 
-def summarize(events: list[dict[str, Any]], status: str, depth: str = "quick") -> dict[str, Any]:
-    scale = DEPTH_SCALE.get(depth, 1.0)
+def summarize(events: list[dict[str, Any]], status: str) -> dict[str, Any]:
     phases: list[dict[str, Any]] = [{"title": t, "state": "pending", "started": None, "ended": None, "step": "",
-                                     "result": "", "expected_s": round(TYPICAL_S[i] * scale)} for i, (t, _) in enumerate(PHASES)]
+                                     "result": "", "expected_s": TYPICAL_S[i]} for i, (t, _) in enumerate(PHASES)]
     counts = {"pages": 0, "facts": 0, "ai_calls": 0}
     verified = reused = 0
     handed: int | None = None
@@ -134,12 +113,12 @@ def summarize(events: list[dict[str, Any]], status: str, depth: str = "quick") -
         ts = float(e.get("ts") or 0)
         if kind == "stage":
             stage = stage_name(message)
-            p = phase_of(stage)
+            p = phase_of(str(e.get("stage") or ""))
             if p is None:
                 continue
             if current is not None and p != current:
                 phases[current]["ended"] = ts
-            for skipped in range(0, p):  # a step that never ran (e.g. competitors given) counts as done
+            for skipped in range(p):  # a step that never ran (e.g. competitors given) counts as done
                 if phases[skipped]["started"] is None:
                     phases[skipped]["state"] = "done"
             if phases[p]["started"] is None:
@@ -184,4 +163,4 @@ def summarize(events: list[dict[str, Any]], status: str, depth: str = "quick") -
         for ph in phases:
             ph.update(state="pending", started=None, ended=None, step="", result="")
     return {"phases": phases, "counts": counts, "current": current, "feed": feed,
-            "typical": DEPTH_TYPICAL.get(depth, DEPTH_TYPICAL["quick"]), "slow_after_s": DEPTH_SLOW_S.get(depth, 1500)}
+            "typical": TYPICAL, "slow_after_s": SLOW_AFTER_S}

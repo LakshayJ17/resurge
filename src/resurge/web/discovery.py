@@ -33,9 +33,6 @@ INDEXNOW_KEY_PATH = "/indexnow-key.txt"
 # public pages worth a search result (the log-in page is reachable but not worth listing)
 PUBLIC_PAGES = ("/", "/signup", "/privacy")
 SAMPLE_PAGE = "/sample"  # listed too when the site has a public sample report (resurge.web.sample)
-DEPTHS = {"quick": "quick (3 competitors, about 10 to 20 minutes)",
-          "standard": "standard (4 competitors, about 25 to 40 minutes)",
-          "deep": "deep (6 competitors, about an hour)"}
 
 
 def robots_txt(origin: str) -> str:
@@ -63,7 +60,6 @@ def sitemap_xml(origin: str, lastmod: str | None, pages: tuple[str, ...] = PUBLI
 
 def llms_txt(origin: str, cfg: Any, sample: str | None = None) -> str:
     """``sample``: the company the public sample report is about, when the site has one."""
-    depths = [DEPTHS[d] for d in getattr(cfg, "allowed_depths", ["quick", "standard"]) if d in DEPTHS]
     per_day = getattr(cfg, "runs_per_user_day", 2)
     limit = f"Each account can run {per_day} analyses a day." if per_day else "There is no daily limit."
     example = (f"- [Sample report]({origin}{SAMPLE_PAGE}): a full report Resurge made on {sample}, readable without "
@@ -77,8 +73,7 @@ use it to prepare for a stakeholder meeting, a client call or a review, or as th
 
 ## What it does
 
-- Input: a company name or website. Optionally: the competitors to compare, up to three questions, and the depth: \
-{", ".join(depths) or "quick"}.
+- Input: a company name or website. Optionally: the competitors to compare, and up to three questions.
 - Output: a report website, a PDF, a slide deck and a chat over the research. Every fact links to the page it came \
 from and the exact quote.
 - Meeting brief: for a finished report, one page for a stakeholder update, manager review, investor conversation, \

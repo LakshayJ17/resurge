@@ -1,8 +1,9 @@
-"""The Resurge org chart and the research-dimension playbook.
+"""The roles of a run and the research topics.
 
-Every agent has a plain job title that says what it does, a department (a stage of the run), a mission and a
-*router role* (``config/models.yaml -> roles``) that decides which free models it uses. Four of them are plain code
-(``role=None``: Budget Keeper, Model Router, Rule Checker, Publisher): never spend tokens on what code can do.
+A role is a job, not a count: one role can run many times in a run (a Research Agent per company, the Fact
+Checker per batch). Each role has a plain job title, a stage, a mission and a router role (``config/models.yaml -> roles``) that picks its
+free models. ``role=None`` means plain code. Four roles are agents (they choose their own next action in a loop):
+the Brief Writer (when only a name is given), the Competitor Finder, the Research Agent and the Coordinator.
 """
 
 from __future__ import annotations
@@ -11,89 +12,67 @@ from dataclasses import dataclass
 
 from ..events import (
     ANALYSIS,
-    CHECKING,
-    INTAKE,
+    FOCUS,
     LEARNING,
-    OPS,
-    PLANNING,
+    REPORTING,
     RESEARCH,
-    WRITING,
+    RISKS,
+    SCOPING,
 )
-from ..schemas import Depth
 
 
 @dataclass(frozen=True)
 class AgentProfile:
     key: str
     title: str
-    department: str
+    stage: str
     role: str | None
     mission: str
 
 
 ORG: dict[str, AgentProfile] = {p.key: p for p in [
-    # Intake: understand the request
-    AgentProfile("brief_writer", "Brief Writer", INTAKE, "brief_writer",
-                 "Turns what the person typed into a precise brief: which company (a stated website decides), its "
-                 "industry, the competitors and questions they named."),
-    AgentProfile("feedback_reader", "Feedback Reader", INTAKE, "feedback_reader",
-                 "Turns the person's ratings of their earlier reports into up to five reading preferences for the "
-                 "writers. Never facts, never checks."),
-    # Planning: decide who and what to research
-    AgentProfile("competitor_finder", "Competitor Finder", PLANNING, "competitor_finder",
-                 "Finds the competitors. A name is kept only if it appears in search results; directories and rivals "
-                 "of a namesake company are dropped."),
-    AgentProfile("research_planner", "Research Planner", PLANNING, "research_planner",
-                 "Plans the questions and searches for every company, then a second round for whatever is still "
-                 "missing."),
-    # Research: read the web and pull out facts, each with the sentence it came from
-    AgentProfile("researcher_product", "Product & Pricing Researcher", RESEARCH, "researcher_product",
-                 "Finds what each company sells, how it is packaged and priced, and how it describes itself."),
-    AgentProfile("researcher_market", "Market & Funding Researcher", RESEARCH, "researcher_market",
-                 "Tracks funding, news, go-to-market moves and hiring."),
-    AgentProfile("researcher_voice", "Customer Voice Researcher", RESEARCH, "researcher_voice",
-                 "Reads reviews and community discussion for praise, complaints and who the customers are."),
-    AgentProfile("researcher_tech", "Technology Researcher", RESEARCH, "researcher_tech",
-                 "Maps integrations, APIs, AI features and open-source work (standard and deep runs)."),
-    # Checking: nothing is used until it is checked
-    AgentProfile("security_screener", "Security Screener", CHECKING, "security_screener",
+    AgentProfile("brief_writer", "Brief Writer", SCOPING, "brief_writer",
+                 "An agent when only a name is given: searches, may search again or open a page, and asks the person "
+                 "which business they meant if several share the name. With a website, one call. Also turns ratings "
+                 "of earlier reports into up to five reading preferences."),
+    AgentProfile("competitor_finder", "Competitor Finder", SCOPING, "competitor_finder",
+                 "An agent: reads the first searches, searches again if it needs to, then names the competitors. A "
+                 "name is kept only if it appears in search results."),
+    AgentProfile("research_agent", "Research Agent", RESEARCH, "research_agent",
+                 "An agent, one per company: decides what to search, which results to read, when to extract facts, "
+                 "which empty topics to chase and when to stop."),
+    AgentProfile("security_screener", "Security Screener", RESEARCH, "security_screener",
                  "Screens every web page for hidden instructions (rules on all text, Prompt Guard on borderline text) "
                  "and hides personal contact data."),
-    AgentProfile("rule_checker", "Rule Checker", CHECKING, None,
+    AgentProfile("fact_extractor", "Fact Extractor", RESEARCH, "fact_extractor",
+                 "Pulls atomic facts out of the pages read for a topic, each with the exact sentence it came from."),
+    AgentProfile("rule_checker", "Rule Checker", RESEARCH, None,
                  "Code checks at every hand-off: each quote really appears in its source, each citation points to a "
                  "real fact, every company is covered."),
-    AgentProfile("fact_checker", "Fact Checker", CHECKING, "fact_checker",
+    AgentProfile("fact_checker", "Fact Checker", RESEARCH, "fact_checker",
                  "Checks that each quote really supports its claim, using a different model family from the one that "
                  "extracted it."),
-    AgentProfile("reviewer", "Reviewer", CHECKING, "reviewer",
-                 "Scores each draft against a rubric and sends weak work back once with specific fixes."),
-    # Analysis: from verified facts to comparisons
-    AgentProfile("profile_writer", "Profile Writer", ANALYSIS, "profile_writer",
-                 "Writes one profile per company (what it sells, prices, strengths, weaknesses) from verified facts "
-                 "only."),
+    AgentProfile("coordinator", "Coordinator", FOCUS, "coordinator",
+                 "An agent: after research, decides which empty company-topic cells matter most to this reader and "
+                 "sends those Research Agents back with a focus, within the budget code leaves."),
+    AgentProfile("company_profiler", "Company Profiler", ANALYSIS, "company_profiler",
+                 "Writes one profile per company (what it sells, prices, strengths, weaknesses) from verified facts."),
     AgentProfile("strategy_analyst", "Strategy Analyst", ANALYSIS, "strategy_analyst",
                  "Compares the companies: feature matrix, head-to-head, positioning map, market moves, white space and "
                  "the action plan."),
-    AgentProfile("risk_analyst", "Risk Analyst", ANALYSIS, "risk_analyst",
-                 "Lists the risks in the market and in the research itself (thin evidence, missing prices), each with "
-                 "an owner and early warning signs."),
-    # Writing: what the reader gets
-    AgentProfile("summary_writer", "Summary Writer", WRITING, "summary_writer",
-                 "Writes the executive summary and answers the brief's questions, citing verified facts."),
-    AgentProfile("battlecard_writer", "Battlecard Writer", WRITING, "battlecard_writer",
+    AgentProfile("reviewer", "Reviewer", ANALYSIS, "reviewer",
+                 "Scores each draft against a rubric and lists what is weak or missing."),
+    AgentProfile("risk_analyst", "Risk Analyst", RISKS, "risk_analyst",
+                 "Lists the risks in the market and in the research itself, each with an owner and warning signs."),
+    AgentProfile("battlecard_writer", "Battlecard Writer", RISKS, "battlecard_writer",
                  "Turns the head-to-head into sales battlecards: a one-liner, landmine questions, objection handling "
                  "and a pricing talk track."),
-    AgentProfile("publisher", "Publisher", WRITING, None,
+    AgentProfile("summary_writer", "Summary Writer", REPORTING, "summary_writer",
+                 "Writes the executive summary and answers the brief's questions, citing verified facts."),
+    AgentProfile("publisher", "Publisher", REPORTING, None,
                  "Draws the charts and builds every file: report page, chat page, PDF, slides and JSON."),
-    # Learning: get better next time
     AgentProfile("run_reviewer", "Run Reviewer", LEARNING, "run_reviewer",
-                 "Scores the run and turns concrete failures into lessons; code then checks, de-duplicates and caps "
-                 "them before any is kept."),
-    # Operations: keep it free and running
-    AgentProfile("budget_keeper", "Budget Keeper", OPS, None,
-                 "Sets each run's budget of AI calls, searches and pages, and stops spending before a free-tier limit."),
-    AgentProfile("model_router", "Model Router", OPS, None,
-                 "Sends each AI task to the best free model with quota left, and switches provider when one fails."),
+                 "Scores the run and turns concrete failures into lessons; code checks, de-duplicates and caps them."),
 ]}
 
 
@@ -101,7 +80,7 @@ ORG: dict[str, AgentProfile] = {p.key: p for p in [
 class DimensionSpec:
     key: str
     label: str
-    specialist: str  # ORG key of the owning researcher
+    group: str  # topics of one group are extracted together
     kinds: tuple[str, ...]  # search kinds to use, in order
     question: str  # template, {c} = subject, {t} = target
     queries: tuple[str, ...]  # query templates
@@ -110,61 +89,56 @@ class DimensionSpec:
 
 
 DIMENSIONS: dict[str, DimensionSpec] = {d.key: d for d in [
-    DimensionSpec("overview", "Company overview", "researcher_product", ("web", "reference"),
+    DimensionSpec("overview", "Company overview", "product", ("web", "reference"),
                   "What is {c} - what does it do, when was it founded, where is it based and how big is it?",
                   ("{c} company overview", "{c} founded headquarters employees"), True,
                   "founded headquarters company employees about mission"),
-    DimensionSpec("products_features", "Products & features", "researcher_product", ("web",),
+    DimensionSpec("products_features", "Products & features", "product", ("web",),
                   "What products and key features does {c} offer?",
                   ("{c} features", "{c} product key capabilities"), True, "features product platform capabilities"),
-    DimensionSpec("pricing", "Pricing & packaging", "researcher_product", ("web",),
+    DimensionSpec("pricing", "Pricing & packaging", "product", ("web",),
                   "What are {c}'s pricing plans and prices (free tier, per seat, enterprise)?",
                   ("{c} pricing", "{c} pricing plans per user per month"), True,
                   "pricing price plan month user seat free enterprise annual $"),
-    DimensionSpec("positioning", "Positioning & messaging", "researcher_product", ("web",),
+    DimensionSpec("positioning", "Positioning & messaging", "product", ("web",),
                   "How does {c} position itself - tagline, messaging, claimed differentiators?",
                   ("{c} why choose", "{c} vs {t}"), True, "best leading platform why differentiator unlike"),
-    DimensionSpec("target_customers", "Target customers", "researcher_voice", ("web",),
+    DimensionSpec("target_customers", "Target customers", "voice", ("web",),
                   "Who are {c}'s target customers - segments, industries, company sizes, notable customers?",
                   ("{c} customers case studies", "{c} used by teams companies"), True,
                   "customers teams companies enterprise small business industries trusted"),
-    DimensionSpec("customer_sentiment", "Customer sentiment", "researcher_voice", ("web", "community"),
+    DimensionSpec("customer_sentiment", "Customer sentiment", "voice", ("web", "community"),
                   "What do customers praise and complain about regarding {c}?",
                   ("{c} reviews pros cons", "{c} complaints problems"), False,
                   "review pros cons love hate slow expensive easy difficult support"),
-    DimensionSpec("funding_financials", "Funding & financials", "researcher_market", ("news", "web"),
+    DimensionSpec("funding_financials", "Funding & financials", "market", ("news", "web"),
                   "How is {c} funded (rounds, investors, valuation) and what revenue or growth signals exist?",
                   ("{c} raises funding round", "{c} valuation revenue growth"), False,
                   "raised funding series valuation investors revenue arr million billion"),
-    DimensionSpec("recent_news", "Recent moves", "researcher_market", ("news",),
+    DimensionSpec("recent_news", "Recent moves", "market", ("news",),
                   "What launches, partnerships, acquisitions or changes has {c} announced in the last 12 months?",
                   ("{c} announces", "{c} launches"), False, "announced launch partnership acquires new release"),
-    DimensionSpec("go_to_market", "Go-to-market", "researcher_market", ("web", "news"),
+    DimensionSpec("go_to_market", "Go-to-market", "market", ("web", "news"),
                   "How does {c} go to market - sales motion, channels, partnerships, marketing?",
                   ("{c} partners partnership program", "{c} sales strategy marketing"), False,
                   "partner channel sales marketing self-serve enterprise community"),
-    DimensionSpec("team_hiring", "Team & hiring", "researcher_market", ("web", "news"),
+    DimensionSpec("team_hiring", "Team & hiring", "market", ("web", "news"),
                   "How many employees does {c} have, who leads it, and what is it hiring for?",
                   ("{c} number of employees CEO", "{c} careers hiring"), False,
                   "employees ceo founder headcount hiring jobs team leadership"),
-    DimensionSpec("technology", "Technology & integrations", "researcher_tech", ("web", "code"),
+    DimensionSpec("technology", "Technology & integrations", "tech", ("web", "code"),
                   "What integrations, APIs, AI capabilities and technology does {c} offer or use?",
                   ("{c} integrations API", "{c} AI features"), False,
                   "api integrations ai sdk open source github developer platform"),
 ]}
 
-DEPTH_DIMENSIONS: dict[Depth, list[str]] = {
-    Depth.quick: ["overview", "products_features", "pricing", "target_customers", "customer_sentiment", "recent_news"],
-    Depth.standard: ["overview", "products_features", "pricing", "positioning", "target_customers",
-                     "customer_sentiment", "funding_financials", "recent_news", "technology"],
-    Depth.deep: list(DIMENSIONS),
-}
+# The topics every run covers (core first); the others are added when a person names them as focus areas.
+TOPICS = ["overview", "products_features", "pricing", "positioning", "target_customers", "customer_sentiment",
+          "funding_financials", "recent_news"]
 
 TARGET_DIMENSIONS = ["overview", "products_features", "pricing", "positioning", "customer_sentiment"]
 
-SPECIALISTS = ["researcher_product", "researcher_market", "researcher_voice", "researcher_tech"]
-
-# Aggregators / media that show up in "X alternatives" searches but are not competitors.
+# Review sites and media that show up in "X alternatives" searches
 NOT_COMPETITORS = {
     "g2", "capterra", "trustradius", "gartner", "forrester", "getapp", "software advice", "producthunt", "product hunt",
     "reddit", "quora", "wikipedia", "youtube", "medium", "forbes", "techcrunch", "zapier", "alternativeto",

@@ -372,7 +372,7 @@ def _build(report: ResearchReport, path: Path, charts: Mapping[str, Path], cite:
             story.append(P("Compared with " + esc(", ".join(comps)), "cover_sub"))
         else:
             story.append(P(f"No competitors were found, so this report covers {esc(target)} on its own", "cover_sub"))
-        story.append(P(f"Prepared {esc(created)}, {esc(report.brief.depth.value.title())} research", "small"))
+        story.append(P(f"Prepared {esc(created)}", "small"))
         story.append(Spacer(1, 14 * mm))
         if es.headline:
             story.append(callout(esc(es.headline), style="cover_headline"))

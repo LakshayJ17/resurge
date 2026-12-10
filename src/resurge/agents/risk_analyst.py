@@ -15,8 +15,8 @@ from typing import Literal
 
 from ..llm import LLMModel
 from ..schemas import Risk
-from .analysis import profile_digest
 from .base import Agent, jargon, reader_block, solo_block, valid_ids
+from .company_profiler import profile_digest
 
 
 class RiskOut(LLMModel):
@@ -93,7 +93,7 @@ class RiskAnalyst(Agent):
             out.append(Risk(id="", category="research_quality", title=f"Coverage gaps in {len(gaps)} research areas",
                             description="No verified facts for: " + ", ".join(f"{s}/{d}" for s, d in gaps[:12]),
                             likelihood=5 if share > 0.3 else 3, impact=3,
-                            mitigation="Treat these areas as unknown, not absent; run a deep pass.",
+                            mitigation="Treat these areas as unknown, not absent; research them again with focus areas.",
                             owner="Research"))
         usable = [f for f in facts if f.is_usable]
         single = [f for f in usable if f.corroborations == 0]

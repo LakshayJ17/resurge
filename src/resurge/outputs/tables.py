@@ -517,11 +517,11 @@ def metrics_by_key(report: ResearchReport, keys: Iterable[str]) -> list[Metric]:
     return [lookup[k] for k in keys if k in lookup]
 
 
-def departments(report: ResearchReport) -> dict[str, list[AgentInfo]]:
-    """Org chart grouped by department (first-appearance order)."""
+def roles_by_stage(report: ResearchReport) -> dict[str, list[AgentInfo]]:
+    """The roles grouped by stage (first-appearance order)."""
     grouped: dict[str, list[AgentInfo]] = {}
     for agent in report.org_chart:
-        grouped.setdefault(one_line(agent.department) or "Other", []).append(agent)
+        grouped.setdefault(one_line(agent.stage) or "Other", []).append(agent)
     return grouped
 
 

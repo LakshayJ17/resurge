@@ -60,7 +60,7 @@ from resurge.outputs.tables import (
     clamp_int,
     clip,
     competitor_names,
-    departments,
+    roles_by_stage,
     display_name,
     fact_index,
     feature_matrix_table,
@@ -1342,7 +1342,7 @@ class _Deck:
             ])
         grid_h = 3 * tile_h + 2 * gap
         method = one_line(self.r.methodology) or (
-            "Specialist AI steps planned the research, gathered evidence from the open web, extracted atomic facts "
+            "Specialist AI roles planned the research, gathered evidence from the open web, extracted atomic facts "
             "with verbatim quotes, and verified each fact deterministically (quote found in the source) and with an "
             "independent model. Only supported or partially supported facts feed the analysis."
         )
@@ -1372,25 +1372,25 @@ class _Deck:
                                 color=SLATE[500], max_lines=1)])
 
     def org_chart(self) -> None:
-        groups = list(departments(self.r).items())
+        groups = list(roles_by_stage(self.r).items())
         if not groups:
             return
         per_slide = 8
         for start in range(0, len(groups), per_slide):
             chunk = groups[start : start + per_slide]
-            slide = self.new("Research steps" + (" (cont.)" if start else ""), "Stages, their steps and the models they use")
+            slide = self.new("Research roles" + (" (cont.)" if start else ""), "Stages, their roles and the models they use")
             cols = min(4, len(chunk))
             rows = (len(chunk) + cols - 1) // cols
             col_w = (CONTENT_W - (cols - 1) * GUTTER) / cols
             card_h = (CONTENT_H - (rows - 1) * GUTTER) / rows
-            for k, (dept, agents) in enumerate(chunk):
+            for k, (stage, agents) in enumerate(chunk):
                 row, col = divmod(k, cols)
                 x = MARGIN + col * (col_w + GUTTER)
                 y = TOP + row * (card_h + GUTTER)
                 self.box(slide, x, y, col_w, card_h, fill=SLATE[50])
                 self.box(slide, x, y, col_w, 0.44, fill=NAVY)
                 self.text(slide, x + 0.06, y, col_w - 0.12, 0.44,
-                          [para(dept, size=11.5, bold=True, color=WHITE, max_lines=1, space_after=0)], anchor="m")
+                          [para(stage, size=11.5, bold=True, color=WHITE, max_lines=1, space_after=0)], anchor="m")
                 paras: list[Para] = []
                 for agent in agents:
                     paras.append(para(agent.title or agent.key, size=10.5, bold=True, color=SLATE[900], max_lines=1,

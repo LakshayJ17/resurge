@@ -2,7 +2,7 @@
 
     resurge init                      # create .env and show where to get FREE keys
     resurge doctor                    # check providers, keys, models, search backends
-    resurge run "Notion" -c "Coda,ClickUp" --depth standard
+    resurge run "Notion" -c "Coda,ClickUp"
     resurge discover "Linear"         # just the competitive set
     resurge org | models | runs | learn | kb "pricing"
     resurge resume <run_id>           # continue a stopped run from its last finished step
@@ -27,6 +27,7 @@ from typing import Optional
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
@@ -34,23 +35,24 @@ from . import __version__
 from .config import PROJECT_ROOT, load_settings
 from .events import (
     ANALYSIS,
-    CHECKING,
-    INTAKE,
+    FOCUS,
     LEARNING,
     OPS,
-    PLANNING,
+    REPORTING,
     RESEARCH,
-    WRITING,
+    RISKS,
+    SCOPING,
     Event,
 )
-from .schemas import Depth, ResearchBrief
+from .pipeline.context import CompanyUnclear
+from .schemas import ResearchBrief
 
 app = typer.Typer(help="Resurge - a free AI company and competitor research tool.",
                   no_args_is_help=True, add_completion=False, rich_markup_mode="rich")
 console = Console()
 
-DEPT_STYLE = {INTAKE: "bold magenta", PLANNING: "cyan", RESEARCH: "blue", CHECKING: "green", ANALYSIS: "yellow",
-              WRITING: "bright_magenta", LEARNING: "bright_cyan", OPS: "dim"}
+STAGE_STYLE = {SCOPING: "bold magenta", RESEARCH: "blue", FOCUS: "green", ANALYSIS: "yellow", RISKS: "red",
+              REPORTING: "bright_magenta", LEARNING: "bright_cyan", OPS: "dim"}
 KIND_ICON = {"start": ">", "done": "✓", "warn": "!", "error": "✗", "review": "*", "handoff": ">>", "stage": "▶",
              "info": "-", "llm": "~"}
 
@@ -72,13 +74,13 @@ def _printer(verbose: bool):
     def on_event(e: Event) -> None:
         if e.kind == "llm" and not verbose:
             return
-        style = DEPT_STYLE.get(e.department, "white")
+        style = STAGE_STYLE.get(e.stage, "white")
         icon = KIND_ICON.get(e.kind, "-")
         ts = time.strftime("%H:%M:%S", time.localtime(e.ts))
         model = f" [dim]({e.data['model']})[/dim]" if e.data.get("model") else ""
         msg = e.message.replace("[", "\\[")
         if e.kind == "stage":
-            console.rule(f"[bold]{msg}[/bold] [dim]{e.department}[/dim]", style=style)
+            console.rule(f"[bold]{msg}[/bold] [dim]{e.stage}[/dim]", style=style)
             return
         level = {"warn": "yellow", "error": "bold red"}.get(e.kind, "")
         body = f"[{level}]{msg}[/{level}]" if level else msg
@@ -118,7 +120,6 @@ def run(
     region: str = typer.Option("global", help="Market region"),
     focus: str = typer.Option("", help="Comma-separated focus areas, e.g. 'pricing,AI features'"),
     question: list[str] = typer.Option([], "--question", "-q", help="Custom client question (repeatable)"),
-    depth: Depth = typer.Option(Depth.standard, help="quick | standard | deep (quota vs thoroughness)"),
     max_competitors: int = typer.Option(4, "--max", "-n", help="Max competitors to auto-discover"),
     audience: str = typer.Option("executive team", help="Who reads the deliverables"),
     out: Optional[Path] = typer.Option(None, help="Output directory (default reports/<run_id>)"),
@@ -143,7 +144,7 @@ def run(
     cli = {"target": target or None, "target_url": url, "industry": industry,
            "region": region if region != "global" else None, "competitors": _split(competitors) or None,
            "max_competitors": max_competitors if max_competitors != 4 else None, "focus_areas": _split(focus) or None,
-           "questions": list(question) or None, "depth": depth if depth != Depth.standard else None,
+           "questions": list(question) or None,
            "audience": audience if audience != "executive team" else None}
     data.update({k: v for k, v in cli.items() if v is not None})
     if not data.get("target"):
@@ -151,10 +152,9 @@ def run(
         raise typer.Exit(2)
     data.update(_site_target(data["target"], data.get("target_url")))
     brief = ResearchBrief.model_validate(data)
-    depth = brief.depth
     target = brief.target
     company = ResurgeCompany(s)
-    console.print(Panel.fit(f"[bold]Resurge[/bold] engagement: [cyan]{target}[/cyan], depth [yellow]{depth.value}[/yellow]"
+    console.print(Panel.fit(f"[bold]Resurge[/bold] engagement: [cyan]{target}[/cyan]"
                             + (", [green]local-only[/green]" if s.local_only else "")
                             + (", [green]private[/green]" if s.private_mode else ""), border_style="magenta"))
     if keep_awake and _keep_awake():
@@ -163,6 +163,14 @@ def run(
     try:
         result = asyncio.run(company.run(brief, out_dir=out, formats=set(_split(formats)) or None,
                                          on_event=_printer(verbose), reuse_days=reuse_days, run_id=run_id))
+    except CompanyUnclear as e:
+        console.print(f"[bold yellow]More than one business is called {escape(e.name)}. Which one did you mean?"
+                      "[/bold yellow]")
+        for c in e.choices:
+            console.print(f"  • {escape(c['name'])} ({c['website']}): {escape(c['description'])}")
+        console.print("Run again with its website, for example: "
+                      f"[cyan]resurge run {e.choices[0]['website'].split('//')[-1]}[/cyan]")
+        raise typer.Exit(2) from None
     except RuntimeError as e:
         console.print(f"[bold red]✗ {e}[/bold red]")
         raise typer.Exit(1) from e
@@ -362,7 +370,7 @@ def org():
     asyncio.run(reg.discover(s, cache=st))
     gw = LLMGateway(reg, st, s, budget=Budget())
     t = Table(title="Resurge org chart")
-    for col in ("Stage", "Step", "Mission", "Routes to (now)"):
+    for col in ("Stage", "Role", "Mission", "Routes to (now)"):
         t.add_column(col, overflow="fold")
     for p in ORG.values():
         if p.role:
@@ -370,7 +378,7 @@ def org():
             route = ", ".join(cands) if cands else "[yellow]no model available[/yellow]"
         else:
             route = "[dim]deterministic code (0 tokens)[/dim]"
-        t.add_row(f"[{DEPT_STYLE.get(p.department, 'white')}]{p.department}[/]", p.title, p.mission, route)
+        t.add_row(f"[{STAGE_STYLE.get(p.stage, 'white')}]{p.stage}[/]", p.title, p.mission, route)
     console.print(t)
     asyncio.run(gw.aclose())
 
@@ -589,14 +597,14 @@ def chat(run_id: Optional[str] = typer.Argument(None, help="Run to chat with (de
 @app.command()
 def watch(target: str, competitors: str = typer.Option("", "--competitors", "-c"),
           interval_hours: float = typer.Option(0, help="Repeat every N hours (0 = run once and exit)"),
-          depth: Depth = Depth.quick, local: bool = False):
+          local: bool = False):
     """Competitor monitoring: re-run and report what changed since the last engagement."""
     from .pipeline.orchestrator import ResurgeCompany
 
     company = ResurgeCompany(_settings(local))
     _keep_awake()
     while True:
-        brief = ResearchBrief(target=target, competitors=_split(competitors), depth=depth)
+        brief = ResearchBrief(target=target, competitors=_split(competitors))
         try:
             result = asyncio.run(company.run(brief, on_event=_printer(False), reuse_days=0))
             changes = result.report.changes_since_last_run

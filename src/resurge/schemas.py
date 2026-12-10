@@ -11,7 +11,6 @@ analysis items (``Insight``) carry the fact IDs they are derived from.
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from enum import Enum
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
@@ -32,12 +31,6 @@ def utcnow() -> datetime:
 # --------------------------------------------------------------------------- #
 # Enums / vocab
 # --------------------------------------------------------------------------- #
-class Depth(str, Enum):
-    quick = "quick"
-    standard = "standard"
-    deep = "deep"
-
-
 # Canonical research dimensions. Planners may add custom ones (free-form str).
 CORE_DIMENSIONS: list[str] = [
     "overview",            # what they are, founded, HQ, size
@@ -63,7 +56,7 @@ Timeframe = Literal["now", "next", "later"]
 
 
 # --------------------------------------------------------------------------- #
-# Intake & planning
+# Scoping
 # --------------------------------------------------------------------------- #
 class PastFeedback(BaseModel):
     """One rating the same person gave an earlier report (hosted app only)."""
@@ -91,10 +84,9 @@ class ResearchBrief(BaseModel):
     max_competitors: int = 4
     focus_areas: list[str] = Field(default_factory=list, description="Dimensions/topics to emphasize")
     questions: list[str] = Field(default_factory=list, description="Custom client questions")
-    depth: Depth = Depth.standard
     audience: str = "executive team"
     notes: str | None = None
-    # the person's ratings of earlier reports, and what the Feedback Reader made of them (hosted app only)
+    # the person's ratings of earlier reports, and what the Brief Writer made of them (hosted app only)
     feedback_history: list[PastFeedback] = Field(default_factory=list, exclude=True)  # never saved with a report
     preferences: list[str] = Field(default_factory=list)
     # The earlier run "what changed" is measured against. None = the latest run of this target (command line);
@@ -151,9 +143,7 @@ class ResearchQuestion(BaseModel):
     dimension: str
     question: str
     queries: list[str] = Field(default_factory=list)
-    source_hints: list[str] = Field(default_factory=list, description="e.g. official, news, review, community, code, reference")
     priority: int = 2  # 1 = highest
-    specialist: str | None = None  # which researcher owns it
 
 
 class ResearchPlan(BaseModel):
@@ -445,7 +435,7 @@ class RunMetrics(BaseModel):
 class AgentInfo(BaseModel):
     key: str
     title: str
-    department: str
+    stage: str = ""
     mission: str
     models_used: list[str] = Field(default_factory=list)
 

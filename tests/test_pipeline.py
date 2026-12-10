@@ -15,7 +15,7 @@ import pytest
 from resurge.config import Settings
 from resurge.llm import LLMGateway, LLMResponse
 from resurge.llm.registry import Registry
-from resurge.schemas import Depth, Page, ResearchBrief, SearchResult
+from resurge.schemas import Page, ResearchBrief, SearchResult
 
 COMPANIES = {
     "Atlas Docs": "atlasdocs.io",
@@ -97,12 +97,35 @@ async def fake_complete_json(self, *, role, system, user, schema, agent="", **kw
     fids = _ids("F", user)
     subs = _subjects(user)
     data: dict
-    if name == "IntakeOutput":
+    if name in ("IntakeOutput", "IntakeStep"):
         data = {"target_kind": "company", "target_description": "Nimbus Notes is a team note-taking app.",
                 "industry": "productivity software"}
-    elif name == "DiscoveryOutput":
-        data = {"competitors": [{"name": "Atlas Docs", "category": "direct", "rationale": "Same buyers", "evidence": ["R1"]},
-                                {"name": "Quill Workspace", "category": "direct", "rationale": "Docs+wiki", "evidence": ["R1"]}]}
+    elif name == "DiscoveryStep":
+        if "agent searched" not in user and "last step" not in user:  # one extra search, then the answer
+            data = {"thought": "Thin results; one more search.", "searches": ["nimbus notes agent searched"]}
+        else:
+            data = {"competitors": [{"name": "Atlas Docs", "category": "direct", "rationale": "Same buyers", "evidence": ["R1"]},
+                                    {"name": "Quill Workspace", "category": "direct", "rationale": "Docs+wiki", "evidence": ["R1"]}]}
+    elif name == "AgentStep":  # a Research Agent: search every topic, read the results, extract, finish
+        step = int(re.search(r"Step (\d+) of", user).group(1))
+        topics = re.findall(r"^- (\w+): .*?suggested searches: ([^;\n]+)", user, re.M)
+        if step == 1:
+            data = {"thought": "Search every topic.", "actions": [
+                {"tool": "search", "topic": t, "query": q} for t, q in topics[:5]]}
+        elif step == 2:
+            seen = re.findall(r"^(R\d+) \[(\w+)\]", user, re.M)
+            by_topic: dict = {}
+            for rid, t in seen:
+                by_topic.setdefault(t, []).append(rid)
+            data = {"thought": "Read the best results.", "actions": [
+                {"tool": "read", "topic": t, "results": ids[:2]} for t, ids in list(by_topic.items())[:5]]}
+        elif step == 3:
+            data = {"thought": "Extract.", "actions": [{"tool": "extract", "topics": re.findall(r"^- (\w+): ", user, re.M)}]}
+        else:
+            data = {"thought": "Done.", "actions": [{"tool": "finish"}]}
+    elif name == "FocusPlan":  # the Coordinator sends the first listed gap back
+        c, t = re.search(r"^- (.+?) \| (\w+)$", user, re.M).groups()
+        data = {"picks": [{"company": c, "topic": t, "why": "the reader needs it"}], "reason": "first gap"}
     elif name == "PlanOutput":
         data = {"dimensions": ["overview", "products_features", "pricing", "customer_sentiment"], "rationale": "test"}
     elif name == "ExtractionOutput":
@@ -166,11 +189,9 @@ async def fake_complete_json(self, *, role, system, user, schema, agent="", **kw
                                  {"text": "AI is table stakes", "so_what": "Ship AI search", "fact_ids": fids[1:2]}],
                 "top_threats": ["Bundling"], "top_opportunities": ["Mobile"]}
     elif name == "ReflectionOut":
-        data = {"lessons": [{"role": "researcher_product", "op": "add",
+        data = {"lessons": [{"role": "fact_extractor", "op": "add",
                              "lesson": "Copy quotes verbatim from the chunk; never cite an evidence id that was not provided.",
                              "because": "hallucinated $999 claim"}]}
-    elif name == "GapOutput":
-        data = {"followups": []}
     else:  # pragma: no cover
         raise AssertionError(f"unscripted schema {name}")
     obj = schema.model_validate(data)
@@ -194,10 +215,18 @@ def company(tmp_path, monkeypatch):
 
 
 async def test_full_engagement_offline(company, tmp_path):
-    brief = ResearchBrief(target="Nimbus Notes", depth=Depth.standard, max_competitors=2)
+    brief = ResearchBrief(target="Nimbus Notes", max_competitors=2)
     res = await company.run(brief, formats={"json", "html"})
     r = res.report
     assert [c.name for c in r.competitors] == ["Atlas Docs", "Quill Workspace"]
+    # both agents took their own steps: one more discovery search; per company: search, read, extract, finish
+    said = [(e["agent"], e["message"]) for e in company.storage.get_events(r.run_id)]
+    assert any(a == "Competitor Finder" and m.startswith("Searching again") for a, m in said)
+    agent = [m for a, m in said if a == "Research Agent"]
+    for name in ("Nimbus Notes", "Atlas Docs", "Quill Workspace"):  # one agent per company ran the whole loop
+        mine = [m.removeprefix(name + ": ") for m in agent if m.startswith(name + ":")]
+        assert any(m.startswith("searching:") for m in mine) and any(m.startswith("reading R") for m in mine)
+        assert any(m.startswith("extracting facts") for m in mine) and any("verified facts (" in m for m in mine)
     assert {p.name for p in r.profiles} == {"Atlas Docs", "Quill Workspace", "Nimbus Notes"}  # target baseline included
     assert r.metrics.facts_usable > 10
     # grounding guard: every hallucinated "$999" claim was rejected, none is usable
@@ -227,15 +256,15 @@ async def test_full_engagement_offline(company, tmp_path):
     # learning loop persisted
     st = company.storage
     assert st.score_history()[-1][0] == r.run_id
-    assert any(lesson["role"] == "researcher_product" for lesson in st.all_lessons())
+    assert any(lesson["role"] == "fact_extractor" for lesson in st.all_lessons())
     assert st.top_sources(5)
     # second run (fresh research): the learned playbook lesson is injected into the researcher's prompt
-    res2 = await company.run(ResearchBrief(target="Nimbus Notes", depth=Depth.quick, competitors=["Atlas Docs"]),
+    res2 = await company.run(ResearchBrief(target="Nimbus Notes", competitors=["Atlas Docs"]),
                              formats={"json"}, reuse_days=0)
     assert res2.report.metrics.facts_total > 0
-    assert any(lesson.role == "researcher_product" for lesson in res2.report.lessons_applied)
+    assert any(lesson.role == "fact_extractor" for lesson in res2.report.lessons_applied)
     # third run: verified facts are reused from the knowledge base and covered questions are skipped
-    res3 = await company.run(ResearchBrief(target="Nimbus Notes", depth=Depth.quick, competitors=["Atlas Docs"]),
+    res3 = await company.run(ResearchBrief(target="Nimbus Notes", competitors=["Atlas Docs"]),
                              formats={"json"}, reuse_days=3)
     reused = [f for f in res3.report.facts if "[reused" in (f.verification_notes or "")]
     assert reused and res3.report.metrics.llm_calls < res2.report.metrics.llm_calls
@@ -243,12 +272,11 @@ async def test_full_engagement_offline(company, tmp_path):
 
 async def test_an_interrupted_run_resumes_from_its_last_finished_step(company, monkeypatch):
     """A run stopped mid-way (server restart, deploy) continues from the saved step: nothing finished is redone."""
-    from resurge.agents.analysis import StrategyAnalyst
-    from resurge.agents.planning import ResearchPlanner
+    from resurge.agents.strategy_analyst import StrategyAnalyst
     from resurge.pipeline import graph
 
     calls = {"plan": 0, "market": 0}
-    real_plan, real_market = ResearchPlanner.plan, StrategyAnalyst.market
+    real_plan, real_market = graph.plan_research, StrategyAnalyst.market
     model_calls = []
 
     async def counted(self, *a, **k):
@@ -257,18 +285,18 @@ async def test_an_interrupted_run_resumes_from_its_last_finished_step(company, m
     monkeypatch.setattr(LLMGateway, "complete_json", counted)
     stopped = asyncio.Event()
 
-    async def plan(self):
+    def plan(ctx):
         calls["plan"] += 1
-        return await real_plan(self)
+        return real_plan(ctx)
 
     async def market_then_stop(self, *a, **k):
         calls["market"] += 1
         stopped.set()
         await asyncio.sleep(3600)  # the server stops while this step runs
 
-    monkeypatch.setattr(ResearchPlanner, "plan", plan)
+    monkeypatch.setattr(graph, "plan_research", plan)
     monkeypatch.setattr(StrategyAnalyst, "market", market_then_stop)
-    brief = ResearchBrief(target="Nimbus Notes", depth=Depth.quick, competitors=["Atlas Docs", "Quill Workspace"])
+    brief = ResearchBrief(target="Nimbus Notes", competitors=["Atlas Docs", "Quill Workspace"])
     task = asyncio.create_task(company.run(brief, run_id="run-resume", formats={"json"}, reuse_days=0))
     await stopped.wait()
     task.cancel()
@@ -310,7 +338,7 @@ async def test_qa_reviews_risks_and_battlecards_and_sends_weak_ones_back(company
                                                                       family="fake")
         return await fake_complete_json(self, *a, **k)
     monkeypatch.setattr(LLMGateway, "complete_json", strict_reviewer)
-    brief = ResearchBrief(target="Nimbus Notes", depth=Depth.standard, competitors=["Atlas Docs", "Quill Workspace"])
+    brief = ResearchBrief(target="Nimbus Notes", competitors=["Atlas Docs", "Quill Workspace"])
     r = (await company.run(brief, formats={"json"}, reuse_days=0)).report
     checks = [x for x in r.reviews if x.stage == "risks_battlecards"]
     assert [(x.attempt, x.verdict) for x in checks] == [(1, "revise"), (2, "pass")]
@@ -318,11 +346,11 @@ async def test_qa_reviews_risks_and_battlecards_and_sends_weak_ones_back(company
     assert len(prompts["risk"]) == 2 and "R-01 cites no fact for the price cut" in prompts["risk"][1]
     assert r.risks and r.battlecards
     events = [e["message"] for e in company.storage.get_events(r.run_id)]
-    assert any("Sent risks and battlecards back for revision" in m for m in events)
+    assert any(m.startswith("Next: rewrite the risks and battlecards") for m in events)
 
 
 async def test_quick_runs_review_risks_once_without_a_rewrite(company):
-    r = (await company.run(ResearchBrief(target="Nimbus Notes", depth=Depth.quick, competitors=["Atlas Docs"]),
+    r = (await company.run(ResearchBrief(target="Nimbus Notes", competitors=["Atlas Docs"]),
                            formats={"json"}, reuse_days=0)).report
     assert [x.attempt for x in r.reviews if x.stage == "risks_battlecards"] == [1]
 
@@ -341,7 +369,7 @@ async def test_a_readers_feedback_reaches_the_writers_but_not_the_report(company
         prompts.setdefault(name, k["user"])
         return await fake_complete_json(self, *a, **k)
     monkeypatch.setattr(LLMGateway, "complete_json", watching)
-    brief = ResearchBrief(target="Nimbus Notes", depth=Depth.quick, competitors=["Atlas Docs"], feedback_history=[
+    brief = ResearchBrief(target="Nimbus Notes", competitors=["Atlas Docs"], feedback_history=[
         PastFeedback(target="Quill", rating=-1, reasons=["too_generic"], comment="I wanted enterprise plans compared")])
     res = await company.run(brief, formats={"json"}, reuse_days=0)
     prefs = res.report.brief.preferences
@@ -361,7 +389,7 @@ async def test_an_unavailable_reviewer_means_not_reviewed_not_a_pass(company, mo
             raise NoModelAvailable("No model available for role 'reviewer'")
         return await fake_complete_json(self, *a, **k)
     monkeypatch.setattr(LLMGateway, "complete_json", no_reviewer)
-    brief = ResearchBrief(target="Nimbus Notes", depth=Depth.standard, competitors=["Atlas Docs"])
+    brief = ResearchBrief(target="Nimbus Notes", competitors=["Atlas Docs"])
     r = (await company.run(brief, formats={"json", "html"}, reuse_days=0)).report
     qa = [x for x in r.reviews if x.stage in ("analysis", "risks_battlecards")]
     assert [(x.stage, x.attempt, x.verdict) for x in qa] == [("analysis", 1, "skipped"), ("risks_battlecards", 1, "skipped")]
@@ -374,13 +402,34 @@ async def test_an_unavailable_reviewer_means_not_reviewed_not_a_pass(company, mo
         s["quality_n"] == 0 for s in company.storage.get_model_stats("strategy_analyst"))
 
 
+async def test_a_research_agent_with_no_free_model_follows_the_plan(company, monkeypatch):
+    """When no model can decide a Research Agent's step (free quotas used up), the agent runs the planned
+    searches and reads by code instead of stopping with nothing."""
+    from resurge.llm.gateway import NoModelAvailable
+
+    async def no_agent_model(self, *a, **k):
+        if k["schema"].__name__ == "AgentStep":
+            raise NoModelAvailable("No model available for role 'research_agent'")
+        return await fake_complete_json(self, *a, **k)
+    monkeypatch.setattr(LLMGateway, "complete_json", no_agent_model)
+    brief = ResearchBrief(target="Nimbus Notes", competitors=["Atlas Docs"])
+    r = (await company.run(brief, formats={"json"}, reuse_days=0)).report
+    said = [e["message"] for e in company.storage.get_events(r.run_id) if e["agent"] == "Research Agent"]
+    for name in ("Nimbus Notes", "Atlas Docs"):
+        mine = [m for m in said if m.startswith(name + ":")]
+        assert any("following the plan" in m for m in mine)
+        done = next(m for m in mine if "verified facts (" in m)
+        assert not done.startswith(f"{name}: 0 verified facts (0 searches")
+    assert {f.competitor for f in r.facts if f.status in ("supported", "partial")} >= {"Nimbus Notes", "Atlas Docs"}
+
+
 async def test_a_company_with_no_competitors_still_gets_a_report(company, monkeypatch):
-    """A first-of-its-kind business: the Market Scout says none were found, and the report covers the company alone."""
+    """A first-of-its-kind business: the Competitor Finder says none were found, and the report covers the company alone."""
     prompts: dict[str, str] = {}
 
     async def nobody_else(self, *, role, system, user, schema, validator=None, **kw):
         prompts[schema.__name__] = user
-        if schema.__name__ == "DiscoveryOutput":
+        if schema.__name__ == "DiscoveryStep":
             empty = schema.model_validate({"competitors": []})
             assert validator(empty)  # a bare empty list is still sent back
             obj = schema.model_validate({"competitors": [], "none_found": True, "reason": "Nothing similar in the results."})
@@ -391,7 +440,7 @@ async def test_a_company_with_no_competitors_still_gets_a_report(company, monkey
             return plan, LLMResponse(text="{}", model_id="fake/model", provider="fake", family="fake")
         return await fake_complete_json(self, role=role, system=system, user=user, schema=schema, **kw)
     monkeypatch.setattr(LLMGateway, "complete_json", nobody_else)
-    res = await company.run(ResearchBrief(target="Nimbus Notes", depth=Depth.quick),
+    res = await company.run(ResearchBrief(target="Nimbus Notes"),
                             formats={"json", "html", "pdf", "pptx"})
     r = res.report
     assert r.competitors == [] and [p.name for p in r.profiles] == ["Nimbus Notes"]
@@ -407,17 +456,162 @@ async def test_a_company_with_no_competitors_still_gets_a_report(company, monkey
     assert "No competitors were found, so this report covers Nimbus Notes on its own" in html
 
 
+async def test_a_bare_name_the_brief_writer_cant_place_asks_which_business(company, monkeypatch):
+    from resurge.pipeline.context import CompanyUnclear
+
+    async def two_of_them(self, *, role, system, user, schema, validator=None, **kw):
+        if schema.__name__ == "IntakeStep":
+            obj = schema.model_validate({"unclear": True, "choices": [
+                {"name": "Nimbus Notes", "website": "nimbusnotes.io", "description": "A note-taking app"},
+                {"name": "Nimbus Notes reviews", "website": "https://reviews.example.org/x", "description": "Reviews"}]})
+            assert not validator(obj)
+            return obj, LLMResponse(text="{}", model_id="fake/model", provider="fake", family="fake")
+        return await fake_complete_json(self, role=role, system=system, user=user, schema=schema, **kw)
+    monkeypatch.setattr(LLMGateway, "complete_json", two_of_them)
+    with pytest.raises(CompanyUnclear) as e:
+        await company.run(ResearchBrief(target="Nimbus Notes"), formats={"json"})
+    assert e.value.name == "Nimbus Notes"
+    assert [c["website"] for c in e.value.choices] == ["https://nimbusnotes.io", "https://example.org"]
+
+
+async def test_a_name_the_brief_writer_cant_place_at_all_asks_for_the_website(company, monkeypatch):
+    """No two real businesses found even after searching again: ask for the website instead of guessing or failing."""
+    from resurge.pipeline.context import CompanyUnclear
+
+    moves = []
+
+    async def lost(self, *, role, system, user, schema, validator=None, **kw):
+        if schema.__name__ == "IntakeStep":
+            moves.append(user)
+            obj = schema.model_validate({"unclear": True, "choices": [{"name": "Moon", "website": "nasa.gov"}]})
+            assert not validator(obj)
+            return obj, LLMResponse(text="{}", model_id="fake/model", provider="fake", family="fake")
+        return await fake_complete_json(self, role=role, system=system, user=user, schema=schema, **kw)
+    monkeypatch.setattr(LLMGateway, "complete_json", lost)
+    with pytest.raises(CompanyUnclear) as e:
+        await company.run(ResearchBrief(target="Nimbus Notes"), formats={"json"})
+    assert e.value.choices == [] and "could not tell" in str(e.value)
+    assert len(moves) == 2 and "Nimbus Notes company" in moves[1]  # it looked again, then had nothing new to try
+
+
+async def test_the_website_found_for_a_name_has_no_tracking_text(company, monkeypatch):
+    async def tracked(self, *, role, system, user, schema, validator=None, **kw):
+        if schema.__name__ == "IntakeStep":
+            obj = schema.model_validate({"target_description": "A note app.", "target_url": "https://nimbusnotes.io/?ps_xid=abc&gspk=1"})
+            return obj, LLMResponse(text="{}", model_id="fake/model", provider="fake", family="fake")
+        return await fake_complete_json(self, role=role, system=system, user=user, schema=schema, **kw)
+    monkeypatch.setattr(LLMGateway, "complete_json", tracked)
+    res = await company.run(ResearchBrief(target="Nimbus Notes", competitors=["Atlas Docs"]), formats={"json"})
+    assert res.report.brief.target_url == "https://nimbusnotes.io"
+
+
+async def test_the_brief_writer_searches_again_before_answering(company, monkeypatch):
+    seen: list[str] = []
+
+    async def look_again(self, *, role, system, user, schema, validator=None, **kw):
+        if schema.__name__ == "IntakeStep":
+            seen.append(user)
+            first = len(seen) == 1
+            obj = schema.model_validate({"thought": "Which Nimbus?", "searches": ["Nimbus Notes app"]} if first else
+                                        {"target_description": "Nimbus Notes is a team note-taking app.",
+                                         "industry": "productivity software"})
+            assert not validator(obj)
+            return obj, LLMResponse(text="{}", model_id="fake/model", provider="fake", family="fake")
+        return await fake_complete_json(self, role=role, system=system, user=user, schema=schema, **kw)
+    monkeypatch.setattr(LLMGateway, "complete_json", look_again)
+    res = await company.run(ResearchBrief(target="Nimbus Notes", competitors=["Atlas Docs"]), formats={"json"})
+    assert len(seen) == 2 and "Nimbus Notes app" in seen[1]
+    said = [(e["agent"], e["message"]) for e in company.storage.get_events(res.report.run_id)]
+    assert any(a == "Brief Writer" and m.startswith("Searching again: Nimbus Notes app") for a, m in said)
+    assert res.report.brief.industry == "productivity software"
+
+
 async def test_what_changed_is_measured_against_the_chosen_earlier_run(company):
-    first = await company.run(ResearchBrief(target="Nimbus Notes", depth=Depth.quick, competitors=["Atlas Docs"]),
+    first = await company.run(ResearchBrief(target="Nimbus Notes", competitors=["Atlas Docs"]),
                               formats={"json"})
     assert first.report.changes_since_last_run == []
     # "" = this person has no earlier report: someone else's run of the same company is not used
-    alone = await company.run(ResearchBrief(target="Nimbus Notes", depth=Depth.quick, competitors=["Atlas Docs"],
+    alone = await company.run(ResearchBrief(target="Nimbus Notes", competitors=["Atlas Docs"],
                                             compare_with=""), formats={"json"}, reuse_days=0)
     assert alone.report.changes_since_last_run == []
-    again = await company.run(ResearchBrief(target="Nimbus Notes", depth=Depth.quick,
+    again = await company.run(ResearchBrief(target="Nimbus Notes",
                                             competitors=["Atlas Docs", "Quill Workspace"],
                                             compare_with=first.report.run_id), formats={"json", "html"}, reuse_days=0)
     changes = again.report.changes_since_last_run
     assert any(c.startswith("Added: Quill Workspace") for c in changes)
     assert "What changed" in (again.out_dir / "report.html").read_text()
+
+
+async def test_a_weak_competitor_is_replaced_and_researched(company, monkeypatch):
+    """Groups are not a fixed sequence: a competitor with almost no facts is swapped, then researched."""
+    from resurge.agents.competitor_finder import CompetitorFinder
+    from resurge.pipeline import graph
+    from resurge.schemas import Competitor
+
+    real_discover = CompetitorFinder.discover
+
+    async def discover(self, n, exclude=frozenset()):
+        if exclude:
+            return [Competitor(name="Quill Workspace", website="https://quill.example", category="direct")]
+        return await real_discover(self, n, exclude)
+
+    real_weak = graph.Engagement.weak_competitors
+    monkeypatch.setattr(graph.Engagement, "weak_competitors",
+                        lambda self: ["Atlas Docs"] if not self.work.replaced else real_weak(self))
+    monkeypatch.setattr(CompetitorFinder, "discover", discover)
+    r = (await company.run(ResearchBrief(target="Nimbus Notes", max_competitors=1), formats={"json"}, reuse_days=0)).report
+    events = [(e["kind"], e["message"]) for e in company.storage.get_events(r.run_id)]
+    stages = [m for k, m in events if k == "stage"]
+    i = next(i for i, m in enumerate(stages) if "New competitor research" in m)
+    assert any("Competitor replacement" in m for m in stages[:i])
+    assert any("Competitor profiles" in m for m in stages[i:])  # the analysis came after the new research
+    assert any(m.startswith("Next: replace Atlas Docs") for _k, m in events)
+    assert "Quill Workspace" in {c.name for c in r.competitors} and "Atlas Docs" not in {c.name for c in r.competitors}
+    assert r.executive_summary.headline
+
+
+async def test_the_coordinator_sends_agents_back_for_the_gaps_that_matter(company, monkeypatch):
+    """After research, the Coordinator picks empty cells that matter to the reader; only those are researched again,
+    by an agent told why."""
+    from resurge.pipeline import graph
+
+    asked: list[str] = []
+    prompts: list[str] = []
+
+    async def coordinator(self, *a, **k):
+        if k["schema"].__name__ == "FocusPlan":
+            asked.append(k["user"])
+            return k["schema"].model_validate({"picks": [
+                {"company": "Atlas Docs", "topic": "pricing", "why": "the client asked about price"},
+                {"company": "Atlas Docs", "topic": "not_a_gap", "why": "x"}], "reason": "price matters"}), \
+                LLMResponse(text="{}", model_id="fake/c", provider="fake", family="fake")
+        if k["schema"].__name__ == "AgentStep":
+            prompts.append(k["user"])
+        return await fake_complete_json(self, *a, **k)
+
+    monkeypatch.setattr(graph.Engagement, "gaps", lambda self: [("Atlas Docs", "pricing"), ("Atlas Docs", "recent_news")])
+    monkeypatch.setattr(LLMGateway, "complete_json", coordinator)
+    brief = ResearchBrief(target="Nimbus Notes", competitors=["Atlas Docs"], questions=["How much does Atlas cost?"])
+    r = (await company.run(brief, formats={"json"}, reuse_days=0)).report
+    assert len(asked) == 1 and "How much does Atlas cost?" in asked[0] and "- Atlas Docs | pricing" in asked[0]
+    events = [(e["kind"], e["message"]) for e in company.storage.get_events(r.run_id)]
+    assert any(m.startswith("Next: research again: Atlas Docs pricing") for _k, m in events)
+    assert any(k == "stage" and "Focused research" in m for k, m in events)
+    focused = [p for p in prompts if "sent you back" in p]
+    assert focused and all("pricing: the client asked about price" in p for p in focused)
+    assert all("- recent_news:" not in p.split("Topics (verified facts so far):")[1].split("\n\n")[0] for p in focused)
+
+
+async def test_with_no_coordinator_model_the_gaps_go_in_plain_order(monkeypatch):
+    from types import SimpleNamespace
+
+    from resurge.agents.coordinator import Coordinator
+    from resurge.llm.gateway import NoModelAvailable
+
+    async def no_model(self, *a, **k):
+        raise NoModelAvailable("No model available for role 'coordinator'")
+    monkeypatch.setattr(Coordinator, "ask", no_model)
+    c = object.__new__(Coordinator)
+    c.ctx = SimpleNamespace(errors=[])
+    picks, reason = await c.focus("s", [("Nimbus Notes", "pricing"), ("Atlas Docs", "pricing")], 1)
+    assert picks == [("Nimbus Notes", "pricing", "")] and "default order" in reason and c.ctx.errors

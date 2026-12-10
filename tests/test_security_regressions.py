@@ -225,7 +225,7 @@ def test_parallel_submissions_cannot_exceed_the_daily_limits(make_client, monkey
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as c:
             await c.post("/api/signup", json={"email": "ana@example.com", "password": PW}, headers=ORIGIN)
-            rs = await asyncio.gather(*[c.post("/api/analyses", json={"company": f"Company {i}", "depth": "quick"},
+            rs = await asyncio.gather(*[c.post("/api/analyses", json={"company": f"Company {i}"},
                                                headers=ORIGIN) for i in range(10)])
         return [r.status_code for r in rs]
     codes = asyncio.run(go())
@@ -240,7 +240,7 @@ def test_deleting_the_account_does_not_reset_the_daily_limits(make_client):
         r = client.post("/api/account/delete", json={"password": PW, "confirm": "DELETE"}, headers=ORIGIN)
         assert r.status_code == 200
         signup(client)  # same person, new account
-        r = client.post("/api/analyses", json={"company": "Another Co", "depth": "quick"}, headers=ORIGIN)
+        r = client.post("/api/analyses", json={"company": "Another Co"}, headers=ORIGIN)
         assert r.status_code == 429
 
 
