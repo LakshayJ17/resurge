@@ -196,7 +196,7 @@ def test_ordinary_business_text_is_untouched():
 
 
 def test_guard_report_cleans_model_text_but_keeps_links_and_ids(monkeypatch):
-    monkeypatch.setenv("CEREBRAS_API_KEY", "live-secret-value-for-test")
+    monkeypatch.setenv("GROQ_API_KEY", "live-secret-value-for-test")
     r = make_sample_report()
     rec = r.recommendations[0]
     rec.first_step = ("Email sales@atlas.example with key live-secret-value-for-test. "

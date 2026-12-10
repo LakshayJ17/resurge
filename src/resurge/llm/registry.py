@@ -2,8 +2,7 @@
 
 Also performs *self-healing discovery*:
   * OpenRouter's public catalog is scanned for ``:free`` models (no key needed),
-    new ones are registered, vanished curated ones are disabled;
-  * a local Ollama daemon is probed and every pulled model is registered.
+    new ones are registered, vanished curated ones are disabled.
 """
 
 from __future__ import annotations
@@ -62,11 +61,8 @@ class ProviderSpec:
     rpm: int | None = None
     rpd: int | None = None
     headers: dict[str, str] = field(default_factory=dict)
-    local: bool = False
     discover_free_models: bool = False
-    discover_local_models: bool = False
     notes: str = ""
-    reachable: bool | None = None  # set by discovery for local providers
 
     def api_key(self) -> str | None:
         for var in self.api_key_env:
@@ -82,8 +78,6 @@ class ProviderSpec:
     def is_configured(self) -> bool:
         if any(not os.getenv(v) for v in self.requires_env):
             return False
-        if self.local:
-            return self.reachable is not False
         return self.api_key() is not None
 
 
@@ -167,8 +161,6 @@ class Registry:
     def active_providers(self, settings: Settings) -> list[ProviderSpec]:
         out = []
         for p in self.providers.values():
-            if settings.local_only and not p.local:
-                continue
             if settings.providers_allow and p.name not in settings.providers_allow:
                 continue
             if p.name in settings.providers_deny:
@@ -185,56 +177,18 @@ class Registry:
 
     # ------------------------------------------------------------ discovery
     async def discover(self, settings: Settings, http: httpx.AsyncClient | None = None, cache=None) -> dict[str, Any]:
-        """Probe local Ollama + OpenRouter free catalog. Never raises."""
+        """Scan OpenRouter's free catalog. Never raises."""
         report: dict[str, Any] = {}
         own = http is None
         http = http or httpx.AsyncClient(timeout=10)
         try:
             for p in self.providers.values():
-                if p.local and p.discover_local_models:
-                    report[p.name] = await self._discover_ollama(p, settings, http)
-                elif p.discover_free_models and p.api_key():
+                if p.discover_free_models and p.api_key():
                     report[p.name] = await self._discover_openrouter(p, http, cache)
         finally:
             if own:
                 await http.aclose()
         return report
-
-    async def _discover_ollama(self, p: ProviderSpec, settings: Settings, http: httpx.AsyncClient) -> dict:
-        base = settings.ollama_url.rstrip("/")
-        p.base_url = base + "/v1"
-        try:
-            r = await http.get(base + "/api/tags", timeout=2.5)
-            r.raise_for_status()
-            tags = r.json().get("models", [])
-        except Exception as e:  # noqa: BLE001 - discovery must never fail a run
-            p.reachable = False
-            return {"reachable": False, "error": type(e).__name__}
-        p.reachable = True
-        found = []
-        for t in tags:
-            name = t.get("name") or t.get("model")
-            if not name or "embed" in name:
-                continue
-            found.append(name)
-            mid = f"{p.name}/{name}"
-            if mid in self.models:
-                continue
-            size = str((t.get("details") or {}).get("parameter_size", ""))
-            try:
-                billions = float(size.lower().rstrip("b"))
-            except ValueError:
-                billions = 7.0
-            self.models[mid] = ModelSpec(
-                provider=p.name, name=name, family=guess_family(name),
-                tags={"local", "fallback", "fast", "extraction", "verifier", "writer", "analysis", "reasoning"},
-                quality=round(min(0.75, 0.42 + billions / 100), 2), context=32768, max_output=4096, discovered=True,
-            )
-        # registered-but-not-pulled local models are unusable
-        for mid, m in list(self.models.items()):
-            if m.provider == p.name and m.name not in found:
-                self.models.pop(mid)
-        return {"reachable": True, "models": found}
 
     async def _discover_openrouter(self, p: ProviderSpec, http: httpx.AsyncClient, cache=None) -> dict:
         catalog = None
@@ -293,7 +247,7 @@ class Registry:
                 "provider": p.name, "configured": p.is_configured(), "active": p.name in active,
                 "free": p.free, "trains_on_data": p.trains_on_data,
                 "models": sum(1 for m in self.models.values() if m.provider == p.name),
-                "key_env": " | ".join(p.api_key_env) or "(local)", "signup": p.signup, "notes": p.notes,
+                "key_env": " | ".join(p.api_key_env), "signup": p.signup, "notes": p.notes,
             })
         return rows
 

@@ -51,7 +51,6 @@ class Settings:
     reports_dir: Path | None = None
 
     # policy switches
-    local_only: bool = field(default_factory=lambda: _env_bool("RESURGE_LOCAL_ONLY", False))
     private_mode: bool = field(default_factory=lambda: _env_bool("RESURGE_PRIVATE", False))
     providers_allow: list[str] = field(default_factory=lambda: _env_list("RESURGE_PROVIDERS"))
     providers_deny: list[str] = field(default_factory=lambda: _env_list("RESURGE_PROVIDERS_DENY"))
@@ -60,7 +59,6 @@ class Settings:
     guardrails: str = field(default_factory=lambda: _env_choice("RESURGE_GUARDRAILS", ("on", "strict", "off"), "on"))
     max_wait_s: float = field(default_factory=lambda: float(os.getenv("RESURGE_MAX_RATE_WAIT_S", "25")))
     llm_timeout_s: float = field(default_factory=lambda: float(os.getenv("RESURGE_LLM_TIMEOUT_S", "180")))
-    ollama_url: str = field(default_factory=lambda: os.getenv("OLLAMA_BASE_URL", "http://localhost:11434"))
     # investor view (resurge.tools.markets): listings, SEC filings and financials of listed companies
     market_data: bool = field(default_factory=lambda: _env_bool("RESURGE_MARKET_DATA", True))
     # share price at report time, with a free Alpha Vantage key; the hosted app turns it off (personal-use licence)
@@ -85,7 +83,7 @@ class Settings:
         self.reports_dir.mkdir(parents=True, exist_ok=True)
 
 
-_OUR_PREFIXES = ("RESURGE_", "QDRANT_", "OLLAMA_", "GOOGLE_", "CLOUDFLARE_", "SLACK_", "DISCORD_")
+_OUR_PREFIXES = ("RESURGE_", "QDRANT_", "GOOGLE_", "SLACK_", "DISCORD_")
 
 
 def _drop_comment_values() -> None:

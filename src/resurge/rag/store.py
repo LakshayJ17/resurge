@@ -35,7 +35,7 @@ _INDEXED_FIELDS = ("run_id", "competitor", "kind")
 
 def backend_name(settings: Settings) -> str:
     mode = (os.getenv("RESURGE_QDRANT_MODE") or "auto").strip().lower()
-    if settings.local_only or mode == "local":
+    if mode == "local":
         return "qdrant-local"
     if mode == "cloud" or os.getenv("QDRANT_URL", "").strip():
         return "qdrant-cloud"

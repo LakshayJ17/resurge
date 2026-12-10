@@ -57,10 +57,8 @@ KIND_ICON = {"start": ">", "done": "✓", "warn": "!", "error": "✗", "review":
              "info": "-", "llm": "~"}
 
 
-def _settings(local: bool = False, private: bool = False, providers: str = "", no_cache: bool = False):
+def _settings(private: bool = False, providers: str = "", no_cache: bool = False):
     s = load_settings()
-    if local:
-        s.local_only = True
     if private:
         s.private_mode = True
     if providers:
@@ -124,7 +122,6 @@ def run(
     audience: str = typer.Option("executive team", help="Who reads the deliverables"),
     out: Optional[Path] = typer.Option(None, help="Output directory (default reports/<run_id>)"),
     formats: str = typer.Option("", help="Subset: charts,html,ask,pdf,pptx,json (default all)"),
-    local: bool = typer.Option(False, help="Use only local Ollama models (100% private, unlimited)"),
     private: bool = typer.Option(False, help="Exclude providers whose free tier may train on prompts"),
     providers: str = typer.Option("", help="Restrict to providers, e.g. 'groq,gemini'"),
     no_cache: bool = typer.Option(False, help="Bypass caches"),
@@ -135,7 +132,7 @@ def run(
     """Run a full research engagement."""
     from .pipeline.orchestrator import ResurgeCompany, new_run_id
 
-    s = _settings(local, private, providers, no_cache)
+    s = _settings(private, providers, no_cache)
     data: dict = {}
     if brief_file:
         import yaml
@@ -168,7 +165,6 @@ def run(
     target = brief.target
     company = ResurgeCompany(s)
     console.print(Panel.fit(f"[bold]Resurge[/bold] engagement: [cyan]{target}[/cyan]"
-                            + (", [green]local-only[/green]" if s.local_only else "")
                             + (", [green]private[/green]" if s.private_mode else ""), border_style="magenta"))
     if keep_awake and _keep_awake():
         console.print("[dim]Keeping the Mac awake while this run is active (lid-close still sleeps).[/dim]")
@@ -196,12 +192,12 @@ def run(
 
 @app.command()
 def resume(run_id: str, verbose: bool = typer.Option(False, "--verbose", "-v", help="Show every LLM call"),
-           local: bool = False, private: bool = False, providers: str = ""):
+           private: bool = False, providers: str = ""):
     """Continue a stopped run from its last finished step (finished searches and model calls are not repeated)."""
     from .pipeline import graph
     from .pipeline.orchestrator import ResurgeCompany
 
-    company = ResurgeCompany(_settings(local, private, providers))
+    company = ResurgeCompany(_settings(private, providers))
     row = company.storage.get_run(run_id)
     if not row or not asyncio.run(graph.has_checkpoint(company.checkpoint_db, run_id)):
         console.print(f"[red]No stopped run {run_id} to resume (finished and failed runs are not kept).[/red]")
@@ -267,11 +263,11 @@ def _site_target(target: str, url: str | None) -> dict:
 
 @app.command()
 def discover(target: str, industry: Optional[str] = None, n: int = typer.Option(6, "--max", "-n"),
-             local: bool = False, providers: str = ""):
+             providers: str = ""):
     """Identify the competitive set only (cheap)."""
     from .pipeline.orchestrator import ResurgeCompany
 
-    company = ResurgeCompany(_settings(local, providers=providers))
+    company = ResurgeCompany(_settings(providers=providers))
     comps = asyncio.run(company.discover_only(ResearchBrief(industry=industry, max_competitors=n,
                                                                             **_site_target(target, None)),
                                               on_event=_printer(False)))
@@ -288,13 +284,13 @@ def discover(target: str, industry: Optional[str] = None, n: int = typer.Option(
 
 @app.command()
 def doctor(ping: bool = typer.Option(False, help="Send a tiny test request to each model"),
-           local: bool = False, providers: str = ""):
+           providers: str = ""):
     """Check API keys, live model availability, today's quota usage and search backends."""
     from .llm import Registry
     from .llm.doctor import run_doctor
     from .storage import Storage
 
-    s = _settings(local, providers=providers)
+    s = _settings(providers=providers)
     s.ensure_dirs()
     st = Storage(s.db_path)
     reg = Registry.load(s.models_file)
@@ -326,7 +322,7 @@ def doctor(ping: bool = typer.Option(False, help="Send a tiny test request to ea
     active = [r for r in rows if str(r["status"]).startswith("ok")]
     if not active:
         console.print("[bold yellow]No LLM provider is ready.[/bold yellow] Run [cyan]resurge init[/cyan] and add at least "
-                      "one free key (Groq, Gemini or OpenRouter take ~1 minute), or start Ollama.")
+                      "one free key (Groq, Gemini or OpenRouter take ~1 minute).")
 
 
 @app.command()
@@ -609,12 +605,11 @@ def chat(run_id: Optional[str] = typer.Argument(None, help="Run to chat with (de
 
 @app.command()
 def watch(target: str, competitors: str = typer.Option("", "--competitors", "-c"),
-          interval_hours: float = typer.Option(0, help="Repeat every N hours (0 = run once and exit)"),
-          local: bool = False):
+          interval_hours: float = typer.Option(0, help="Repeat every N hours (0 = run once and exit)")):
     """Competitor monitoring: re-run and report what changed since the last engagement."""
     from .pipeline.orchestrator import ResurgeCompany
 
-    company = ResurgeCompany(_settings(local))
+    company = ResurgeCompany(_settings())
     _keep_awake()
     while True:
         brief = ResearchBrief(target=target, competitors=_split(competitors))
@@ -656,7 +651,7 @@ def init():
     for col in ("Provider", "Env var", "Free tier", "Get a key"):
         t.add_column(col, overflow="fold")
     for p in reg.providers.values():
-        t.add_row(p.name, " | ".join(p.api_key_env) or "(local)", p.notes, p.signup)
+        t.add_row(p.name, " | ".join(p.api_key_env), p.notes, p.signup)
     console.print(t)
     console.print("Search needs no keys (Parallel MCP, Hacker News, Wikipedia, GitHub).")
 

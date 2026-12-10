@@ -125,7 +125,7 @@ def models_view(registry, storage, settings, now: float | None = None) -> dict[s
     providers = []
     for p in registry.providers.values():
         used = [r for mid, r in stats.items() if mid.split("/", 1)[0] == p.name]
-        if not used and (p.name not in active or p.local):  # a local model nobody used isn't worth a row
+        if not used and p.name not in active:
             continue
         today = storage.get_usage(f"p:{p.name}", limiter.day(p))[0]
         providers.append({

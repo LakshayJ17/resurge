@@ -1,8 +1,8 @@
 # --------------------------------------------------------------------------- #
 # Resurge model registry - FREE tiers only (researched November 2026).
 #
-# Every provider below exposes an OpenAI-compatible /chat/completions endpoint,
-# so one lean client serves all of them. Limits are conservative defaults taken
+# Three free providers (Groq, Gemini, OpenRouter), each with an OpenAI-compatible
+# /chat/completions endpoint, so one lean client serves all of them. Limits are conservative defaults taken
 # from provider docs / community reports; the router ALSO learns live from
 # 429s and x-ratelimit headers, auto-disables models that 404/403, and
 # `resurge doctor` lists what your keys can really reach. Edit freely.
@@ -80,101 +80,32 @@ providers:
       - {id: "inclusionai/ling-3.2-flash:free", family: ling, tags: [fast, extraction], quality: 0.70, context: 1048576, max_output: 16384}
       - {id: "openrouter/free", family: auto, tags: [fallback], quality: 0.60, context: 200000, max_output: 8192}
 
-  mistral:
-    base_url: https://api.mistral.ai/v1
-    api_key_env: [MISTRAL_API_KEY]
-    signup: https://console.mistral.ai/api-keys
-    free: true
-    trains_on_data: true   # free plan inputs/outputs may be used for training
-    concurrency: 1
-    reset_tz: UTC
-    rpm: 60   # ~1 request/second on the free tier
-    notes: "Free plan with restrictive per-model limits; very generous monthly token pool."
-    models:
-      - {id: mistral-large-latest, family: mistral, tags: [writer, analysis, reasoning], quality: 0.84, context: 131072, max_output: 16384}
-      - {id: mistral-medium-latest, family: mistral, tags: [writer, analysis, extraction], quality: 0.82, context: 131072, max_output: 16384}
-      - {id: mistral-small-latest, family: mistral, tags: [extraction, fast, verifier], quality: 0.74, context: 131072, max_output: 16384}
-
-  nvidia:
-    base_url: https://integrate.api.nvidia.com/v1
-    api_key_env: [NVIDIA_API_KEY]
-    signup: https://build.nvidia.com
-    free: true
-    trains_on_data: false
-    concurrency: 2
-    reset_tz: UTC
-    rpm: 40   # account-wide, development use
-    notes: "Free developer access (~40 RPM). Model IDs are namespaced; run `resurge doctor` to list."
-    models:
-      - {id: openai/gpt-oss-120b, family: gpt-oss, tags: [reasoning, analysis, verifier], quality: 0.85, context: 131072, max_output: 32768}
-      - {id: meta/llama-3.3-70b-instruct, family: llama, tags: [verifier, writer], quality: 0.77, context: 131072, max_output: 8192}
-
-  cerebras:
-    base_url: https://api.cerebras.ai/v1
-    api_key_env: [CEREBRAS_API_KEY]
-    signup: https://cloud.cerebras.ai
-    free: trial     # $5 / 30-day trial credits as of 2026
-    trains_on_data: false
-    concurrency: 1
-    reset_tz: UTC
-    notes: "Trial credits only. Extremely fast."
-    models:
-      - {id: gpt-oss-120b, family: gpt-oss, tags: [reasoning, analysis, extraction], quality: 0.85, context: 131072, max_output: 32768, rpm: 5, tpm: 30000, tpd: 1000000}
-
-  cloudflare:
-    base_url: "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/ai/v1"
-    api_key_env: [CLOUDFLARE_API_TOKEN]
-    requires_env: [CLOUDFLARE_ACCOUNT_ID]
-    signup: https://dash.cloudflare.com/profile/api-tokens
-    free: true
-    trains_on_data: false
-    concurrency: 2
-    reset_tz: UTC
-    notes: "10K neurons/day free (~ a few hundred short calls)."
-    models:
-      - {id: "@cf/openai/gpt-oss-120b", family: gpt-oss, tags: [reasoning, analysis], quality: 0.84, context: 131072, max_output: 16384, rpd: 150}
-      - {id: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", family: llama, tags: [writer, verifier], quality: 0.76, context: 24000, max_output: 4096, rpd: 200}
-
-  ollama:
-    base_url: http://localhost:11434/v1
-    api_key_env: []
-    local: true
-    signup: https://ollama.com/download
-    free: true
-    trains_on_data: false
-    concurrency: 1
-    reset_tz: UTC
-    discover_local_models: true   # any model you `ollama pull` is auto-registered
-    notes: "Unlimited & private. Quality depends on the local model; always the last-resort fallback."
-    models:
-      - {id: "qwen2.5:7b", family: qwen, tags: [local, fallback, fast, extraction, verifier, writer, analysis, reasoning], quality: 0.50, context: 32768, max_output: 4096}
-
 # --------------------------------------------------------------------------- #
 # Role -> model routing. `prefer` is an ordered wish list (each department gets a
 # different first choice so the company uses many model families); `tags` widens
-# the pool; local/fallback models are appended automatically. Verification roles
+# the pool; fallback models are appended automatically. Verification roles
 # avoid the producer's model family (cross-model checking).
 # --------------------------------------------------------------------------- #
 roles:
   coordinator:         {prefer: [groq/openai/gpt-oss-120b, groq/qwen/qwen3.8-27b, gemini/gemini-3.5-flash-lite], tags: [reasoning], max_tokens: 600}
-  summary_writer:                 {prefer: [gemini/gemini-3.8-flash, openrouter/nvidia/nemotron-3-ultra-550b-a55b:free, groq/openai/gpt-oss-120b, mistral/mistral-large-latest], tags: [writer, reasoning], max_tokens: 3000}
+  summary_writer:                 {prefer: [gemini/gemini-3.8-flash, openrouter/nvidia/nemotron-3-ultra-550b-a55b:free, groq/openai/gpt-oss-120b], tags: [writer, reasoning], max_tokens: 3000}
   brief_writer:      {prefer: [groq/openai/gpt-oss-20b, gemini/gemini-3.1-flash-lite, gemini/gemma-4-26b-a4b-it], tags: [fast], max_tokens: 1200}
   competitor_finder:        {prefer: [groq/openai/gpt-oss-120b, gemini/gemini-3.5-flash-lite, groq/qwen/qwen3.8-27b], tags: [reasoning, analysis], max_tokens: 2500}
   research_agent:   {prefer: [groq/openai/gpt-oss-120b, groq/qwen/qwen3.8-27b, gemini/gemini-3.5-flash-lite], tags: [reasoning], max_tokens: 1500}
-  fact_extractor:      {prefer: [gemini/gemini-3.5-flash-lite, gemini/gemma-4-31b-it, groq/openai/gpt-oss-20b, mistral/mistral-small-latest], tags: [extraction], max_tokens: 3000}
+  fact_extractor:      {prefer: [gemini/gemini-3.5-flash-lite, gemini/gemma-4-31b-it, groq/openai/gpt-oss-20b], tags: [extraction], max_tokens: 3000}
   # Qwen first: a family no extractor uses, so cross-family checking keeps its first choice. Gemma has 1.5K RPD; OpenRouter's 50/day shared pool is a late fallback.
-  fact_checker:        {prefer: [groq/qwen/qwen3.8-27b, gemini/gemma-4-31b-it, nvidia/openai/gpt-oss-120b, openrouter/nvidia/nemotron-3-ultra-550b-a55b:free, mistral/mistral-small-latest], tags: [verifier], max_tokens: 2500, cross_family: true}
+  fact_checker:        {prefer: [groq/qwen/qwen3.8-27b, gemini/gemma-4-31b-it, openrouter/nvidia/nemotron-3-ultra-550b-a55b:free], tags: [verifier], max_tokens: 2500, cross_family: true}
   reviewer:         {prefer: [openrouter/nvidia/nemotron-3-ultra-550b-a55b:free, groq/openai/gpt-oss-120b, gemini/gemini-3.6-flash], tags: [verifier, reasoning], max_tokens: 2000, cross_family: true}
-  company_profiler:      {prefer: [gemini/gemini-3.5-flash-lite, groq/openai/gpt-oss-120b, mistral/mistral-medium-latest], tags: [analysis], max_tokens: 4000}
+  company_profiler:      {prefer: [gemini/gemini-3.5-flash-lite, groq/openai/gpt-oss-120b], tags: [analysis], max_tokens: 4000}
   strategy_analyst:    {prefer: [groq/openai/gpt-oss-120b, gemini/gemini-3.6-flash, openrouter/nvidia/nemotron-3-ultra-550b-a55b:free, groq/qwen/qwen3.8-27b], tags: [analysis, reasoning], max_tokens: 4000}
   risk_analyst:        {prefer: [openrouter/nvidia/nemotron-3-ultra-550b-a55b:free, groq/qwen/qwen3.8-27b, groq/openai/gpt-oss-120b, gemini/gemini-3.5-flash-lite], tags: [reasoning], max_tokens: 3000}
-  battlecard_writer:       {prefer: [mistral/mistral-medium-latest, gemini/gemini-3.6-flash, groq/openai/gpt-oss-120b, gemini/gemini-3.5-flash-lite], tags: [writer], max_tokens: 3500}
+  battlecard_writer:       {prefer: [gemini/gemini-3.6-flash, groq/openai/gpt-oss-120b, gemini/gemini-3.5-flash-lite], tags: [writer], max_tokens: 3500}
   run_reviewer:           {prefer: [groq/openai/gpt-oss-120b, openrouter/nvidia/nemotron-3-ultra-550b-a55b:free, gemini/gemini-3.5-flash-lite], tags: [reasoning], max_tokens: 2500}
   security_screener:      {prefer: [groq/meta-llama/llama-prompt-guard-2-86m], tags: [guard], max_tokens: 8, fallback: false}
   # Input guardrails: policy check of what people type (gpt-oss-safeguard first; small general models apply the same policy when it is busy)
-  guardrail:           {prefer: [groq/openai/gpt-oss-safeguard-20b, groq/openai/gpt-oss-20b, gemini/gemini-3.5-flash-lite, groq/qwen/qwen3.8-27b, gemini/gemini-3.1-flash-lite, cerebras/gpt-oss-120b, mistral/mistral-small-latest, gemini/gemma-4-26b-a4b-it, groq/openai/gpt-oss-120b], tags: [guardrail], max_tokens: 800, fallback: false}
+  guardrail:           {prefer: [groq/openai/gpt-oss-safeguard-20b, groq/openai/gpt-oss-20b, gemini/gemini-3.5-flash-lite, groq/qwen/qwen3.8-27b, gemini/gemini-3.1-flash-lite, gemini/gemma-4-26b-a4b-it, groq/openai/gpt-oss-120b], tags: [guardrail], max_tokens: 800, fallback: false}
   # RAG chat over finished runs (resurge chat / web app): fast, strong, generous daily quota
-  rag_answerer:        {prefer: [groq/openai/gpt-oss-120b, gemini/gemini-3.5-flash-lite, nvidia/openai/gpt-oss-120b, gemini/gemma-4-31b-it, mistral/mistral-medium-latest], tags: [writer, analysis], max_tokens: 1200}
+  rag_answerer:        {prefer: [groq/openai/gpt-oss-120b, gemini/gemini-3.5-flash-lite, gemini/gemma-4-31b-it], tags: [writer, analysis], max_tokens: 1200}
   # Non-reasoning models first: with max_tokens 200 a reasoning model can spend the budget thinking and return nothing.
   rag_condenser:       {prefer: [gemini/gemini-3.1-flash-lite, gemini/gemma-4-26b-a4b-it, groq/openai/gpt-oss-20b], tags: [fast], max_tokens: 200}
 

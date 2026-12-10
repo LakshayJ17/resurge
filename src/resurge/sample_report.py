@@ -56,9 +56,9 @@ WIKI = "https://encyclopedia.example.org"
 
 GROQ = "groq/llama-3.3-70b-versatile"
 GEMINI = "google/gemini-2.5-flash"
-CEREBRAS = "cerebras/qwen-3-235b-a22b"
+QWEN = "groq/qwen/qwen3.8-27b"
 DEEPSEEK = "openrouter/deepseek-chat-v3:free"
-MISTRAL = "mistral/mistral-small-latest"
+GEMMA = "gemini/gemma-4-31b-it"
 
 
 def _fid(key: str) -> str:
@@ -545,7 +545,7 @@ def _reviews() -> list[StageReview]:
                     issues=["2 facts still pending verification"], created_at=CREATED_AT),
         StageReview(stage="analysis", reviewer=qa, score=8.1, verdict="pass",
                     suggestions=["Back positioning scores with pricing facts"], created_at=CREATED_AT),
-        StageReview(stage="risk", reviewer=f"risk_analyst@{CEREBRAS}", score=7.9, verdict="pass",
+        StageReview(stage="risk", reviewer=f"risk_analyst@{QWEN}", score=7.9, verdict="pass",
                     created_at=CREATED_AT),
         StageReview(stage="reporting", reviewer=qa, score=8.6, verdict="pass", created_at=CREATED_AT),
     ]
@@ -555,7 +555,7 @@ def _org_chart() -> list[AgentInfo]:
     """The real org chart, with fictional model assignments."""
     from resurge.agents.org import ORG
 
-    pool = [GROQ, GEMINI, CEREBRAS, DEEPSEEK]
+    pool = [GROQ, GEMINI, QWEN, DEEPSEEK]
     return [AgentInfo(key=p.key, title=p.title, stage=p.stage, mission=p.mission,
                       models_used=[pool[i % len(pool)]] if p.role else ["deterministic (code)"])
             for i, p in enumerate(ORG.values())]
@@ -570,11 +570,11 @@ def _metrics(facts: list[Fact]) -> RunMetrics:
                    latency_ms_total=168 * 820, roles=["fact_extractor", "company_profiler", "summary_writer"]),
         ModelUsage(model_id=GEMINI, calls=121, failures=2, cache_hits=30, tokens_in=402_000, tokens_out=71_200,
                    latency_ms_total=121 * 640, roles=["fact_checker", "reviewer"]),
-        ModelUsage(model_id=CEREBRAS, calls=64, failures=1, cache_hits=14, tokens_in=171_000, tokens_out=25_800,
+        ModelUsage(model_id=QWEN, calls=64, failures=1, cache_hits=14, tokens_in=171_000, tokens_out=25_800,
                    latency_ms_total=64 * 410, roles=["strategy_analyst", "risk_analyst"]),
         ModelUsage(model_id=DEEPSEEK, calls=42, failures=2, cache_hits=8, tokens_in=77_000, tokens_out=14_100,
                    latency_ms_total=42 * 1900, roles=["battlecard_writer"]),
-        ModelUsage(model_id=MISTRAL, calls=17, failures=0, cache_hits=3, tokens_in=22_000, tokens_out=5_000,
+        ModelUsage(model_id=GEMMA, calls=17, failures=0, cache_hits=3, tokens_in=22_000, tokens_out=5_000,
                    latency_ms_total=17 * 700, roles=["research_agent"]),
     ]
     return RunMetrics(

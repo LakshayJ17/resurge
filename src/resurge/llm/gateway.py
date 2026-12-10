@@ -183,7 +183,7 @@ class LLMGateway:
         pool += [m.id for m in tagged]
         if rs.fallback:
             pool += [m.id for m in sorted(self.registry.models.values(), key=lambda m: -m.quality)
-                     if "fallback" in m.tags or self.registry.providers[m.provider].local]
+                     if "fallback" in m.tags]
         stats = {s["model_id"]: s for s in self.storage.get_model_stats(role)}
         now = time.time()
         seen: set[str] = set()
@@ -217,8 +217,6 @@ class LLMGateway:
                 score += 0.15 * (1 - pos / n_pref)
             if m.family in avoid_f:
                 score -= 0.35
-            if self.registry.providers[m.provider].local and not self.settings.local_only:
-                score -= 0.3
             if self.limiter.daily_remaining_fraction(m) < 0.15:
                 score -= 0.1
             scored.append((score, m))
@@ -273,7 +271,6 @@ class LLMGateway:
                               attempts: list[str], patience: float, use_cache: bool, cache_key: str,
                               record_stats: bool) -> LLMResponse | None:
         for m in cands:
-            p = self.registry.providers[m.provider]
             eff_max = max_tokens
             if m.reasoning_effort or "reasoning" in m.tags:
                 eff_max = max_tokens + 2048  # reasoning tokens share the completion budget
@@ -340,8 +337,6 @@ class LLMGateway:
         use_json = json_mode and m.json_mode and health.get("json_mode") != 0
         use_system = m.system_prompt and health.get("system_prompt") != 0
         msgs = messages if use_system else _fold_system(messages)
-        if p.local:
-            return await self._call_ollama(m, msgs, use_json, temperature, max_tokens, est_in)
         payload: dict[str, Any] = {"model": m.name, "messages": msgs, "temperature": temperature, "max_tokens": max_tokens}
         if use_json:
             payload["response_format"] = {"type": "json_object"}
@@ -381,35 +376,6 @@ class LLMGateway:
         tout = int(usage.get("completion_tokens") or estimate_tokens(text))
         self._learn_headers(m, r.headers)
         return text, tin, tout, reasoning
-
-    async def _call_ollama(self, m: ModelSpec, msgs: list[dict], use_json: bool, temperature: float,
-                           max_tokens: int, est_in: int) -> tuple[str, int, int, str | None]:
-        import os
-
-        num_ctx = int(os.getenv("OLLAMA_NUM_CTX", "16384"))
-        if est_in + min(max_tokens, 2048) > num_ctx:
-            raise _CallError("context", f"prompt {est_in} tok exceeds local num_ctx {num_ctx}")
-        base = self.settings.ollama_url.rstrip("/")
-        payload: dict[str, Any] = {
-            "model": m.name, "messages": msgs, "stream": False, "keep_alive": "15m",
-            "options": {"temperature": temperature, "num_ctx": num_ctx, "num_predict": min(max_tokens, 4096)},
-        }
-        if use_json:
-            payload["format"] = "json"
-        try:
-            r = await self.http.post(f"{base}/api/chat", json=payload, timeout=httpx.Timeout(900, connect=5))
-        except httpx.ConnectError as e:
-            self.registry.providers[m.provider].reachable = False
-            raise _CallError("auth", "ollama not reachable") from e
-        except (httpx.TimeoutException, httpx.TransportError) as e:
-            raise _CallError("transient", type(e).__name__) from e
-        if r.status_code != 200:
-            raise self._classify(r.status_code, r.text, r.headers, payload)
-        data = r.json()
-        text = strip_reasoning((data.get("message") or {}).get("content") or "")
-        if not text:
-            raise _CallError("empty", "empty local response")
-        return text, int(data.get("prompt_eval_count") or est_in), int(data.get("eval_count") or estimate_tokens(text)), None
 
     # ------------------------------------------------------- error policy
     def _classify(self, status: int, body: str, headers: httpx.Headers, payload: dict) -> _CallError:
