@@ -138,7 +138,7 @@ export default function Landing() {
       </header>
 
       <ul className="ed-stats" aria-label="At a glance" data-reveal>
-        <li><b>4</b>AI agents</li>
+        <li><b>3</b>AI agents</li>
         <li><b>2</b>checks per fact</li>
         <li><b>$0</b>to run</li>
         <li><b>20 min</b>for a report</li>

@@ -15,7 +15,7 @@ const STEPS: Step[] = [
   { title: "Extract facts", lines: ["An AI extractor pulls out", "facts, each with the exact", "sentence it came from"],
     text: "An AI extractor pulls out facts, each kept with the exact sentence it came from." },
   { title: "Check every fact", lines: ["The quote must match the", "page, then an AI model from", "another family verifies it"],
-    text: "The quote must match the page, then an AI model from a different family verifies the claim. A coordinator agent then sends researchers back for the gaps that matter most to you." },
+    text: "The quote must match the page, then an AI model from a different family verifies the claim. Then the agents go back once for the gaps that matter most to you." },
   { title: "Analyse and review", lines: ["Positioning, pricing and", "battlecards; a reviewer", "scores every draft"],
     text: "Positioning, pricing comparisons and battlecards. A reviewer scores each draft, and a weak one gets one rewrite." },
   { title: "Your report", lines: ["A full report page, a PDF", "and a slide deck, plus", "answers with sources"],
