@@ -49,3 +49,9 @@ packages = ["src/resurge"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
+filterwarnings = [
+  # LangSmith 0.16.7 calls this deprecated helper when registering its decorators on Python 3.14.
+  '''ignore:^'asyncio\.iscoroutinefunction' is deprecated:DeprecationWarning:^langsmith\._internal\._beta_decorator$''',
+  # Trafilatura probes for SOCKS support at import time. Resurge uses its HTML extraction functions.
+  '''ignore:^SOCKS support in urllib3 requires the installation of optional dependencies:urllib3.exceptions.DependencyWarning:^urllib3\.contrib\.socks$''',
+]
