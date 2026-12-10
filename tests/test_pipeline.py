@@ -98,15 +98,15 @@ async def fake_complete_json(self, *, role, system, user, schema, agent="", **kw
     subs = _subjects(user)
     data: dict
     if name == "IntakeStep" and "No searches yet" in user:  # the Brief Writer's first move is its own search
-        data = {"thought": "Search the name.", "searches": [re.search(r"- target: (.+)", user).group(1)]}
+        data = {"thought": "Search the name.", "actions": [{"tool": "search", "query": re.search(r"- target: (.+)", user).group(1)}]}
     elif name in ("IntakeOutput", "IntakeStep"):
         data = {"target_kind": "company", "target_description": "Nimbus Notes is a team note-taking app.",
                 "industry": "productivity software"}
     elif name == "DiscoveryStep" and "No searches yet" in user:  # the Competitor Finder's own first searches
-        data = {"thought": "Look for rivals.", "searches": ["nimbus notes competitors", "nimbus notes alternatives"]}
+        data = {"thought": "Look for rivals.", "actions": [{"tool": "search", "query": q} for q in ("nimbus notes competitors", "nimbus notes alternatives")]}
     elif name == "DiscoveryStep":
         if "agent searched" not in user and "last step" not in user:  # one extra search, then the answer
-            data = {"thought": "Thin results; one more search.", "searches": ["nimbus notes agent searched"]}
+            data = {"thought": "Thin results; one more search.", "actions": [{"tool": "search", "query": "nimbus notes agent searched"}]}
         else:
             data = {"competitors": [{"name": "Atlas Docs", "category": "direct", "rationale": "Same buyers", "evidence": ["R1"]},
                                     {"name": "Quill Workspace", "category": "direct", "rationale": "Docs+wiki", "evidence": ["R1"]}]}
@@ -225,7 +225,7 @@ async def test_full_engagement_offline(company, tmp_path):
     assert [c.name for c in r.competitors] == ["Atlas Docs", "Quill Workspace"]
     # both agents took their own steps: one more discovery search; per company: search, read, extract, finish
     said = [(e["agent"], e["message"]) for e in company.storage.get_events(r.run_id)]
-    assert any(a == "Competitor Finder" and m.startswith("Searching again") for a, m in said)
+    assert sum(a == "Competitor Finder" and m.startswith("Searching: ") for a, m in said) == 3  # 2 first, 1 more
     agent = [m for a, m in said if a == "Research Agent"]
     for name in ("Nimbus Notes", "Atlas Docs", "Quill Workspace"):  # one agent per company ran the whole loop
         mine = [m.removeprefix(name + ": ") for m in agent if m.startswith(name + ":")]
@@ -516,7 +516,7 @@ async def test_the_brief_writer_searches_again_before_answering(company, monkeyp
         if schema.__name__ == "IntakeStep" and "No searches yet" not in user:
             seen.append(user)
             first = len(seen) == 1
-            obj = schema.model_validate({"thought": "Which Nimbus?", "searches": ["Nimbus Notes app"]} if first else
+            obj = schema.model_validate({"thought": "Which Nimbus?", "actions": [{"tool": "search", "query": "Nimbus Notes app"}]} if first else
                                         {"target_description": "Nimbus Notes is a team note-taking app.",
                                          "industry": "productivity software"})
             assert not validator(obj)
@@ -527,7 +527,7 @@ async def test_the_brief_writer_searches_again_before_answering(company, monkeyp
     assert len(seen) == 2 and "Nimbus Notes app" in seen[1] and "Searches tried: Nimbus Notes" in seen[0]
     said = [(e["agent"], e["message"]) for e in company.storage.get_events(res.report.run_id)]
     assert any(a == "Brief Writer" and m.startswith("Searching: Nimbus Notes") for a, m in said)  # its own first search
-    assert any(a == "Brief Writer" and m.startswith("Searching again: Nimbus Notes app") for a, m in said)
+    assert any(a == "Brief Writer" and m.startswith("Searching: Nimbus Notes app") for a, m in said)
     assert res.report.brief.industry == "productivity software"
 
 

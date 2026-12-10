@@ -19,6 +19,7 @@ from ..security import (
 from ..text import truncate
 from ..tools import domain_of
 from .base import (
+    ToolCall,
     Agent,
     client_block,
     jargon,
@@ -47,11 +48,15 @@ class Choice(LLMModel):
     description: str = ""
 
 
+class IntakeCall(ToolCall):
+    query: str = ""  # for search
+    result: str = ""  # for read_page: a result ID such as R3
+
+
 class IntakeStep(IntakeOutput):
-    """One step of the Brief Writer when only a name was given: search, open a page, ask, or answer."""
+    """One step of the Brief Writer when only a name was given: tools to call, or the answer (or a question)."""
     thought: str = ""
-    searches: list[str] = []  # up to 2 queries
-    read: str = ""  # a result ID (e.g. R3) whose page to open, such as a likely homepage
+    actions: list[IntakeCall] = []
     unclear: bool = False  # several different businesses go by this name and nothing says which is meant
     choices: list[Choice] = []  # with unclear: 2-3 of them, each with its website from the results
 
@@ -61,12 +66,13 @@ ANSWER = ("Give the business's own name exactly as its homepage or the results w
           "Classify the target: a company, a single product, or a whole market/category. Describe it in 1-2 factual "
           "sentences, give its industry, its official website ONLY if it appears in the results, its main customer "
           "segments, and up to 4 research focus suggestions for a competitive analysis.")
-WHICH_ONE = """Only a name was given, so first make sure which business it is. Your tools: `searches` (up to 2 web
-queries; you start with none, so your first move is a search) and `read` (open one result's page).
+WHICH_ONE = """Only a name was given, so first make sure which business it is. Your tools, called through `actions`:
+{"tool": "search", "query": "<2-8 words>"} (web search; up to 2 per step) and {"tool": "read_page", "result": "R3"}
+(open one result's page). You start with no results, so your first step is a search. To answer, call no tool.
 - One business clearly matches (the only one, or by far the best known with exactly this name, or the only one that
   fits the client's industry, notes or questions): answer.
 - Unsure: search again (e.g. the name plus a product category, the name plus "company", or the name plus "official
-  site"), or open one result's page (its ID in `read`, e.g. a likely homepage) to see what it does.
+  site"), or open one result's page (read_page, e.g. a likely homepage) to see what it does.
 - Several DIFFERENT businesses are each commonly called exactly this name, none is clearly better known, and nothing
   in the request says which: set unclear=true and list 2-3 of them in `choices` (name, its website as it appears in
   the results, one short sentence on what it does). A choice is a company or product someone could want a
@@ -141,54 +147,58 @@ class BriefWriter(Agent):
                 f"- stated industry: {b.industry or 'unknown'}\n{client_block(b, notes=True)}\n\n")
 
     async def _identify(self, rules: str):
-        """The agent loop for a bare name: (answer, model response, every search result seen). The agent makes every
-        move, its first search included; code runs the searches and pages it asks for and checks what it answers."""
+        """The agent for a bare name, with two tools: search and read_page. Returns (answer, model response, every
+        search result seen); raises CompanyUnclear when it asks the person which business they meant."""
         ctx, b = self.ctx, self.ctx.brief
         tried: list[str] = []
         results: list[SearchResult] = []
         pages: dict[str, str] = {}  # domain -> what its page says (fenced, sanitised)
 
-        def check(o: IntakeStep, first: bool, last: bool) -> list[str]:
-            if first:
-                return [] if o.searches else ["no results yet: put 1-2 queries in `searches` first"]
-            if o.unclear or ((o.searches or o.read) and not last):
+        async def search(a: IntakeCall) -> str:
+            q = " ".join(a.query.split())[:100]
+            if not q or q in tried or not ctx.budget.can("searches"):
+                return f"search {q!r} skipped (repeated or no searches left)"
+            tried.append(q)
+            self.emit("info", f"Searching: {q}")
+            seen = {r.url for r in results}
+            new = [r for r in await safe_search(ctx, q, max_results=6) if r.url not in seen]
+            results.extend(new)
+            return f"search {q!r}: {len(new)} new results"
+
+        async def read_page(a: IntakeCall) -> str:
+            m = re.search(r"(\d+)", a.result or "")
+            if not (m and 0 < int(m.group(1)) <= len(results)):
+                return f"read_page {a.result!r} skipped: no such result"
+            url = results[int(m.group(1)) - 1].url
+            if domain_of(url) in pages:
+                return f"read_page: {domain_of(url)} already open"
+            self.emit("info", f"Reading {domain_of(url)}")
+            pages[domain_of(url)] = await self._homepage(url) or "(could not be read)"
+            return f"read_page {domain_of(url)}"
+
+        def prompt(n: int, last: bool) -> str:
+            return (self._request(b) + WHICH_ONE + "\n\n"
+                    + "".join(f"Page {d}:\n{t}\n\n" for d, t in pages.items())
+                    + (f"Searches tried: {'; '.join(tried)}\n" if tried else "No searches yet.\n")
+                    + ("This is your last step: answer now (or set unclear), no more tools.\n" if last else "")
+                    + (f"\nWeb results:\n{render_results(results) or '(none)'}\n\n" + ANSWER if tried else ""))
+
+        def check(o: IntakeStep, n: int, last: bool) -> list[str]:
+            if n == 1:
+                return [] if any(x.tool == "search" for x in o.actions) else ["no results yet: search first"]
+            if o.unclear or (o.actions and not last):
                 return []
             return [] if o.target_description.strip() else ["describe the business (target_description), or set "
                                                              "unclear=true with the choices"]
-        for step in range(1, INTAKE_STEPS + 1):
-            first = not tried
-            last = not first and (step == INTAKE_STEPS or not ctx.budget.can("searches", 2))
-            user = (self._request(b) + WHICH_ONE + "\n\n"
-                    + "".join(f"Page {d}:\n{t}\n\n" for d, t in pages.items())
-                    + (f"Searches tried: {'; '.join(tried)}\n" if tried else "No searches yet.\n")
-                    + ("This is your last step: answer now (or set unclear), no more searches or pages.\n" if last else "")
-                    + (f"\nWeb results:\n{render_results(results) or '(none)'}\n\n" + ANSWER if tried else ""))
-            out, resp = await self.ask(IntakeStep, user, rules=rules, temperature=0.1,
-                                       validator=lambda o, first=first, last=last: check(o, first, last))
-            if out.unclear and not first:  # the agent asks the person; choices must be real businesses from the results
-                choices = self._choices(out.choices, results)
-                self.emit("warn", f"'{b.target}' could mean " + (
-                    f"{len(choices)} different businesses: " + "; ".join(
-                        f"{c['name']} ({domain_of(c['website'])})" for c in choices)
-                    if choices else "several things, and the results don't say which business"), model=resp.signature)
-                raise CompanyUnclear(b.target, choices)
-            more = [q for q in (" ".join(x.split())[:100] for x in out.searches[:2]) if q and q not in tried]
-            rid = re.search(r"(\d+)", out.read or "")
-            url = results[int(rid.group(1)) - 1].url if rid and 0 < int(rid.group(1)) <= len(results) else ""
-            if not first and (last or not (more or (url and domain_of(url) not in pages))):
-                return out, resp, results
-            thought = f" ({truncate(clean_snippet(out.thought, 200), 160)})" if out.thought else ""
-            if more:
-                self.emit("info", f"{'Searching' if first else 'Searching again'}: {'; '.join(more)}{thought}",
-                          model=resp.signature)
-                seen = {r.url for r in results}
-                for q in more:
-                    tried.append(q)
-                    results += [r for r in await safe_search(ctx, q, max_results=6) if r.url not in seen]
-                    seen = {r.url for r in results}
-            if url and domain_of(url) not in pages:
-                self.emit("info", f"Reading {domain_of(url)}{'' if more else thought}", model=resp.signature)
-                pages[domain_of(url)] = await self._homepage(url) or "(could not be read)"
+        out, resp = await self.run_agent(step=IntakeStep, prompt=prompt, tools={"search": search, "read_page": read_page},
+                                         max_steps=INTAKE_STEPS, rules=rules, check=check, max_calls=3, temperature=0.1)
+        if out.unclear:  # the agent asks the person; choices must be real businesses from the results
+            choices = self._choices(out.choices, results)
+            self.emit("warn", f"'{b.target}' could mean " + (
+                f"{len(choices)} different businesses: " + "; ".join(
+                    f"{c['name']} ({domain_of(c['website'])})" for c in choices)
+                if choices else "several things, and the results don't say which business"), model=resp.signature)
+            raise CompanyUnclear(b.target, choices)
         return out, resp, results
 
     @staticmethod

@@ -40,7 +40,7 @@ from ..text import (
     truncate,
 )
 from ..tools import classify_source, domain_of, normalize_url
-from .base import Agent, safe_search
+from .base import ToolCall, Agent, safe_search
 from .fact_checker import FactChecker, _namesake
 from .fact_extractor import FactExtractor, SubjectWorkspace
 from .org import DIMENSIONS, TOPICS, match_dimension
@@ -224,8 +224,7 @@ MAX_READ = 4  # pages per read action
 SHOWN_RESULTS = 30  # unread results shown to the agent
 
 
-class AgentAction(LLMModel):
-    tool: str = ""  # search | read | extract | finish
+class AgentAction(ToolCall):  # tool: search | read | extract | finish
     topic: str = ""
     query: str = ""
     kind: str = ""  # for search: web | news | community | reference | code
@@ -365,7 +364,7 @@ class ResearchAgent(Agent):
                                                       make_nonce())) if unread else "Results you can read: none yet."
         who = "the client" if ctx.is_target(self.name) else f"a {self.subject.category} competitor of {ctx.brief.target}"
         dom = ctx.official_domains.get(self.name)
-        last = "This is your LAST step: extract what matters, or finish.\n" if step == sh.steps else ""
+        last = ("This is your LAST step: finish (what you read is extracted for you).\n" if step == sh.steps else "")
         asks = "".join(f"\n- ({q.dimension}) {clean_snippet(q.question, 200)}" for q in self.extra_questions)
         asks = f"\n\nThe client's own questions (answer them through the topic shown):{asks}" if asks else ""
         if self.focus:
@@ -470,7 +469,7 @@ class ResearchAgent(Agent):
                 notes.append(f"extract failed: {str(e)[:120]}")
         return "; ".join(notes)
 
-    def _check(self, step: AgentStep) -> list[str]:
+    def _check(self, step: AgentStep, n: int = 0, last: bool = False) -> list[str]:
         if not step.actions:
             return ["give at least one action (search, read, extract or finish)"]
         bad = [a.tool for a in step.actions if a.tool not in ("search", "read", "extract", "finish")]
@@ -480,58 +479,45 @@ class ResearchAgent(Agent):
         b, sh = self.ctx.budget, self.share
         return not b.can("llm_calls", 3) or (sh.used_searches >= sh.searches and sh.used_pages >= sh.pages)
 
+    # the agent's tools: plain functions it calls by name
+    async def tool_search(self, a: AgentAction) -> str:
+        topic = self._topic(a.topic)
+        if topic is None:
+            return f"search skipped: unknown topic {a.topic!r}"
+        self.say("info", f"searching: {clean_snippet(a.query, 100)} ({topic}"
+                 + (f", {a.kind}" if a.kind in SEARCH_KINDS[1:] else "") + ")")
+        return await self._search(topic, a.query, a.kind)
+
+    async def tool_read(self, a: AgentAction) -> str:
+        topic = self._topic(a.topic)
+        if topic is None:
+            return f"read skipped: unknown topic {a.topic!r}"
+        self.say("info", f"reading {', '.join(a.results[:MAX_READ])} ({topic})")
+        return await self._read(topic, a.results)
+
+    async def tool_extract(self, a: AgentAction) -> str:
+        topics = [t for t in dict.fromkeys(self._topic(x) for x in (a.topics or [a.topic])) if t]
+        self.say("info", f"extracting facts on {', '.join(topics)}")
+        return await self._extract(topics)
+
     async def run(self) -> None:
         if not self.questions:
             return
         self._seed_official()
         self.say("start", f"researching {len(self.questions)} topics in up to {self.share.steps} steps")
-        rules = RULES + "\n" + spotlight_rules("SEARCH_RESULTS")
-        failed = 0
-        for step in range(1, self.share.steps + 1):
-            if self._out_of_budget():
-                self.say("info", "stopping: its share of the budget is spent")
-                break
-            try:
-                out, resp = await self.ask(AgentStep, self._prompt(step), rules=rules, temperature=0.2,
-                                           validator=self._check, max_attempts=2)
-            except Exception as e:  # noqa: BLE001 - no model could decide: follow the plan for this step instead
-                if not failed:
-                    self.ctx.errors.append(f"research agent on {self.name}: {e}")
-                failed += 1
-                self.say("info", "no model free to decide; following the plan for this step")
-                note = await self._planned_step()
-                if note is None:
-                    break
-                self.history.append(f"Step {step} (planned, no model): {note}")
-                continue
-            thought = truncate(clean_snippet(out.thought, 300), 220)
-            if thought:
-                self.say("info", f"thinking: {thought}", model=resp.signature)
-            actions = out.actions[:MAX_ACTIONS]
-            if any(a.tool == "finish" for a in actions):
-                self.history.append(f"Step {step}: finish")
-                break
-            jobs, extract, notes = [], [], []
-            for a in actions:
-                if a.tool == "extract":
-                    extract += [t for t in (self._topic(x) for x in (a.topics or [a.topic])) if t]
-                    continue
-                topic = self._topic(a.topic)
-                if topic is None:
-                    notes.append(f"{a.tool} skipped: unknown topic {a.topic!r}")
-                elif a.tool == "search":
-                    self.say("info", f"searching: {clean_snippet(a.query, 100)} ({topic}"
-                             + (f", {a.kind}" if a.kind in SEARCH_KINDS[1:] else "") + ")")
-                    jobs.append(self._search(topic, a.query, a.kind))
-                else:
-                    self.say("info", f"reading {', '.join(a.results[:MAX_READ])} ({topic})")
-                    jobs.append(self._read(topic, a.results))
-            done = list(await asyncio.gather(*jobs, return_exceptions=True))
-            if extract:  # after this step's reads, so it sees them
-                self.say("info", f"extracting facts on {', '.join(dict.fromkeys(extract))}")
-                done.append(await self._extract(extract))
-            results = [f"failed: {str(r)[:120]}" if isinstance(r, Exception) else r for r in done]
-            self.history.append(f"Step {step}: " + "; ".join(notes + results))
+        failed = []
+
+        async def no_model(n: int, e: Exception) -> str | None:  # no model free: follow the plan for this step
+            if not failed:
+                self.ctx.errors.append(f"research agent on {self.name}: {e}")
+            failed.append(n)
+            self.say("info", "no model free to decide; following the plan for this step")
+            return await self._planned_step()
+        await self.run_agent(step=AgentStep, prompt=lambda n, last: self._prompt(n),
+                             tools={"search": self.tool_search, "read": self.tool_read, "extract": self.tool_extract},
+                             max_steps=self.share.steps, rules=RULES + "\n" + spotlight_rules("SEARCH_RESULTS"),
+                             check=self._check, max_calls=MAX_ACTIONS, after=("extract",), stop=self._out_of_budget,
+                             no_model=no_model)
         if self.unextracted:  # nothing the agent read is wasted
             self.history.append(await self._extract(sorted(self.unextracted)))
         verified = self.verified()

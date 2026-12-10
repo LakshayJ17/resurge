@@ -10,10 +10,9 @@ from ..schemas import (
     Competitor,
     SearchResult,
 )
-from ..security import clean_snippet, spotlight_rules
-from ..text import truncate
+from ..security import spotlight_rules
 from ..tools import domain_of
-from .base import Agent, name_tokens, plausible_official, render_results, safe_search
+from .base import ToolCall, Agent, name_tokens, plausible_official, render_results, safe_search
 from .org import NOT_COMPETITORS
 
 
@@ -32,10 +31,14 @@ class DiscoveryOutput(LLMModel):
     reason: str = ""
 
 
+class SearchCall(ToolCall):
+    query: str = ""
+
+
 class DiscoveryStep(DiscoveryOutput):
-    """One step of the Competitor Finder: searches, or the answer."""
+    """One step of the Competitor Finder: searches to run, or the answer."""
     thought: str = ""
-    searches: list[str] = []  # the first move: up to 4 queries; later up to 2; empty means this is the answer
+    actions: list[SearchCall] = []
 
 
 DISCOVERY_STEPS = 4  # decisions: the first searches, up to two more rounds, then the answer
@@ -64,16 +67,19 @@ class CompetitorFinder(Agent):
         seen: set[str] = set()
         tried: list[str] = []
 
-        async def search(qs: list[str]) -> int:
+        async def search(a: SearchCall) -> str:
+            q = " ".join(a.query.split())[:100]
+            if not q or q in tried or not ctx.budget.can("searches"):
+                return f"search {q!r} skipped (repeated or no searches left)"
+            tried.append(q)
+            self.emit("info", f"Searching: {q}")
             added = 0
-            for q in qs:
-                tried.append(q)
-                for r in await safe_search(ctx, q, max_results=8):
-                    if r.url not in seen and len(results) < 44:
-                        seen.add(r.url)
-                        results.append(r)
-                        added += 1
-            return added
+            for r in await safe_search(ctx, q, max_results=8):
+                if r.url not in seen and len(results) < 44:
+                    seen.add(r.url)
+                    results.append(r)
+                    added += 1
+            return f"search {q!r}: {added} new results"
         task = (
             f"Target: {b.target}{' (' + site + ')' if site else ''} - {b.target_description or ctx.target_kind}. "
             f"Industry: {b.industry or 'unknown'}. Region: {b.region}.\n\n"
@@ -87,11 +93,12 @@ class CompetitorFinder(Agent):
             f"If no company does the same job, list the closest substitutes: what {b.target}'s customers use today "
             "instead. Only if the results show neither a competitor nor a substitute, return no competitors, set "
             "none_found=true and give the reason in one sentence.\n\n"
-            f"Your tool is `searches`. You start with no results, so your first move is up to 4 searches; good ones "
-            f"here: {hint}. After that you may search again before you answer. If the results are thin, mostly about a namesake business, or show "
-            f"fewer than {n} real competitors, put up to 2 new queries in `searches` (2-8 words, different from those "
-            "tried: product category words, 'alternatives', 'vs', review sites) and leave `competitors` empty; you "
-            "will see the new results. Otherwise leave `searches` empty and answer. Start with a one-sentence `thought`."
+            'Your tool, called through `actions`: {"tool": "search", "query": "<2-8 words>"}, up to 4 per step. You '
+            f"start with no results, so your first step is searches; good ones here: {hint}. To answer, call no "
+            "tool. If the results are thin, mostly about a namesake business, or show "
+            f"fewer than {n} real competitors, search again (different words from those tried: product category "
+            "words, 'alternatives', 'vs', review sites) and leave `competitors` empty; you will see the new results. "
+            "Otherwise answer. Start with a one-sentence `thought`."
         )
         rules = ("Only real companies/products that appear in the results. Exclude review sites, media, marketplaces, "
                  f"directories and {b.target} itself.\n"
@@ -102,42 +109,24 @@ class CompetitorFinder(Agent):
                  + spotlight_rules("SEARCH_RESULTS"))
 
         # an empty list must be justified (none_found): rejecting it makes the gateway retry on another model
-        def check(o: DiscoveryStep, first: bool, last: bool) -> list[str]:
-            if first:
-                return [] if o.searches else ["no results yet: put up to 4 queries in `searches` first"]
-            if o.searches and not last:
+        def check(o: DiscoveryStep, n: int, last: bool) -> list[str]:
+            if n == 1:
+                return [] if o.actions else ["no results yet: search first"]
+            if o.actions and not last:
                 return []
             return [] if o.competitors or (o.none_found and o.reason.strip()) else [
                 ("no competitors listed: name the competing companies or substitutes that appear in the results, or "
                  "set none_found=true with a reason")]
-        force_answer = False
-        for step in range(1, DISCOVERY_STEPS + 1):
-            first = not tried
-            last = not first and (force_answer or step == DISCOVERY_STEPS or not ctx.budget.can("searches", 2))
-            user = (f"{task}\n\n" + (f"Searches tried: {'; '.join(tried)}\n" if tried else "No searches yet.\n")
+
+        def prompt(n: int, last: bool) -> str:
+            return (f"{task}\n\n" + (f"Searches tried: {'; '.join(tried)}\n" if tried else "No searches yet.\n")
                     + ("This is your last step: answer now, no more searches.\n" if last else "")
-                    + (f"\nSearch results:\n{render_results(results)}" if tried else ""))
-            out, resp = await self.ask(DiscoveryStep, user, rules=rules, temperature=0.2,
-                                       validator=lambda o, first=first, last=last: check(o, first, last))
-            if first:
-                qs = [q for q in dict.fromkeys(" ".join(x.split())[:100] for x in out.searches[:4]) if q]
-                self.emit("start", f"Searching: {'; '.join(qs)}", model=resp.signature)
-                if not await search(qs):
-                    self.emit("warn", f"No search results about competitors of {b.target}")  # a very new company
-                    return []
-                continue
-            if last or out.competitors or out.none_found:
-                break
-            more = [q for q in (" ".join(x.split())[:100] for x in out.searches[:2]) if q and q not in tried]
-            if not more:  # only repeats: nothing new to learn, so answer
-                force_answer = True
-                continue
-            self.emit("info", f"Searching again: {'; '.join(more)}"
-                              + (f" ({truncate(clean_snippet(out.thought, 200), 160)})" if out.thought else ""),
-                      model=resp.signature)
-            if not await search(more):
-                self.emit("info", "The new searches found nothing new")
-                force_answer = True
+                    + (f"\nSearch results:\n{render_results(results) or '(none)'}" if tried else ""))
+        out, resp = await self.run_agent(step=DiscoveryStep, prompt=prompt, tools={"search": search},
+                                         max_steps=DISCOVERY_STEPS, rules=rules, check=check, max_calls=4)
+        if not results:
+            self.emit("warn", f"No search results about competitors of {b.target}")  # a very new or niche company
+            return []
         if not out.competitors:
             self.emit("done", f"No competitors or substitutes found for {b.target}", model=resp.signature)
             return []
