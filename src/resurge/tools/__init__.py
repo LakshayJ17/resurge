@@ -1,8 +1,7 @@
 """Research tools: web/news/community/reference/code search, page fetching, source typing.
 
 Search uses sanctioned access paths only: Parallel's free hosted MCP, published
-APIs (Hacker News/Algolia, Wikipedia, GitHub). Unofficial sources (DDGS scraping, the Google
-News RSS feed) are off unless ``RESURGE_ALLOW_UNOFFICIAL_SEARCH=1``.
+APIs (Hacker News/Algolia, Wikipedia, GitHub).
 
 Page fetching is polite and compliant (see :mod:`resurge.tools.compliance`):
 honest ``ResurgeBot`` identity, robots.txt always honoured, per-host pacing,

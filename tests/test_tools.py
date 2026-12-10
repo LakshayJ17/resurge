@@ -43,7 +43,7 @@ from resurge.tools import (
     set_policy,
     user_agent,
 )
-from resurge.tools.compliance import HostGuard, RobotsChecker, get_robots, looks_like_challenge, looks_paywalled
+from resurge.tools.compliance import HostGuard, RobotsChecker, looks_like_challenge, looks_paywalled
 from resurge.tools.fetch import extract_html, looks_like_js_shell, render_hn_thread
 from resurge.tools.http import (
     HostThrottle,
@@ -62,9 +62,7 @@ from resurge.tools.mcp_bridge import (
     parse_text_results,
 )
 from resurge.tools.search import (
-    DDGSBackend,
     GitHubBackend,
-    GoogleNewsBackend,
     HackerNewsBackend,
     ParallelMCPBackend,
     WikipediaBackend,
@@ -78,7 +76,6 @@ from resurge.tools.search.base import (
     parse_region,
     strip_site_operators,
 )
-from resurge.tools.search.google_news import decode_google_news_url
 from resurge.tools.search.router import rrf_merge
 from resurge.tools.sources import canonical_key
 
@@ -96,9 +93,9 @@ def live(fn: Any) -> Any:
 
 
 KEY_ENV = ["TAVILY_API_KEY", "EXA_API_KEY", "SERPER_API_KEY", "BRAVE_API_KEY", "JINA_API_KEY", "SEARXNG_URL",
-           "GITHUB_TOKEN", "GH_TOKEN", "PARALLEL_API_KEY", "RESURGE_DISABLED_BACKENDS", "RESURGE_DDGS_BACKENDS",
-           "RESURGE_MCP_CONFIG", "RESURGE_ALLOW_UNOFFICIAL_SEARCH", "RESURGE_CONTACT", "RESURGE_EXTRA_NOFETCH_DOMAINS",
-           "DDGS_PROXY", "RESURGE_COMPLIANCE_CONFIG"]
+           "GITHUB_TOKEN", "GH_TOKEN", "PARALLEL_API_KEY", "RESURGE_DISABLED_BACKENDS",
+           "RESURGE_MCP_CONFIG", "RESURGE_CONTACT", "RESURGE_EXTRA_NOFETCH_DOMAINS",
+           "RESURGE_COMPLIANCE_CONFIG"]
 
 
 @pytest.fixture(autouse=True)
@@ -459,7 +456,7 @@ async def test_router_skips_cooling_backends_and_honours_explicit_list() -> None
 def test_router_routing_priority(clean_env: pytest.MonkeyPatch) -> None:
     router = SearchRouter()
     names = {k: [b.name for b in router.available_backends(k)] for k in ("web", "news", "community", "reference", "code")}
-    assert names == {  # sanctioned paths only: no ddgs, no Google News RSS
+    assert names == {
         "web": ["parallel_mcp"],
         "news": ["parallel_mcp"],
         "community": ["hackernews", "parallel_mcp"],
@@ -469,10 +466,7 @@ def test_router_routing_priority(clean_env: pytest.MonkeyPatch) -> None:
     extra = FakeBackend("extra", ["https://x.com"], kinds=("web", "news"))
     router = SearchRouter([extra, *default_backends()])
     assert [b.name for b in router.available_backends("web")] == ["parallel_mcp", "extra"]  # unlisted backends go last
-    clean_env.setenv("RESURGE_ALLOW_UNOFFICIAL_SEARCH", "1")
-    assert [b.name for b in router.available_backends("web")] == ["ddgs", "parallel_mcp", "extra"]
-    assert [b.name for b in router.available_backends("news")][:3] == ["google_news", "ddgs", "parallel_mcp"]
-    clean_env.setenv("RESURGE_DISABLED_BACKENDS", "ddgs, parallel_mcp")
+    clean_env.setenv("RESURGE_DISABLED_BACKENDS", "parallel_mcp")
     assert [b.name for b in router.available_backends("web")] == ["extra"]
 
 
@@ -566,16 +560,6 @@ GOOGLE_NEWS_RSS = f"""<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><
 </channel></rss>"""
 
 
-def test_parse_google_news_rss() -> None:
-    results = GoogleNewsBackend.parse_feed(GOOGLE_NEWS_RSS.encode())
-    assert results[0].title == "Notion AI Pricing 2026: Plans, Cost & Add-On Status"
-    assert results[0].url.startswith("https://news.google.com/rss/articles/CBMiT0FV")
-    assert results[0].snippet.startswith("Fello AI (felloai.com)") and results[0].published == "2026-11-10T08:00:00Z"
-    assert results[1].url == "https://www.techrepublic.com/article/clickup-vs-notion/"  # legacy id decoded offline
-    assert results[1].title == "ClickUp vs Notion (2026)"
-    assert decode_google_news_url("https://news.google.com/rss/articles/CBMiT0FVX3lxTFBZazlG?oc=5") is None
-    params = GoogleNewsBackend.build_params("Notion pricing", "w", "en-GB")
-    assert params == {"q": "Notion pricing when:7d", "hl": "en-GB", "gl": "GB", "ceid": "GB:en"}
 
 
 def test_parse_hackernews_wikipedia_github() -> None:
@@ -597,12 +581,7 @@ def test_parse_hackernews_wikipedia_github() -> None:
     assert "archived" in gh[1].snippet and "AGPL-3.0" in gh[1].snippet and gh[1].published == "2026-11-01T00:00:00Z"
 
 
-def test_parse_ddgs_and_parallel_payloads() -> None:
-    text = DDGSBackend.parse_results([{"title": "Zapier", "href": "https://zapier.com/blog/x", "body": "Best tools"}])
-    assert text[0].url == "https://zapier.com/blog/x" and text[0].snippet == "Best tools"
-    news = DDGSBackend.parse_results([{"date": "2026-11-12T18:58:08+00:00", "title": "T", "body": "B",
-                                       "url": "https://inc.com/a", "source": "Inc"}], "news")
-    assert news[0].snippet == "Inc: B" and news[0].published == "2026-11-12T18:58:08Z"
+def test_parse_parallel_payloads() -> None:
     structured = {"search_id": "search_1", "session_id": "s", "results": [
         {"url": "https://zapier.com/blog/best-notion-alternatives/", "title": "The 9 best Notion alternatives",
          "publish_date": None, "excerpts": ["Superhuman Docs for formulas", "Mem for AI notes"]},
@@ -911,22 +890,6 @@ async def test_tos_nofetch_list_config_and_env(tmp_path: Path, clean_env: pytest
     assert compliance_stats()["tos_skipped"] == 1
 
 
-async def test_unofficial_sources_are_opt_in(clean_env: pytest.MonkeyPatch) -> None:
-    ddgs, gnews = DDGSBackend(), GoogleNewsBackend()
-    assert not ddgs.available() and not gnews.available()
-    with pytest.raises(SearchError, match="RESURGE_ALLOW_UNOFFICIAL_SEARCH"):
-        await ddgs.search("notion")
-    assert [b.name for b in SearchRouter().available_backends("web")] == ["parallel_mcp"]
-    clean_env.setenv("RESURGE_ALLOW_UNOFFICIAL_SEARCH", "1")
-    assert ddgs.available() and gnews.available()
-    assert [b.name for b in SearchRouter().available_backends("web")] == ["ddgs", "parallel_mcp"]
-    clean_env.setenv("DDGS_PROXY", "socks5h://127.0.0.1:9150")
-    with pytest.raises(SearchError, match="proxy"):
-        await DDGSBackend(pace_s=0).search("notion")
-    # even opted in, the Google News feed honours robots.txt (which disallows /rss/ for generic bots)
-    get_robots().remember("https://news.google.com/", RobotsPolicy.parse("User-agent: *\nDisallow: /\nAllow: /$\n"))
-    with pytest.raises(SearchError, match="robots.txt"):
-        await GoogleNewsBackend(pace_s=0).search("notion", kind="news")
 
 
 async def test_user_agent_is_an_honest_bot_identity(clean_env: pytest.MonkeyPatch) -> None:
@@ -961,7 +924,6 @@ async def test_backend_pacing_and_host_single_flight(clean_env: pytest.MonkeyPat
     clean_env.setenv("GITHUB_TOKEN", "t")
     assert GitHubBackend().pacing_s() == 0.5
     assert ParallelMCPBackend().pacing_s() == HackerNewsBackend().pacing_s() == WikipediaBackend().pacing_s() == 1.0
-    assert GoogleNewsBackend().pacing_s() == DDGSBackend().pacing_s() == 2.0
     assert GitHubBackend(pace_s=0).pacing_s() == 0
     lane = FakeBackend("paced_lane")
     lane.min_interval_s = 0.05
@@ -1086,34 +1048,10 @@ async def test_fetcher_reads_hn_threads_via_api() -> None:
 # --------------------------------------------------------------------------- #
 # Live smoke tests (RESURGE_LIVE_TESTS=1)
 # --------------------------------------------------------------------------- #
-@live
-async def test_live_ddgs_text(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("RESURGE_ALLOW_UNOFFICIAL_SEARCH", "1")  # unofficial source: explicit opt-in
-    results = await DDGSBackend().search("Notion competitors", max_results=8)
-    if not results:
-        pytest.xfail("ddgs engines returned nothing (free scrapers are often soft-blocked)")
-    assert all(r.url.startswith("http") and r.backend == "ddgs" for r in results)
 
 
-@live
-async def test_live_ddgs_news(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("RESURGE_ALLOW_UNOFFICIAL_SEARCH", "1")
-    results = await DDGSBackend().search("Notion", kind="news", max_results=8, timelimit="m")
-    if not results:
-        pytest.xfail("ddgs news returned nothing")
-    assert all(r.kind == "news" for r in results) and any(r.published for r in results)
 
 
-@live
-async def test_live_google_news_honours_robots(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("RESURGE_ALLOW_UNOFFICIAL_SEARCH", "1")
-    if await get_robots().allowed(GoogleNewsBackend.BASE_URL):  # only if Google ever allows /rss/ for us
-        assert await GoogleNewsBackend().search("Notion pricing", kind="news", max_results=8)
-        return
-    with pytest.raises(SearchError, match="robots.txt"):
-        await GoogleNewsBackend().search("Notion pricing", kind="news", max_results=8)
-    page = await PageFetcher().fetch("https://news.google.com/rss/articles/CBMiT0FVX3lxTFBZazlG?oc=5")
-    assert page.error == "robots_disallowed"  # and no third party is used to get around it
 
 
 @live
@@ -1185,4 +1123,4 @@ async def test_live_router_end_to_end() -> None:
         assert results and all(x.score >= y.score for x, y in zip(results, results[1:]))
         assert len({canonical_key(r.url) for r in results}) == len(results)
     stats = router.stats()
-    assert stats["parallel_mcp"]["results"] > 0 and stats["ddgs"]["calls"] == stats["google_news"]["calls"] == 0
+    assert stats["parallel_mcp"]["results"] > 0

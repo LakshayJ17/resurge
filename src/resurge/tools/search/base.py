@@ -51,13 +51,8 @@ class SearchError(RuntimeError):
         self.retryable = retryable
 
 
-def unofficial_search_allowed() -> bool:
-    """Operator opt-in for unofficial sources (``RESURGE_ALLOW_UNOFFICIAL_SEARCH=1``)."""
-    return os.environ.get("RESURGE_ALLOW_UNOFFICIAL_SEARCH", "").strip().lower() in {"1", "true", "yes", "on"}
-
-
 def disabled_backends() -> set[str]:
-    """Backend names switched off via ``RESURGE_DISABLED_BACKENDS=ddgs,parallel_mcp``."""
+    """Backend names switched off via ``RESURGE_DISABLED_BACKENDS=github,parallel_mcp``."""
     raw = os.environ.get("RESURGE_DISABLED_BACKENDS", "")
     return {x.strip().lower() for x in raw.split(",") if x.strip()}
 
@@ -257,9 +252,6 @@ class SearchBackend(ABC):
     env_vars: list[str] = []
     tier: str = "free"  # premium | custom | free | specialty - used for routing order
     timeout_s: float = 25.0
-    #: True for sources not offered for automated use (scraped HTML endpoints, personal-use feeds).
-    #: They stay unavailable unless the operator sets ``RESURGE_ALLOW_UNOFFICIAL_SEARCH=1``.
-    unofficial: bool = False
     #: Minimum seconds between two calls to this backend (pacing, on top of 429 back-off).
     min_interval_s: float = 1.0
 
@@ -279,8 +271,6 @@ class SearchBackend(ABC):
     def available(self) -> bool:
         """Configured, allowed and not disabled (keys present when ``requires_key``)."""
         if self.name.lower() in disabled_backends():
-            return False
-        if self.unofficial and not unofficial_search_allowed():
             return False
         if self.requires_key:
             return all(os.environ.get(v, "").strip() for v in self.env_vars)
@@ -329,9 +319,6 @@ class SearchBackend(ABC):
         await throttle.wait(key)
 
     def _check(self, kind: str) -> None:
-        if self.unofficial and not unofficial_search_allowed():
-            raise SearchError("unofficial source disabled (set RESURGE_ALLOW_UNOFFICIAL_SEARCH=1 to opt in)",
-                              backend=self.name, retryable=False)
         if kind not in self.kinds:
             raise SearchError(f"kind {kind!r} not supported", backend=self.name, retryable=False)
         if self.cooling_down():

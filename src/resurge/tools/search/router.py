@@ -8,15 +8,12 @@ Fusion (k=60, written to ``SearchResult.score``) and de-duplicated by
 normalised URL. A single failing backend never raises; :class:`SearchError` is
 raised only when every attempted backend failed.
 
-Routing (anything else that supports the kind is appended). Unavailable
-backends are skipped - notably ``ddgs`` and ``google_news``, which are
-unofficial and need ``RESURGE_ALLOW_UNOFFICIAL_SEARCH=1``:
+Routing (anything else that supports the kind is appended):
 
-* web:       ddgs, parallel_mcp
-* news:      google_news, ddgs (news), parallel_mcp
-* community: hackernews, ddgs (``site:reddit.com``), parallel_mcp
-* reference: wikipedia, ddgs, parallel_mcp
-* code:      github, ddgs, parallel_mcp
+* web, news: parallel_mcp
+* community: hackernews, parallel_mcp
+* reference: wikipedia, parallel_mcp
+* code:      github, parallel_mcp
 """
 
 from __future__ import annotations
@@ -35,27 +32,24 @@ from .base import KINDS, SearchBackend, SearchError, normalize_timelimit
 log = logging.getLogger(__name__)
 
 ROUTES: dict[str, tuple[str, ...]] = {
-    "web": ("ddgs", "parallel_mcp"),
-    "news": ("google_news", "ddgs", "parallel_mcp"),
-    "community": ("hackernews", "ddgs", "parallel_mcp"),
-    "reference": ("wikipedia", "ddgs", "parallel_mcp"),
-    "code": ("github", "ddgs", "parallel_mcp"),
+    "web": ("parallel_mcp",),
+    "news": ("parallel_mcp",),
+    "community": ("hackernews", "parallel_mcp"),
+    "reference": ("wikipedia", "parallel_mcp"),
+    "code": ("github", "parallel_mcp"),
 }
 CACHE_NAMESPACE = "search"
 
 
 def default_backends() -> list[SearchBackend]:
     """Every built-in backend (all free and keyless)."""
-    from .ddgs_backend import DDGSBackend
     from .github import GitHubBackend
-    from .google_news import GoogleNewsBackend
     from .hackernews import HackerNewsBackend
     from .parallel_mcp import ParallelMCPBackend
     from .wikipedia import WikipediaBackend
 
     return [
-        DDGSBackend(), ParallelMCPBackend(),
-        GoogleNewsBackend(), HackerNewsBackend(), WikipediaBackend(), GitHubBackend(),
+        ParallelMCPBackend(), HackerNewsBackend(), WikipediaBackend(), GitHubBackend(),
     ]
 
 
@@ -66,7 +60,7 @@ def rrf_merge(result_lists: Sequence[Sequence[SearchResult]], k: int = 60) -> li
     1-based position after in-list de-duplication). Ties keep first-seen order,
     so earlier (higher-priority) lists win. The kept record takes the longest
     snippet and any missing title/date from its duplicates; ``backend`` lists
-    every contributor (``"ddgs+parallel_mcp"``).
+    every contributor (``"wikipedia+parallel_mcp"``).
     """
     fused: dict[str, SearchResult] = {}
     scores: dict[str, float] = {}

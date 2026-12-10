@@ -161,7 +161,7 @@ class SearchResult(BaseModel):
     title: str = ""
     url: str
     snippet: str = ""
-    backend: str = ""  # ddgs, parallel_mcp, google_news, hn, wikipedia, github ...
+    backend: str = ""  # parallel_mcp, hackernews, wikipedia, github
     kind: Literal["web", "news", "community", "reference", "code"] = "web"
     published: str | None = None
     rank: int = 0
