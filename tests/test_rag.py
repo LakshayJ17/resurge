@@ -384,22 +384,6 @@ async def test_rag_unavailable_when_deps_missing(env, monkeypatch):
 
 
 # --------------------------------------------------------------------------- #
-# interfaces
-# --------------------------------------------------------------------------- #
-@needs_qdrant
-def test_cli_index_command(env):
-    from typer.testing import CliRunner
-
-    from resurge.cli import app
-
-    r = make_sample_report()
-    register(env, r)
-    res = CliRunner().invoke(app, ["index", r.run_id])
-    assert res.exit_code == 0, res.output
-    assert str(len(build_chunks(r))) in res.output and "qdrant-local" in res.output
-
-
-# --------------------------------------------------------------------------- #
 # live (real fastembed model) - opt in
 # --------------------------------------------------------------------------- #
 @pytest.mark.skipif(not os.getenv("RESURGE_RAG_LIVE"), reason="set RESURGE_RAG_LIVE=1 (downloads ~70 MB once)")

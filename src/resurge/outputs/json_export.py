@@ -1,7 +1,7 @@
 """Machine-readable export: the full report as JSON.
 
 ``report.json`` round-trips through ``ResearchReport.model_validate_json``; it is
-what ``resurge publish`` re-renders from and what the chat index is built on.
+what the report files are rendered from and what the chat index is built on.
 """
 
 from __future__ import annotations

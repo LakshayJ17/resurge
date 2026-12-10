@@ -86,7 +86,7 @@ class ResurgeCompany:
         llm = LLMGateway(registry, self.storage, self.settings, events, budget, run_id)
         if not llm.has_models():
             await llm.aclose()
-            raise RuntimeError("No LLM provider is available. Add at least one free API key to .env (run `resurge init`; "
+            raise RuntimeError("No LLM provider is available. Add at least one free API key to .env (copy .env.example to .env; "
                                "Groq, Gemini and OpenRouter take a minute). Check with `resurge doctor`.")
         cache = self.storage if self.settings.use_cache else None
         ctx = RunContext(run_id=run_id, brief=brief, settings=self.settings, storage=self.storage, registry=registry,

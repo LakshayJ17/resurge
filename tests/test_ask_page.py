@@ -31,7 +31,7 @@ def test_ask_page_has_csp_and_only_the_hashed_script(tmp_path: Path) -> None:
     assert re.findall(r"<script\b[^>]*>(.*?)</script>", html, re.S) == [ASK_SCRIPT]
     assert f"'{ASK_HASH}'" in html and "connect-src 'self'" in html and "default-src 'none'" in html
     assert f'data-run="{report.run_id}"' in html and 'href="report.html"' in html
-    assert f"resurge chat {report.run_id}" in html and "resurge ui" not in html
+    assert "resurge chat" not in html and "resurge ui" not in html
 
 
 def test_ask_page_minimal_and_hostile_reports(tmp_path: Path) -> None:

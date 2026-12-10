@@ -1,4 +1,4 @@
-"""Deterministic, entirely fictional ``ResearchReport`` fixtures (tests and `resurge demo`).
+"""Deterministic, entirely fictional ``ResearchReport`` fixtures (tests and the sample report).
 
 Every company, product, number and URL below is invented: the target
 "Nimbus Notes" is compared against "Atlas Docs", "Quill Workspace" and

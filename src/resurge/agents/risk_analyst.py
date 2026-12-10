@@ -108,7 +108,7 @@ class RiskAnalyst(Agent):
             out.append(Risk(id="", category="research_quality", title=f"{len(stale)} facts may be outdated",
                             description="Facts dated two or more years ago (pricing, headcount and funding change fast).",
                             likelihood=3, impact=3, owner="Research", fact_ids=[f.id for f in stale[:8]],
-                            mitigation="Re-run `resurge watch` regularly; confirm prices on official pages before quoting."))
+                            mitigation="Re-run the analysis regularly; confirm prices on official pages before quoting."))
         conflicts = [n for n in ctx.notes if n.startswith("Conflict")]
         if conflicts:
             out.append(Risk(id="", category="research_quality", title=f"{len(conflicts)} conflicting data points",

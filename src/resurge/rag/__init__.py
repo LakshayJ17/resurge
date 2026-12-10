@@ -213,7 +213,7 @@ async def ask(settings: Settings, run_id: str, question: str, history: list | No
     hist = _clean_history(history)
     st = await asyncio.to_thread(status, settings, run_id)
     if st["backend"] == "unavailable":
-        raise RagUnavailable("The vector store is unavailable right now (see `resurge index` for details).")
+        raise RagUnavailable("The vector store is unavailable right now.")
     n_chunks = st["chunks"]
     if not st["indexed"]:
         report = await asyncio.to_thread(load_report, settings, run_id)  # RunNotFound -> caller (404)

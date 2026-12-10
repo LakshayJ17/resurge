@@ -12,7 +12,7 @@ tiers, so a report costs $0.
 resurge run "Notion" --competitors "Coda,ClickUp,Confluence"
 ```
 
-![A report produced by Resurge (from `resurge demo`; every company and number is fictional)](docs/images/report.png)
+![A report produced by Resurge (a sample; every company and number is fictional)](docs/images/report.png)
 
 ## Highlights
 
@@ -53,11 +53,10 @@ git clone https://github.com/LakshayJ17/resurge.git && cd resurge
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[web,rag]"
 
-resurge init                        # creates .env and lists where to get free API keys
+cp .env.example .env                # then add one free API key (see below)
 resurge doctor                      # checks your keys and search backends
-resurge demo                        # sample deliverables with fictional data, no keys needed
 resurge run "Linear"                # competitors are found automatically
-resurge chat                        # ask questions about the latest report
+resurge serve                       # the web app: reports, chat, sign-up
 ```
 
 **API keys.** One free key is enough to start: Groq, Gemini (Google AI Studio) or OpenRouter. All three add
@@ -138,7 +137,7 @@ out unless `RESURGE_SHOW_PRICES=1` says your data plan allows showing them to ot
 
 | Interface | Start it with | Use it to |
 |---|---|---|
-| Command line | `resurge run`, `resurge chat` | Run analyses and ask questions from the terminal |
+| Command line | `resurge run` | Run an analysis from the terminal |
 | Hosted web app | `resurge serve` | Let people sign up, type a company and get the report and chat, with nothing to install |
 
 ### Hosted web app
@@ -170,16 +169,10 @@ HTTPS through Caddy. On a fresh Ubuntu 24.04 server: run
 resurge run TARGET [-c a,b] [--focus pricing,AI] [-q "question"] [--private]
                    [--providers groq,gemini] [--reuse-days 3] [-v]
                                          # TARGET and competitors: names or websites such as fix-it.ai
-resurge discover TARGET                  # competitive set only
-resurge resume RUN_ID                    # continue a stopped run from its last finished step
-resurge chat [RUN_ID]                    # ask questions about a run
-resurge publish RUN_ID [--formats pdf]
 resurge doctor [--ping]                  # keys, live models, quota used today, search backends
-resurge models [--role fact_checker]
-resurge org | runs | learn | kb "pricing"
-resurge index [RUN_ID]                   # (re)build the chat index
-resurge purge [--knowledge --learning --history --reports]   # data retention
-resurge serve | init | demo | admin EMAIL | sample [RUN_ID]
+resurge serve                           # the web app
+resurge admin EMAIL                      # create the admin account (on the server)
+resurge sample [RUN_ID]                  # choose the sample report shown before sign-up
 ```
 
 ## Trust and safety
@@ -192,8 +185,8 @@ resurge serve | init | demo | admin EMAIL | sample [RUN_ID]
   budgets, so a hostile page can at most waste a few of their steps.
 - **Guardrails.** Requests and chat questions pass rules, Llama Prompt Guard 2 and a policy model with a written
   acceptable-use policy. Answers and reports are checked for prompt leaks, API keys and personal data.
-- **Privacy.** Email addresses and phone numbers are redacted before storage or model calls; `resurge purge` handles
-  retention. Reports use a strict Content-Security-Policy. Deleting an analysis or an account removes the reports,
+- **Privacy.** Email addresses and phone numbers are redacted before storage or model calls; caches expire by themselves.
+  Reports use a strict Content-Security-Policy. Deleting an analysis or an account removes the reports,
   chat and files; stopping a running analysis erases it. Share links are unguessable, not indexed and can be turned
   off.
 

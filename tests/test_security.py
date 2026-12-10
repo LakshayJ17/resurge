@@ -1380,13 +1380,11 @@ def test_prices_and_years_are_not_redacted_as_phone_numbers():
 
 
 def test_terminal_escapes_never_reach_the_chat_output():
-    from resurge.cli import _term_safe
     from resurge.rag.answer import _clean_text
 
     hostile = "Price [1]. \x1b]52;c;Y3VybA==\x07\x1b[8m hidden \x1b[0m \x1b]0;title\x07 [page](//evil.example/x)"
     cleaned = _clean_text(hostile)
     assert "\x1b" not in cleaned and "\x07" not in cleaned and "evil.example" not in cleaned
-    assert "\x1b" not in _term_safe("a\x1b[2Jb") and _term_safe("a\x1b[2Jb") == "a[2Jb"
 
 
 try:
