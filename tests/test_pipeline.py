@@ -97,9 +97,13 @@ async def fake_complete_json(self, *, role, system, user, schema, agent="", **kw
     fids = _ids("F", user)
     subs = _subjects(user)
     data: dict
-    if name in ("IntakeOutput", "IntakeStep"):
+    if name == "IntakeStep" and "No searches yet" in user:  # the Brief Writer's first move is its own search
+        data = {"thought": "Search the name.", "searches": [re.search(r"- target: (.+)", user).group(1)]}
+    elif name in ("IntakeOutput", "IntakeStep"):
         data = {"target_kind": "company", "target_description": "Nimbus Notes is a team note-taking app.",
                 "industry": "productivity software"}
+    elif name == "DiscoveryStep" and "No searches yet" in user:  # the Competitor Finder's own first searches
+        data = {"thought": "Look for rivals.", "searches": ["nimbus notes competitors", "nimbus notes alternatives"]}
     elif name == "DiscoveryStep":
         if "agent searched" not in user and "last step" not in user:  # one extra search, then the answer
             data = {"thought": "Thin results; one more search.", "searches": ["nimbus notes agent searched"]}
@@ -429,7 +433,7 @@ async def test_a_company_with_no_competitors_still_gets_a_report(company, monkey
 
     async def nobody_else(self, *, role, system, user, schema, validator=None, **kw):
         prompts[schema.__name__] = user
-        if schema.__name__ == "DiscoveryStep":
+        if schema.__name__ == "DiscoveryStep" and "No searches yet" not in user:
             empty = schema.model_validate({"competitors": []})
             assert validator(empty)  # a bare empty list is still sent back
             obj = schema.model_validate({"competitors": [], "none_found": True, "reason": "Nothing similar in the results."})
@@ -460,7 +464,7 @@ async def test_a_bare_name_the_brief_writer_cant_place_asks_which_business(compa
     from resurge.pipeline.context import CompanyUnclear
 
     async def two_of_them(self, *, role, system, user, schema, validator=None, **kw):
-        if schema.__name__ == "IntakeStep":
+        if schema.__name__ == "IntakeStep" and "No searches yet" not in user:
             obj = schema.model_validate({"unclear": True, "choices": [
                 {"name": "Nimbus Notes", "website": "nimbusnotes.io", "description": "A note-taking app"},
                 {"name": "Nimbus Notes reviews", "website": "https://reviews.example.org/x", "description": "Reviews"}]})
@@ -475,13 +479,13 @@ async def test_a_bare_name_the_brief_writer_cant_place_asks_which_business(compa
 
 
 async def test_a_name_the_brief_writer_cant_place_at_all_asks_for_the_website(company, monkeypatch):
-    """No two real businesses found even after searching again: ask for the website instead of guessing or failing."""
+    """No real business among the results: ask for the website instead of guessing or failing."""
     from resurge.pipeline.context import CompanyUnclear
 
     moves = []
 
     async def lost(self, *, role, system, user, schema, validator=None, **kw):
-        if schema.__name__ == "IntakeStep":
+        if schema.__name__ == "IntakeStep" and "No searches yet" not in user:
             moves.append(user)
             obj = schema.model_validate({"unclear": True, "choices": [{"name": "Moon", "website": "nasa.gov"}]})
             assert not validator(obj)
@@ -491,12 +495,12 @@ async def test_a_name_the_brief_writer_cant_place_at_all_asks_for_the_website(co
     with pytest.raises(CompanyUnclear) as e:
         await company.run(ResearchBrief(target="Nimbus Notes"), formats={"json"})
     assert e.value.choices == [] and "could not tell" in str(e.value)
-    assert len(moves) == 2 and "Nimbus Notes company" in moves[1]  # it looked again, then had nothing new to try
+    assert len(moves) == 1  # after its first search, the agent asked
 
 
 async def test_the_website_found_for_a_name_has_no_tracking_text(company, monkeypatch):
     async def tracked(self, *, role, system, user, schema, validator=None, **kw):
-        if schema.__name__ == "IntakeStep":
+        if schema.__name__ == "IntakeStep" and "No searches yet" not in user:
             obj = schema.model_validate({"target_description": "A note app.", "target_url": "https://nimbusnotes.io/?ps_xid=abc&gspk=1"})
             return obj, LLMResponse(text="{}", model_id="fake/model", provider="fake", family="fake")
         return await fake_complete_json(self, role=role, system=system, user=user, schema=schema, **kw)
@@ -509,7 +513,7 @@ async def test_the_brief_writer_searches_again_before_answering(company, monkeyp
     seen: list[str] = []
 
     async def look_again(self, *, role, system, user, schema, validator=None, **kw):
-        if schema.__name__ == "IntakeStep":
+        if schema.__name__ == "IntakeStep" and "No searches yet" not in user:
             seen.append(user)
             first = len(seen) == 1
             obj = schema.model_validate({"thought": "Which Nimbus?", "searches": ["Nimbus Notes app"]} if first else
@@ -520,8 +524,9 @@ async def test_the_brief_writer_searches_again_before_answering(company, monkeyp
         return await fake_complete_json(self, role=role, system=system, user=user, schema=schema, **kw)
     monkeypatch.setattr(LLMGateway, "complete_json", look_again)
     res = await company.run(ResearchBrief(target="Nimbus Notes", competitors=["Atlas Docs"]), formats={"json"})
-    assert len(seen) == 2 and "Nimbus Notes app" in seen[1]
+    assert len(seen) == 2 and "Nimbus Notes app" in seen[1] and "Searches tried: Nimbus Notes" in seen[0]
     said = [(e["agent"], e["message"]) for e in company.storage.get_events(res.report.run_id)]
+    assert any(a == "Brief Writer" and m.startswith("Searching: Nimbus Notes") for a, m in said)  # its own first search
     assert any(a == "Brief Writer" and m.startswith("Searching again: Nimbus Notes app") for a, m in said)
     assert res.report.brief.industry == "productivity software"
 

@@ -33,12 +33,12 @@ class DiscoveryOutput(LLMModel):
 
 
 class DiscoveryStep(DiscoveryOutput):
-    """One step of the Competitor Finder: more searches, or the answer."""
+    """One step of the Competitor Finder: searches, or the answer."""
     thought: str = ""
-    searches: list[str] = []  # up to 2 more queries; empty means this is the answer
+    searches: list[str] = []  # the first move: up to 4 queries; later up to 2; empty means this is the answer
 
 
-DISCOVERY_STEPS = 3  # decisions: up to two rounds of extra searches, then the answer
+DISCOVERY_STEPS = 4  # decisions: the first searches, up to two more rounds, then the answer
 
 
 def _clean_name(name: str) -> str:
@@ -55,18 +55,11 @@ class CompetitorFinder(Agent):
         year = date.today().year
         site = domain_of(b.target_url) if b.target_url else ""
         if ctx.target_kind == "market":
-            queries = [f"top {b.target} companies", f"best {b.target} tools {year}", f"{b.target} market leaders"]
-        elif site and b.industry:
-            # a stated website pins the company: the bare name finds a namesake's rivals
-            queries = [f"{b.target} {b.industry} competitors", f"{site} alternatives", f"{site} vs",
-                       f"{b.industry} companies like {b.target}"]
+            hint = f'"top {b.target} companies", "best {b.target} tools {year}", "{b.target} market leaders"'
         else:
-            queries = [f"{b.target} competitors", f"{b.target} alternatives {year}", f"{b.target} vs"]
-            if b.industry:
-                queries.append(f"{b.industry} companies like {b.target}")
-            if site:
-                queries.append(f"{site} alternatives")
-        self.emit("start", f"Scanning the market: {len(queries)} discovery searches")
+            hint = ", ".join(f'"{q}"' for q in (
+                f"{b.target} {b.industry or ''} competitors".replace("  ", " "), f"{site or b.target} alternatives",
+                f"{site or b.target} vs", *([f"{b.industry} companies like {b.target}"] if b.industry else [])))
         results: list[SearchResult] = []
         seen: set[str] = set()
         tried: list[str] = []
@@ -81,11 +74,6 @@ class CompetitorFinder(Agent):
                         results.append(r)
                         added += 1
             return added
-        await search(queries)
-        if not results:
-            # a very new or niche company
-            self.emit("warn", f"No search results about competitors of {b.target}")
-            return []
         task = (
             f"Target: {b.target}{' (' + site + ')' if site else ''} - {b.target_description or ctx.target_kind}. "
             f"Industry: {b.industry or 'unknown'}. Region: {b.region}.\n\n"
@@ -99,7 +87,8 @@ class CompetitorFinder(Agent):
             f"If no company does the same job, list the closest substitutes: what {b.target}'s customers use today "
             "instead. Only if the results show neither a competitor nor a substitute, return no competitors, set "
             "none_found=true and give the reason in one sentence.\n\n"
-            "You may search before you answer. If the results are thin, mostly about a namesake business, or show "
+            f"Your tool is `searches`. You start with no results, so your first move is up to 4 searches; good ones "
+            f"here: {hint}. After that you may search again before you answer. If the results are thin, mostly about a namesake business, or show "
             f"fewer than {n} real competitors, put up to 2 new queries in `searches` (2-8 words, different from those "
             "tried: product category words, 'alternatives', 'vs', review sites) and leave `competitors` empty; you "
             "will see the new results. Otherwise leave `searches` empty and answer. Start with a one-sentence `thought`."
@@ -113,7 +102,9 @@ class CompetitorFinder(Agent):
                  + spotlight_rules("SEARCH_RESULTS"))
 
         # an empty list must be justified (none_found): rejecting it makes the gateway retry on another model
-        def check(o: DiscoveryStep, last: bool) -> list[str]:
+        def check(o: DiscoveryStep, first: bool, last: bool) -> list[str]:
+            if first:
+                return [] if o.searches else ["no results yet: put up to 4 queries in `searches` first"]
             if o.searches and not last:
                 return []
             return [] if o.competitors or (o.none_found and o.reason.strip()) else [
@@ -121,12 +112,20 @@ class CompetitorFinder(Agent):
                  "set none_found=true with a reason")]
         force_answer = False
         for step in range(1, DISCOVERY_STEPS + 1):
-            last = force_answer or step == DISCOVERY_STEPS or not ctx.budget.can("searches", 2)
-            user = (f"{task}\n\nSearches tried: {'; '.join(tried)}\n"
+            first = not tried
+            last = not first and (force_answer or step == DISCOVERY_STEPS or not ctx.budget.can("searches", 2))
+            user = (f"{task}\n\n" + (f"Searches tried: {'; '.join(tried)}\n" if tried else "No searches yet.\n")
                     + ("This is your last step: answer now, no more searches.\n" if last else "")
-                    + f"\nSearch results:\n{render_results(results)}")
+                    + (f"\nSearch results:\n{render_results(results)}" if tried else ""))
             out, resp = await self.ask(DiscoveryStep, user, rules=rules, temperature=0.2,
-                                       validator=lambda o, last=last: check(o, last))
+                                       validator=lambda o, first=first, last=last: check(o, first, last))
+            if first:
+                qs = [q for q in dict.fromkeys(" ".join(x.split())[:100] for x in out.searches[:4]) if q]
+                self.emit("start", f"Searching: {'; '.join(qs)}", model=resp.signature)
+                if not await search(qs):
+                    self.emit("warn", f"No search results about competitors of {b.target}")  # a very new company
+                    return []
+                continue
             if last or out.competitors or out.none_found:
                 break
             more = [q for q in (" ".join(x.split())[:100] for x in out.searches[:2]) if q and q not in tried]
