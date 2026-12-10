@@ -9,7 +9,7 @@ from typing import Any
 from ..events import STAGES
 from ..outputs.tables import pretty_dimension
 
-# The 7 stages of a run (events.STAGES, in run order) in plain words for visitors. Each event carries its stage.
+# The 6 stages of a run (events.STAGES, in run order) in plain words for visitors. Each event carries its stage.
 TITLES = {"Scoping": "Find the company and competitors", "Research": "Read and check sources",
           "Analysis": "Analyse", "Risks & battlecards": "Risks and battlecards",
           "Reporting": "Write and publish", "Learning": "Learn for next time"}
@@ -73,7 +73,7 @@ def stage_name(message: str) -> str:
 
 
 def phase_of(stage: str) -> int | None:
-    """Which of the 7 stages an event belongs to (None for messages about the run as a whole)."""
+    """Which of the 6 stages an event belongs to (None for messages about the run as a whole)."""
     return next((i for i, (_, s) in enumerate(PHASES) if s == stage), None)
 
 

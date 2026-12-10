@@ -324,7 +324,8 @@ class Engagement:
                 ctx.official_domains[s.name] = domain_of(s.website)
 
     async def plan(self) -> None:
-        """Investor data (code, open data), reuse of recent verified facts, then the research to-do list."""
+        """Last part of Scoping, all code: investor data (open data; the plan skips results questions for companies
+        whose filings already give figures), reuse of recent verified facts, then the research to-do list."""
         ctx, days = self.ctx, self.reuse_days
         if self.company.settings.market_data:
             ctx.investors = await self.stage("Investor data", SCOPING, lambda: self.company._investor_view(ctx))

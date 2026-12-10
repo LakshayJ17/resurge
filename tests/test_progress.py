@@ -1,4 +1,4 @@
-"""Live progress for the website: seven steps, honest counts, and a feed that never shows server file paths."""
+"""Live progress for the website: six steps, honest counts, and a feed that never shows server file paths."""
 
 from __future__ import annotations
 
