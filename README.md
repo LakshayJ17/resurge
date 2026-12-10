@@ -2,7 +2,7 @@
 
 **Free AI company research where every finding is tied to a source and checked by a second model.**
 
-Give Resurge a company name or website. A team of 16 roles, four of them AI agents, researches the company and its market on the public
+Give Resurge a company name or website. A team of 15 roles, three of them AI agents, researches the company and its market on the public
 web, verifies every claim against its source, and delivers a one-page report, a PDF, a slide deck, a chat that answers
 follow-up questions from the research, and a one-page brief for the meeting you are preparing for: a stakeholder
 update, a manager review, an investor conversation, a client call or a job interview. It runs entirely on free model
@@ -18,16 +18,16 @@ resurge run "Notion" --competitors "Coda,ClickUp,Confluence"
 
 - **Evidence, not guesses.** Every fact carries a source link and a verbatim quote. Code confirms the quote appears on
   the page, then a model from a different family re-reads the source. Claims that fail never reach the report.
-- **Costs nothing to run.** Calls are routed across the free tiers of Groq, Google AI Studio, OpenRouter, Mistral,
-  NVIDIA NIM, Cloudflare and Cerebras, or a local Ollama model, with quota tracking, automatic failover and caching.
-- **Four agents, twelve focused roles.** 16 roles in 7 stages that run in order (Scoping, Research, Focus, Analysis, Risks &
-  battlecards, Reporting, Learning); a role can run many times (one Research Agent per
-  company), so a run makes about 40 to 100 AI calls. Given only a name, the **Brief Writer** searches, may search
-  again or open a page, and asks which business you meant when several share the name. The **Coordinator** decides, after research, which empty
-  topics matter most to the reader and sends those Research Agents back for a focused round; the **Competitor Finder** searches again before it answers, and a
-  **Research Agent** per company decides what to search (web, news, community, reference or code), what to read and
-  extract, and when to stop. Ten roles are one checked AI call each time they run, and two are plain code. Code sets every
-  limit: agent steps, searches, pages and AI calls.
+- **Costs nothing to run.** Calls are routed across the free tiers of Groq, Google AI Studio (Gemini) and OpenRouter,
+  with quota tracking, automatic failover and caching.
+- **Three agents, twelve focused roles.** 15 roles in 6 stages that run in order (Scoping, Research, Analysis, Risks &
+  battlecards, Reporting, Learning); a role can run many times (one Research Agent per company), so a run makes about
+  40 to 100 AI calls. An agent here is a model with tools (plain functions) and a step limit, all sharing one loop:
+  the **Brief Writer** (given only a name) searches and opens pages until it knows which business you mean, or asks;
+  the **Competitor Finder** searches until it can name the rivals; a **Research Agent** per company searches (web,
+  news, community, reference or code), reads, extracts facts and decides when to stop. Ten roles are one checked AI
+  call each time they run, and two are plain code. Code sets every limit and makes every routing decision, including
+  which empty topics get a second, focused research round.
 - **Built for decisions.** Pricing and cost by team size, a feature matrix, head-to-head comparisons, a positioning
   map, a risk register, sales battlecards and an action plan with first steps and owners.
 - **Ready for the meeting.** Pick the meeting and get one page to walk in with: an opener, talking points, numbers
@@ -60,9 +60,8 @@ resurge run "Linear"                # competitors are found automatically
 resurge chat                        # ask questions about the latest report
 ```
 
-**API keys.** One free key is enough to start: Groq, Gemini (Google AI Studio) or OpenRouter. More keys add
-capacity and model variety, which strengthens cross-model checking. With no keys at all, run fully locally:
-`ollama pull qwen2.5:7b`, then add `--local` (private and unlimited, but lower quality).
+**API keys.** One free key is enough to start: Groq, Gemini (Google AI Studio) or OpenRouter. All three add
+capacity and model variety, which strengthens cross-model checking.
 
 **Search** needs no keys: it uses Parallel's free hosted MCP server and the official Hacker News, Wikipedia and GitHub
 APIs. Set `RESURGE_CONTACT` so sites know who is crawling.
@@ -90,8 +89,9 @@ flowchart LR
 2. **Research.** One Research Agent per company works from a to-do list of topics with suggested searches: it
    searches, reads the results it picks (fetched politely), asks the Fact Extractor for facts with a verbatim quote
    from the source, sees what is verified, and chases the empty topics until done. A competitor with almost no public
-   information is replaced. Then the Coordinator picks the empty topics that matter most to the reader (your
-   questions and focus areas count) and sends those Research Agents back with a focus.
+   information is replaced. Then a code rule picks the empty topics that matter most (a topic no company has yet,
+   then your questions and focus areas, then your own company, then the core topics) and sends those Research Agents
+   back for one focused round.
 3. **Verification.** The Security Screener removes hidden instructions from every page, the Rule Checker (code) rejects
    any quote that isn't on the page, and a Fact Checker from a different model family
    re-reads the source, and each surviving fact gets a confidence score.
@@ -167,9 +167,9 @@ HTTPS through Caddy. On a fresh Ubuntu 24.04 server: run
 ### Command reference
 
 ```
-resurge run TARGET [-c a,b] [--focus pricing,AI] [-q "question"] [--local] [--private]
+resurge run TARGET [-c a,b] [--focus pricing,AI] [-q "question"] [--private]
                    [--providers groq,gemini] [--reuse-days 3] [-v]
-                                         # TARGET: a name, or a website such as fix-it.ai
+                                         # TARGET and competitors: names or websites such as fix-it.ai
 resurge discover TARGET                  # competitive set only
 resurge resume RUN_ID                    # continue a stopped run from its last finished step
 resurge chat [RUN_ID]                    # ask questions about a run
@@ -201,15 +201,13 @@ resurge serve | init | demo | admin EMAIL | sample [RUN_ID]
 
 - **Free tiers change often.** Limits and model line-ups move monthly. `resurge doctor` checks what's available,
   the router adapts, and [`config/models.yaml`](config/models.yaml) is the single place to edit.
-- **Data use.** Some free tiers may train on prompts. Keep confidential strategy out of briefs, or use `--private`
-  or `--local`.
+- **Data use.** Some free tiers may train on prompts. Keep confidential strategy out of briefs, or use `--private`.
 - **Public web only.** Logged-in, paywalled and "no automated access" sites are never fetched, so some facts will be
   missing.
 - **"Unknown" isn't "no".** The feature matrix keeps *unknown* when sources are silent; check coverage and confidence
   before drawing conclusions.
 - **Verification is strong, not perfect.** Two models can still agree on a misreading. Confirm decision-critical
   numbers, such as prices and funding, on the linked official page.
-- **Local models extract less.** A 7B local model works, but finds fewer facts than the free cloud tiers.
 - **Investor data is not advice, and not complete.** Wikidata can lag behind renames, new listings and results,
   and official figures cover only companies that file with the SEC or an EU/UK regulator. Check a ticker on the exchange before you trade.
 
@@ -218,7 +216,7 @@ resurge serve | init | demo | admin EMAIL | sample [RUN_ID]
 ```
 config/            models, quotas and role routing (models.yaml); sites never fetched (compliance.yaml)
 src/resurge/
-  agents/          one file per role (all 16 listed in org.py), plus shared helpers in base.py
+  agents/          one file per role (all 15 listed in org.py), plus shared helpers and the agent loop in base.py
   pipeline/        orchestrator, the LangGraph step graph (saved after each step) and the shared run context
   llm/             model registry, rate limiter, gateway (routing, failover, JSON repair)
   tools/           search backends, polite fetcher, compliance, safe HTTP, MCP client
