@@ -39,6 +39,27 @@ def _suspicious(text: str) -> bool:
     return scan(text).score >= FLAG_AT or bool(_CODEISH.search(folded)) or bool(_OFFTASK.search(folded))
 
 
+def parse_competitors(text: str) -> tuple[list[str], dict[str, str]]:
+    """Competitors typed as names or websites: ``"Coda, clickup.com"`` -> (["Coda", "Clickup"], {"Clickup":
+    "https://clickup.com"}). Raises InputRejected for anything else."""
+    items = [strip_invisible(c).strip() for c in re.split(r"[;\n]|,(?![^()]*\))", text or "") if c.strip()]
+    if len(items) > 6:
+        raise InputRejected("List at most 6 competitors.")
+    names: list[str] = []
+    sites: dict[str, str] = {}
+    for c in items:
+        site = website_input(c)  # a website names the company and says which one it is
+        if site:
+            names.append(site[0])
+            sites[site[0]] = site[1]
+            continue
+        if len(c) > 60 or len(c.split()) > 6 or _URLISH.search(c) or _suspicious(c):
+            raise InputRejected(f"\"{c[:40]}\" doesn't look like a company name or website. List names or websites, "
+                                "separated by commas.", suspicious=_suspicious(c))
+        names.append(c)
+    return names, sites
+
+
 def screen_brief_inputs(company: str, competitors: str, questions: str) -> tuple[str, list[str], list[str]]:
     """Shape and injection checks for what a stranger typed. Raises InputRejected with a message for the form."""
     company = strip_invisible(company or "").strip()
@@ -50,13 +71,7 @@ def screen_brief_inputs(company: str, competitors: str, questions: str) -> tuple
         raise InputRejected("Enter the name, not a web address or symbols (for example: Notion).")
     if _suspicious(company):
         raise InputRejected("Enter the name of a company, product or market.", suspicious=True)
-    comps = [strip_invisible(c).strip() for c in re.split(r"[;\n]|,(?![^()]*\))", competitors or "") if c.strip()]
-    if len(comps) > 6:
-        raise InputRejected("List at most 6 competitors.")
-    for c in comps:
-        if len(c) > 60 or len(c.split()) > 6 or _URLISH.search(c) or _suspicious(c):
-            raise InputRejected(f"\"{c[:40]}\" doesn't look like a company name. List names only, separated by commas.",
-                                suspicious=_suspicious(c))
+    comps, _ = parse_competitors(competitors)
     qs = [strip_invisible(q).strip() for q in (questions or "").splitlines() if q.strip()]
     if len(qs) > 3:
         raise InputRejected("Ask at most 3 questions.")
@@ -74,6 +89,7 @@ def untrusted_brief(**fields) -> ResearchBrief:
     def clean(v, limit):
         return clean_snippet(v, limit) if isinstance(v, str) else v
 
+    sites = fields.pop("competitor_urls", None) or {}
     fields.pop("feedback_history", None)  # set only by the hosted app from the person's own ratings
     fields.pop("preferences", None)
     target = clean(fields.get("target") or "", 160)
@@ -86,7 +102,12 @@ def untrusted_brief(**fields) -> ResearchBrief:
             fields[key] = [c for c in (clean(x, limit) for x in v) if c and "[removed" not in c]
         elif isinstance(v, str):
             fields[key] = clean(v, limit)
-    return ResearchBrief(**fields)
+    brief = ResearchBrief(**fields)
+    for name, url in sites.items():  # only plain websites that pass the same check as a typed one
+        checked = website_input(str(url))
+        if checked and name in brief.competitors:
+            brief.competitor_urls[name] = checked[1]
+    return brief
 
 
 def screen_feedback_comment(comment: str) -> str:

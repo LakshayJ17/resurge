@@ -178,8 +178,9 @@ class CompetitorFinder(Agent):
         """Make sure each competitor has a plausible official website (never trust an LLM URL blindly)."""
         if comp.website and not comp.website.startswith("http"):
             comp.website = "https://" + comp.website.strip("/")
-        if comp.website and plausible_official(comp.name, comp.website):
-            return
+        given = {domain_of(u) for u in self.ctx.brief.competitor_urls.values()}
+        if comp.website and (domain_of(comp.website) in given or plausible_official(comp.name, comp.website)):
+            return  # a website the client typed is theirs to say
         results = await safe_search(self.ctx, f"{comp.name} official site", max_results=5)
         for r in results:
             if plausible_official(comp.name, r.url):

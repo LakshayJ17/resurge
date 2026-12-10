@@ -526,6 +526,14 @@ async def test_the_brief_writer_searches_again_before_answering(company, monkeyp
     assert res.report.brief.industry == "productivity software"
 
 
+async def test_a_competitor_given_as_a_website_keeps_that_website_without_a_search(company):
+    brief = ResearchBrief(target="Nimbus Notes", competitors=["Atlas Docs"],
+                          competitor_urls={"Atlas Docs": "https://atlas-docs.example.net"})
+    res = await company.run(brief, formats={"json"})
+    atlas = next(c for c in res.report.competitors if c.name == "Atlas Docs")
+    assert atlas.website == "https://atlas-docs.example.net"  # the client's word, not a guess from search results
+
+
 async def test_what_changed_is_measured_against_the_chosen_earlier_run(company):
     first = await company.run(ResearchBrief(target="Nimbus Notes", competitors=["Atlas Docs"]),
                               formats={"json"})

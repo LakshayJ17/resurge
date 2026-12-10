@@ -81,6 +81,7 @@ class ResearchBrief(BaseModel):
     industry: str | None = None
     region: str = "global"
     competitors: list[str] = Field(default_factory=list, description="User-specified competitors")
+    competitor_urls: dict[str, str] = Field(default_factory=dict, description="Websites the client gave for some of them")
     max_competitors: int = 4
     focus_areas: list[str] = Field(default_factory=list, description="Dimensions/topics to emphasize")
     questions: list[str] = Field(default_factory=list, description="Custom client questions")

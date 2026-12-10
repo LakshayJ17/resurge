@@ -87,7 +87,7 @@ function Dashboard({ user, config }: { user: User; config: SiteConfig }) {
           <summary>More options</summary>
           <div className="field">
             <label htmlFor="competitors">Competitors to include</label>
-            <p className="hint">Optional. Separate with commas. Leave empty and Resurge picks the closest ones.</p>
+            <p className="hint">Optional. Names or websites, separated by commas. Leave empty and Resurge picks the closest ones.</p>
             <input id="competitors" type="text" maxLength={400} autoComplete="off" value={competitors}
               onChange={(e) => setCompetitors(e.target.value)} />
           </div>

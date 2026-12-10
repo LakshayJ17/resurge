@@ -74,6 +74,7 @@ from ..config import load_settings
 from ..input_guard import (
     INJECTION_REPLY,
     InputRejected,
+    parse_competitors,
     screen_brief_inputs,
     screen_chat,
     screen_feedback_comment,
@@ -1049,7 +1050,7 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
 
         try:
             brief = untrusted_brief(target=name, target_url=site[1] if site else None, competitors=comps,
-                                    questions=qs)
+                                    competitor_urls=parse_competitors(body.competitors)[1], questions=qs)
         except ValueError:
             return fail("Enter the name of a company, product or market.")
         run_id = new_run_id(brief.target)
@@ -1109,7 +1110,8 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
         if not job or job["user_id"] != user.id or job["status"] not in ("done", "failed"):
             raise HTTPException(404, "Not found.")
         old = ResearchBrief.model_validate_json(job["brief"])
-        body = AnalysisBody(company=old.target_url or old.target, competitors=", ".join(old.competitors),
+        body = AnalysisBody(company=old.target_url or old.target,
+                            competitors=", ".join(old.competitor_urls.get(c, c) for c in old.competitors),
                             questions="\n".join(old.questions))
         return await new_analysis(request, body)
 
@@ -1125,7 +1127,8 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
         if not website_input(body.website):
             return fail("Enter the company's website, for example acme.com.")
         old = ResearchBrief.model_validate_json(job["brief"])
-        res = await new_analysis(request, AnalysisBody(company=body.website, competitors=", ".join(old.competitors),
+        res = await new_analysis(request, AnalysisBody(company=body.website,
+                                                       competitors=", ".join(old.competitor_urls.get(c, c) for c in old.competitors),
                                                        questions="\n".join(old.questions)))
         if res.status_code == 201:
             accounts.forget_unclear(run_id)

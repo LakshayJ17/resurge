@@ -150,7 +150,20 @@ def run(
     if not data.get("target"):
         console.print("[red]A target is required (argument or 'target:' in --brief).[/red]")
         raise typer.Exit(2)
+    from .input_guard import InputRejected, website_input
+
     data.update(_site_target(data["target"], data.get("target_url")))
+    if data.get("competitors"):  # a competitor may be a website: "clickup.com" -> ClickUp's name and address
+        names, sites = [], {}
+        for c in data["competitors"]:
+            try:
+                site = website_input(c)
+            except InputRejected:
+                site = None
+            names.append(site[0] if site else c)
+            if site:
+                sites[site[0]] = site[1]
+        data["competitors"], data["competitor_urls"] = names, {**sites, **(data.get("competitor_urls") or {})}
     brief = ResearchBrief.model_validate(data)
     target = brief.target
     company = ResurgeCompany(s)

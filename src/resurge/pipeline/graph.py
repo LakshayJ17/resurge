@@ -295,7 +295,8 @@ class Engagement:
                                     f"'{c}' is the client itself - researched as the baseline, not as a competitor")
                     continue
                 seen.add(key)
-                ctx.competitors.append(Competitor(name=c.strip(), rationale="Specified by client"))
+                ctx.competitors.append(Competitor(name=c.strip(), rationale="Specified by client",
+                                                  website=b.competitor_urls.get(c.strip())))
             ctx.competitors = ctx.competitors[:8]
 
             async def resolve():

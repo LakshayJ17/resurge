@@ -224,3 +224,17 @@ async def test_naming_only_the_company_itself_as_a_competitor_searches_for_real_
     res = await company.run(ResearchBrief(target="Nimbus Notes", competitors=["Nimbus Notes"]),
                             formats={"json"})
     assert res.report.competitors and all(c.name != "Nimbus Notes" for c in res.report.competitors)
+
+
+def test_a_competitor_can_be_typed_as_a_website():
+    from resurge.input_guard import InputRejected, parse_competitors, screen_brief_inputs, untrusted_brief
+
+    names, sites = parse_competitors("Coda, https://www.clickup.com/pricing, notion.so")
+    assert names == ["Coda", "Clickup", "Notion"] and sites == {"Clickup": "https://clickup.com", "Notion": "https://notion.so"}
+    assert screen_brief_inputs("Linear", "Coda, clickup.com", "")[1] == ["Coda", "Clickup"]
+    for bad in ("ftp://x.com", "https://10.0.0.1/x", "Coda <script>"):
+        with pytest.raises(InputRejected):
+            parse_competitors(bad)
+    brief = untrusted_brief(target="Linear", competitors=names, competitor_urls={**sites, "Ghost": "https://ghost.io",
+                                                                                 "Coda": "javascript:alert(1)"})
+    assert brief.competitor_urls == sites  # only listed competitors, only plain websites
