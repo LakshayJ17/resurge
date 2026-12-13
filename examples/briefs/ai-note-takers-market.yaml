@@ -1,5 +1,4 @@
 # A market (not a single company): Resurge discovers the leading players itself.
-# resurge run --brief examples/briefs/ai-note-takers-market.yaml
 target: AI meeting note-taker apps
 industry: Productivity / meeting intelligence
 max_competitors: 4

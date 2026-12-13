@@ -200,6 +200,31 @@ def test_pptx_structure_titles_and_fonts(full: tuple) -> None:
     assert fonts <= {"Arial", "Georgia"}, fonts
 
 
+def test_pptx_illustrated_cover_and_editable_tables(full: tuple) -> None:
+    _, _, results = full
+    prs = Presentation(str(results["pptx"]))
+    cover = prs.slides[0]
+    art = next(shape for shape in cover.shapes if shape.shape_type == 13)
+    assert art.height == prs.slide_height
+    assert all(shape.left + shape.width <= art.left for shape in cover.shapes if shape.has_text_frame)
+    assert any(shape.has_table for slide in prs.slides for shape in slide.shapes)
+
+
+def test_pptx_summary_continues_without_losing_sentences(tmp_path: Path) -> None:
+    report = make_sample_report()
+    es = report.executive_summary
+    es.summary = " ".join(f"Interview {i} covered onboarding and adoption in a distributed team." for i in range(40))
+    es.key_findings = [Insight(text=f"Finding number {i}.") for i in range(7)]
+    prs = Presentation(str(outputs.build_pptx(report, tmp_path / "extended.pptx")))
+    slides = [_slide_texts(slide) for slide in prs.slides]
+    assert any("Executive summary (cont.)" in texts for texts in slides)
+    assert es.summary in " ".join(" ".join(t.split()) for texts in slides for t in texts
+                                   if "Interview " in t)
+    counts = [sum(t.startswith("Finding number") for t in texts) for texts in slides]
+    assert sum(counts) == 7 and 1 not in counts
+    _assert_shapes_inside(prs)
+
+
 def test_pptx_opens_in_keynote(full: tuple) -> None:
     """Keynote refuses decks whose notes master is linked but not declared (python-pptx 1.0 leaves it out)."""
     import re

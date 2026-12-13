@@ -248,7 +248,7 @@ class LLMGateway:
         if not cands and avoid_models:  # "prefer another model" must never mean "no model at all"
             cands = self.candidates(role, est_in + 256, avoid_families, (), force_model)
         if not cands:
-            raise NoModelAvailable(f"No model available for role '{role}' (check API keys / quotas: `resurge doctor`)")
+            raise NoModelAvailable(f"No model available for role '{role}' (check API keys and quotas in the admin dashboard)")
         # pass 1: never wait long - move to the next provider instead;
         # pass 2 (only if every candidate was merely busy): wait patiently for the soonest slot.
         waits = ((self.settings.max_wait_s, max(120.0, self.settings.max_wait_s)) if max_wait is None

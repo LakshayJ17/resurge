@@ -3,6 +3,5 @@
 // when it sends a page (SITE_PLACEHOLDER in src/resurge/web/hosted.py).
 export const SITE = "https://site.invalid";
 
-export const DESCRIPTION = "Free AI company and competitor research. Type a company or its website and get a report "
-  + "on its pricing, features, customers, competitors and risks, with an action plan, ready for your next meeting. "
-  + "Every fact links to its source.";
+export const DESCRIPTION = "Research companies, products and markets for free. Explore pricing, customer reviews, "
+  + "competitors and risks in a report with source links, a PDF and slides.";

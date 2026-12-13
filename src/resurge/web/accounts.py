@@ -6,8 +6,8 @@ Standard library only (no new dependencies in the security path):
   stranger guessing at an account only locks themselves out; a much higher account-wide ceiling stops guessing spread
   over many networks. Locked and unknown accounts get the same answer. Both are stored in the database (survive
   restarts), on top of the per-IP and per-email limits in front of them;
-* admins: an account is an admin only while its address is in ``RESURGE_ADMIN_EMAILS`` *and* it was made an admin
-  from the server's command line (``resurge admin``); web sign-up can never create or claim an admin address;
+* admins: an account is an admin only while its address matches ``RESURGE_OWNER_EMAIL`` *and* it was made an admin
+  through owner setup; web sign-up can never create or claim an admin address;
 * usage limits count an append-only record keyed by the hashed address and network, so deleting an account and
   signing up again does not reset them;
 * sessions: 32-byte random tokens, only their SHA-256 stored; 14-day absolute and 3-day idle expiry; all sessions
@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS users(
   created_at REAL NOT NULL, is_admin INTEGER NOT NULL DEFAULT 0, disabled INTEGER NOT NULL DEFAULT 0,
   signup_ip TEXT, email_canonical TEXT, last_login REAL, password_changed REAL);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_canonical ON users(email_canonical);
+CREATE TABLE IF NOT EXISTS used_owner_tokens(digest TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS sessions(
   token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created_at REAL NOT NULL, expires_at REAL NOT NULL,
   last_seen REAL);
@@ -78,7 +79,6 @@ CREATE TABLE IF NOT EXISTS jobs(
   choices TEXT);  -- for an unclear name: the businesses it could mean (JSON), for the person to pick
 CREATE INDEX IF NOT EXISTS idx_jobs_user ON jobs(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_jobs_owner ON jobs(owner_key, created_at);
-CREATE INDEX IF NOT EXISTS idx_jobs_share ON jobs(share_token);
 CREATE TABLE IF NOT EXISTS usage(
   user_id INTEGER NOT NULL, kind TEXT NOT NULL, ts REAL NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_usage ON usage(user_id, kind, ts);
@@ -179,17 +179,22 @@ class User:
 
 
 class Accounts:
-    def __init__(self, path: Path | str, admin_emails: set[str] | None = None) -> None:
+    def __init__(self, path: Path | str, owner_email: str = "") -> None:
         self.path = str(path)
-        self.admin_emails = {normalise_email(e) for e in (admin_emails or set()) if e.strip()}
-        self.admin_canonical = {canonical_email(e) for e in self.admin_emails}
+        self.owner_email = normalise_email(owner_email)
+        if self.owner_email and not EMAIL_RE.fullmatch(self.owner_email):
+            raise ValueError("RESURGE_OWNER_EMAIL must contain a single email address.")
         self._lock = threading.Lock()
         self._db = sqlite3.connect(self.path, check_same_thread=False, isolation_level=None)
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA journal_mode=WAL")
-        self._db.executescript(SCHEMA)
-        if "choices" not in {r["name"] for r in self._db.execute("PRAGMA table_info(jobs)")}:  # made before it existed
-            self._db.execute("ALTER TABLE jobs ADD COLUMN choices TEXT")
+        with self._db:
+            self._db.executescript("BEGIN IMMEDIATE;\n" + SCHEMA)
+            columns = {row["name"] for row in self._db.execute("PRAGMA table_info(jobs)")}
+            for column in ("share_token", "choices"):
+                if column not in columns:
+                    self._db.execute(f"ALTER TABLE jobs ADD COLUMN {column} TEXT")
+            self._db.execute("CREATE INDEX IF NOT EXISTS idx_jobs_share ON jobs(share_token)")
 
     def _exec(self, sql: str, params: tuple = ()) -> sqlite3.Cursor:
         with self._lock:
@@ -204,12 +209,12 @@ class Accounts:
             return self._db.execute(sql, params).fetchall()
 
     def is_admin_address(self, email: str) -> bool:
-        return canonical_email(email) in self.admin_canonical
+        return bool(self.owner_email) and canonical_email(email) == canonical_email(self.owner_email)
 
     def _user(self, row: sqlite3.Row) -> User:
-        # both: promoted from the command line, and still listed in the config (removing it demotes at once)
+        # both: provisioned by the owner, and still listed in the config (removing it demotes at once)
         return User(id=row["id"], email=row["email"],
-                    is_admin=bool(row["is_admin"]) and self.is_admin_address(row["email"]))
+                    is_admin=bool(row["is_admin"]) and row["email"] == self.owner_email)
 
     # ------------------------------------------------------------------ audit
     def audit(self, event: str, *, user_id: int | None = None, email: str = "", ip: str = "", detail: str = "") -> None:
@@ -236,7 +241,7 @@ class Accounts:
         if blocked_email_domain(email):
             raise AccountError("Please use a permanent email address.")
         check_password_strength(password, email)
-        if self.is_admin_address(email):  # reserved: the owner creates it with `resurge admin`
+        if self.is_admin_address(email):  # reserved for owner setup
             hash_password(password)  # the same work as for a taken address, so timing can't single out the admin's
             self.audit("signup_reserved", email=email, ip=ip)
             raise AccountError("We couldn't create an account with that email. If you already have one, log in.")
@@ -307,28 +312,42 @@ class Accounts:
         self.audit("login", user_id=row["id"], email=email, ip=ip)
         return self._user(row)
 
-    def make_admin(self, email: str, password: str) -> User:
-        """Create (or take over) the account for ``email`` as an admin, from the server's command line only. If someone
-        already holds that inbox (or an alias of it), its password is replaced and all its sessions end."""
-        email = normalise_email(email)
-        if not EMAIL_RE.match(email):
-            raise AccountError("Enter a valid email address.")
+    def set_owner_password(self, password: str, *, setup_digest: str | None = None, ip: str = "") -> User:
+        """Set the configured owner's password and consume its setup token atomically."""
+        email = self.owner_email
+        if not email:
+            raise AccountError("Configure RESURGE_OWNER_EMAIL first.")
         check_password_strength(password, email)
-        row = self._one("SELECT * FROM users WHERE email_canonical=?", (canonical_email(email),))
+        pw_hash = hash_password(password)
         now = time.time()
-        if row:
-            self._exec("UPDATE users SET email=?, pw_hash=?, is_admin=1, disabled=0, "
-                       "password_changed=? WHERE id=?", (email, hash_password(password), now, row["id"]))
-            self.revoke_sessions(row["id"])
-            self._exec("DELETE FROM login_failures WHERE key=?", (self._account_key(email),))
-            uid = int(row["id"])
-        else:
-            cur = self._exec("INSERT INTO users(email,email_canonical,pw_hash,created_at,is_admin,signup_ip,"
-                             "password_changed) VALUES(?,?,?,?,1,'cli',?)",
-                             (email, canonical_email(email), hash_password(password), now, now))
-            uid = int(cur.lastrowid)
-        self.audit("admin_set", user_id=uid, email=email, ip="cli")
-        return User(id=uid, email=email, is_admin=self.is_admin_address(email))
+        with self._lock:
+            db = self._db
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                if setup_digest is not None:
+                    used = db.execute("INSERT OR IGNORE INTO used_owner_tokens(digest) VALUES(?)", (setup_digest,))
+                    if not used.rowcount:
+                        raise AccountError("This setup token has already been used.")
+                row = db.execute("SELECT id FROM users WHERE email_canonical=?", (canonical_email(email),)).fetchone()
+                if row:
+                    uid = int(row["id"])
+                    db.execute("UPDATE users SET email=?, pw_hash=?, is_admin=1, disabled=0, password_changed=? "
+                               "WHERE id=?", (email, pw_hash, now, uid))
+                    db.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
+                    db.execute("DELETE FROM login_failures WHERE key IN (?,?)",
+                               (self._account_key(email), self._fail_key(email, ip)))
+                else:
+                    cur = db.execute("INSERT INTO users(email,email_canonical,pw_hash,created_at,is_admin,signup_ip,"
+                                     "password_changed) VALUES(?,?,?,?,1,?,?)",
+                                     (email, canonical_email(email), pw_hash, now, ip, now))
+                    uid = int(cur.lastrowid)
+                db.execute("INSERT INTO audit(ts,event,user_id,email,ip) VALUES(?,'admin_set',?,?,?)",
+                           (now, uid, email, ip))
+                db.execute("COMMIT")
+            except BaseException:
+                db.execute("ROLLBACK")
+                raise
+        return User(id=uid, email=email, is_admin=True)
 
     def get_user(self, user_id: int) -> User | None:
         row = self._one("SELECT * FROM users WHERE id=? AND disabled=0", (user_id,))
@@ -339,6 +358,7 @@ class Accounts:
                                             "ORDER BY created_at DESC LIMIT ?", (limit,))]
         now = time.time()
         for u in users:  # failures and lock come from the account-wide counter the log-in check itself uses
+            u["is_admin"] = bool(u["is_admin"]) and u["email"] == self.owner_email
             rec = self._one("SELECT fails, locked_until, last_fail FROM login_failures WHERE key=?",
                             (self._account_key(u["email"]),))
             u["failed_logins"] = int(rec["fails"]) if rec and rec["last_fail"] > now - FAIL_RESET_S else 0
@@ -540,6 +560,11 @@ class Accounts:
     def jobs_for(self, user_id: int, limit: int = 50) -> list[dict]:
         return [dict(r) for r in self._all("SELECT * FROM jobs WHERE user_id=? AND status!='checking' "
                                            "ORDER BY created_at DESC LIMIT ?", (user_id, limit))]
+
+    def finished_run_ids(self) -> list[str]:
+        return [row["run_id"] for row in self._all(
+            "SELECT run_id FROM jobs WHERE user_id!=0 AND status='done' ORDER BY finished_at DESC"
+        )]
 
     def all_jobs(self, limit: int = 100) -> list[dict]:
         return [dict(r) for r in self._all("SELECT * FROM jobs WHERE user_id!=0 ORDER BY created_at DESC LIMIT ?",

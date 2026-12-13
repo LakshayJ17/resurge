@@ -2,7 +2,7 @@
   "name": "resurge-web",
   "version": "0.1.0",
   "private": true,
-  "description": "Resurge website: landing page and the hosted app (Next.js static export served by `resurge serve`)",
+  "description": "Resurge website: landing page and the hosted app (Next.js static export served by FastAPI)",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -12,6 +12,8 @@
     "node": ">=20.9.0"
   },
   "dependencies": {
+    "@fontsource-variable/geist": "^5.3.1",
+    "@fontsource-variable/newsreader": "^5.3.1",
     "next": "16.4.5",
     "react": "19.3.1",
     "react-dom": "19.3.1"

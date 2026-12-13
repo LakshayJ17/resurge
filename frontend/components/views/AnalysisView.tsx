@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { api, ApiError, post } from "@/lib/api";
 import { duration, ordinal, when } from "@/lib/format";
 import type { AnalysisDetail, Choice } from "@/lib/types";
+import { Icon } from "../Icon";
 import { MeetingBrief } from "@/components/MeetingBrief";
 import { ShareLink } from "@/components/ShareLink";
 import { DeleteAnalysis } from "../DeleteAnalysis";
@@ -101,7 +102,7 @@ function Analysis() {
     return (
       <div className="wrap page run reveal">
         <header className="page-head">
-          <p className="eyebrow">Company research</p>
+          <Link className="return-link" href="/dashboard"><Icon name="back" />Workspace</Link>
           <h1>{data.target}</h1>
           <p className="live" aria-live="polite">
             <span className="live-dot" aria-hidden="true" />
@@ -118,13 +119,29 @@ function Analysis() {
           label={waiting ? "waiting: it starts when the analysis ahead finishes"
             : `elapsed (${data.typical ?? "usually 15 to 25 minutes"})`} />
 
+        {!!data.progress?.companies?.length && (
+          <section className="ledger" aria-labelledby="coverage">
+            <h2 id="coverage">Source coverage</h2>
+            <table>
+              <thead><tr><th>Company</th><th>Pages read</th><th>Verified facts</th></tr></thead>
+              <tbody>{data.progress.companies.map(c => (
+                <tr key={c.name}>
+                  <th scope="row">{c.name}</th>
+                  <td><Count value={c.pages} /></td>
+                  <td>{c.facts === null ? <span className="muted">Pending</span> : <Count value={c.facts} />}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+            <p className="note">Each company’s fact count appears when its research finishes, before the final review.</p>
+          </section>
+        )}
         <div className="run-grid">
           <section aria-labelledby="steps-title" className="run-steps">
             <h2 id="steps-title" className="sr-only">Steps</h2>
             {phases.length > 0 && <PhaseList phases={phases} now={now} live />}
             <p className="note">
               You can close this page. The research keeps running and the report appears on{" "}
-              <Link href="/dashboard">your dashboard</Link> when it is ready.
+              <Link href="/dashboard">your workspace</Link> when it is ready.
             </p>
             <p className="run-stop">
               <DeleteAnalysis live runId={data.run_id} target={data.target} onDeleted={() => router.push("/dashboard")} />
@@ -138,12 +155,13 @@ function Analysis() {
 
   return (
     <div className="wrap page run reveal">
-      <header className="page-head">
+      <Link className="return-link" href="/dashboard"><Icon name="back" />Workspace</Link>
+      <header className={data.status === "done" ? "page-head workspace-banner" : "page-head"}>
         <p className="eyebrow">Company research</p>
         <h1>{data.target}</h1>
         {data.status === "done" && data.finished_at && (
           <p className="meta">
-            Finished {when(data.finished_at)}{took !== null && `, took ${duration(took)}`}
+            Finished {when(data.finished_at)}{took !== null && <span className="duration"> · {duration(took)}</span>}
           </p>
         )}
       </header>
@@ -151,20 +169,25 @@ function Analysis() {
 
       {data.status === "done" && data.summary && (
         <section aria-label="Result" className="result-block">
-          {data.summary.headline && <p className="verdict">{data.summary.headline}</p>}
-          {data.summary.summary.split(/\n\s*\n/).filter(Boolean).map((para, i) => (
-            <p key={i} className="measure summary-p">{para}</p>
-          ))}
-          <dl className="facts-row">
-            <div><dt>Compared with</dt><dd>{data.summary.competitors.join(", ") || "None found, so the report covers the company alone. If you know some, start a new analysis and name them under More options."}</dd></div>
-            <div><dt>Verified facts</dt><dd><Count value={data.summary.facts} /></dd></div>
-            <div><dt>Quality score</dt><dd>{data.summary.quality.toFixed(0)} / 100</dd></div>
-          </dl>
-          <div className="btn-row">
-            {data.report_url && <a className="btn" href={data.report_url}>Open the report</a>}
-            {data.pdf_url && <a className="btn secondary" href={data.pdf_url} download>Download the PDF</a>}
-            {deck && <a className="btn secondary" href={deck.href} download>Download the slides</a>}
-            {data.ask_url && <a className="btn secondary" href={data.ask_url}>Ask a question</a>}
+          <div className="btn-row report-actions">
+            {data.report_url && <a className="btn" href={data.report_url}><Icon name="report" />Open the report</a>}
+            {data.pdf_url && <a className="btn secondary" href={data.pdf_url} download><Icon name="download" />Download PDF</a>}
+            {deck && <a className="btn secondary" href={deck.href} download><Icon name="slides" />Download slides</a>}
+            {data.ask_url && <a className="btn secondary" href={data.ask_url}><Icon name="chat" />Ask a question</a>}
+          </div>
+          <div className="summary-layout">
+            <div>
+              <h2>Executive summary</h2>
+              {data.summary.headline && <p className="verdict">{data.summary.headline}</p>}
+              {data.summary.summary.split(/\n\s*\n/).filter(Boolean).map((para, i) => (
+                <p key={i} className="measure summary-p">{para}</p>
+              ))}
+            </div>
+            <dl className="facts-row">
+              <div><dt>Compared with</dt><dd>{data.summary.competitors.join(", ") || "None found, so the report covers the company alone. If you know some, start a new analysis and name them under Research options."}</dd></div>
+              <div><dt>Verified facts</dt><dd><Count value={data.summary.facts} /></dd></div>
+              <div><dt>Quality score</dt><dd>{data.summary.quality.toFixed(0)} / 100</dd></div>
+            </dl>
           </div>
           {data.tailored.length > 0 && (
             <details className="more tailored">

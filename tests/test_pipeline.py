@@ -630,3 +630,30 @@ def test_the_gaps_that_matter_come_first():
                           ("Nimbus Notes", "target_customers", "your own company"),
                           ("Atlas Docs", "overview", "a core topic")]
 
+
+
+async def test_six_named_competitors_are_researched_even_with_a_lower_discovery_limit(company, monkeypatch):
+    for name in ("Cedar", "Maple", "Willow", "Aspen"):
+        monkeypatch.setitem(COMPANIES, name, name.lower() + ".example.org")
+    names = [name for name in COMPANIES if name != "Nimbus Notes"]
+    brief = ResearchBrief(target="Nimbus Notes", competitors=names, max_competitors=1,
+                          competitor_urls={name: "https://" + COMPANIES[name] for name in names})
+    result = await company.run(brief, formats={"json"}, reuse_days=0)
+    assert len(result.report.competitors) == 6
+    assert {profile.name for profile in result.report.profiles} == set(COMPANIES)
+
+
+async def test_automatic_discovery_respects_the_run_budget(company, monkeypatch):
+    from resurge.agents.competitor_finder import CompetitorFinder
+    from resurge.budget import Budget
+
+    requested = []
+    discover = CompetitorFinder.discover
+
+    async def record(self, n, **kwargs):
+        requested.append(n)
+        return await discover(self, n, **kwargs)
+
+    monkeypatch.setattr(CompetitorFinder, "discover", record)
+    await company.run(ResearchBrief(target="Nimbus Notes", max_competitors=6), formats={"json"}, reuse_days=0)
+    assert requested[0] == Budget().limits.competitors == 3

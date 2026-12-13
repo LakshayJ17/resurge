@@ -1,22 +1,18 @@
 "use client";
 
 import Link from "next/link";
+import { Arrow } from "./Logo";
 import { useSession } from "./SessionProvider";
 
-export function HeroActions({ secondary = true }: { secondary?: boolean }) {
-  const { session, loading } = useSession();
-  const user = session?.user;
+export function HeroActions() {
+  const { session } = useSession();
   const sample = session?.config.sample;
   return (
-    // While the login state loads, the buttons keep their space but stay invisible, so they don't flash the wrong set
-    <div className={loading ? "btn-row pending" : "btn-row"} aria-hidden={loading || undefined}>
-      {user
-        ? <Link className="btn" href="/dashboard">Start a new analysis</Link>
-        : <Link className="btn" href="/signup">Start free research</Link>}
-      {/* a page the server sends (not part of this app), so a plain link */}
-      {sample
-        ? <a className="btn secondary" href="/sample" title={`A full report Resurge made on ${sample}`}>See a sample report</a>
-        : secondary && <a className="btn secondary" href="#how">How it works</a>}
+    <div className="btn-row">
+      {sample && <a className="btn" href="/sample">See sample report <Arrow /></a>}
+      <Link className={sample ? "btn secondary" : "btn"} href={session?.user ? "/dashboard" : "#start"}>
+        Start research
+      </Link>
     </div>
   );
 }

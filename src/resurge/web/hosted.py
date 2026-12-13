@@ -1,4 +1,4 @@
-"""Hosted multi-user web app: sign up, log in, type a company (or its website), get a report. `resurge serve`
+"""Hosted multi-user web app: sign up, log in, type a company (or its website), get a report.
 
 The browser app is a Next.js static export (``frontend/``) served by this process from the same origin, so the
 session cookie, the Origin checks and the Content-Security-Policy cover it. Everything else is JSON under /api.
@@ -41,6 +41,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import hmac
 import ipaddress
 import json
 import logging
@@ -71,9 +72,12 @@ from .. import guardrails as G
 from .. import meeting
 from ..agents.feedback import REASONS
 from ..config import load_settings
+from ..budget import BudgetLimits
 from ..input_guard import (
+    MAX_NAMED_COMPETITORS,
     INJECTION_REPLY,
     InputRejected,
+    looks_like_injection,
     parse_competitors,
     screen_brief_inputs,
     screen_chat,
@@ -84,6 +88,7 @@ from ..input_guard import (
 from ..llm.registry import Registry
 from ..schemas import PastFeedback, ResearchBrief, ResearchReport
 from ..storage import Storage
+from ..outputs.html_report import PREVIOUS_HASH, is_previous_report, upgrade_report
 from . import sample as sample_report
 from .accounts import (
     AccountError,
@@ -118,7 +123,9 @@ def _report_csp() -> str:
     from ..outputs.ask_page import ASK_HASH
     from ..outputs.html_report import SCRIPT_HASH
 
-    allowed = " ".join(f"'{h}'" for h in (ASK_HASH, SCRIPT_HASH.strip(chr(39))))
+    # Keep filtering and deep links working in previously generated static reports.
+    previous = PREVIOUS_HASH.decode()
+    allowed = " ".join(f"'{h}'" for h in (ASK_HASH, SCRIPT_HASH, previous))
     return ("default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; connect-src 'self'; "
             f"script-src {allowed}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
@@ -250,7 +257,7 @@ def _env_set(name: str) -> set[str]:
 @dataclass
 class HostedConfig:
     signup_open: bool = field(default_factory=lambda: os.getenv("RESURGE_SIGNUP_OPEN", "1") != "0")
-    admin_emails: set[str] = field(default_factory=lambda: _env_set("RESURGE_ADMIN_EMAILS"))
+    owner_email: str = field(default_factory=lambda: os.getenv("RESURGE_OWNER_EMAIL", ""))
     runs_per_user_day: int = field(default_factory=lambda: _env_int("RESURGE_RUNS_PER_USER_DAY", 2))
     runs_per_ip_day: int = field(default_factory=lambda: _env_int("RESURGE_RUNS_PER_IP_DAY", 4))
     runs_total_day: int = field(default_factory=lambda: _env_int("RESURGE_RUNS_PER_DAY", 20))
@@ -320,6 +327,17 @@ class LoginBody(BaseModel):
     captcha: str = Field("", max_length=2000)
 
 
+class OwnerSetupBody(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    password: str = Field(max_length=200)
+    token: str = Field(max_length=256)
+
+
+class SampleBody(BaseModel):
+    run_id: str | None = Field(pattern=r"^[A-Za-z0-9_-]{1,120}$")
+
+
 class PasswordBody(BaseModel):
     current: str = Field("", max_length=1000)
     new: str = Field("", max_length=1000)
@@ -362,10 +380,18 @@ class FeedbackBody(BaseModel):
     comment: str = Field("", max_length=2000)
 
 
+DISCOVERY_LIMIT = BudgetLimits().competitors
+
+
 class AnalysisBody(BaseModel):
     company: str = Field("", max_length=400)
     competitors: str = Field("", max_length=1000)
     questions: str = Field("", max_length=2000)
+    industry: str = Field("", max_length=100)
+    audience: str = Field("executive team", max_length=100)
+    max_competitors: int = Field(DISCOVERY_LIMIT, ge=1, le=DISCOVERY_LIMIT)
+    region: str = Field("global", max_length=80)
+    focus: str = Field("", max_length=400)
 
 
 class ChooseBody(BaseModel):
@@ -381,7 +407,7 @@ SITE_PLACEHOLDER = b"https://site.invalid"
 # (not /admin: to anyone but an admin it must look exactly like a page that doesn't exist; admins get the header
 # with the page itself)
 # /s/ = reports shared by link: open to whoever has the link, but never listed by a search engine
-PRIVATE_PREFIXES = ("/api", "/a/", "/s/", "/dashboard", "/account", "/analysis", "/healthz")
+PRIVATE_PREFIXES = ("/api", "/a/", "/s/", "/dashboard", "/account", "/analysis", "/setup", "/healthz")
 # the dashboard holds every account: its data needs a password log-in from the last 12 hours, not just any session
 ADMIN_FRESH_S = 12 * 3600
 _STATIC_REF = re.compile(rb"/(_next/static/[^\s\"'\\)]+)")
@@ -499,8 +525,8 @@ npm run build</pre>
 
 
 def create_hosted_app(config: HostedConfig | None = None, settings=None) -> FastAPI:
-    cfg = config or HostedConfig()
     settings = settings or load_settings()
+    cfg = config or HostedConfig()
     if not os.getenv("RESURGE_GUARDRAILS"):
         settings.guardrails = "strict"  # strangers' requests: refuse when the policy check cannot run
     # free price feeds are licensed for personal use: on a public site (RESURGE_PUBLIC_URL set), prices only with
@@ -510,7 +536,7 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
     settings.show_prices = shown in ("1", "true", "yes", "on") if shown else not cfg.public_url
     settings.ensure_dirs()
     storage = Storage(settings.db_path)
-    accounts = Accounts(settings.data_dir / "accounts.db", cfg.admin_emails)
+    accounts = Accounts(settings.data_dir / "accounts.db", cfg.owner_email)
     limiter = RateLimiter()
     pow_check = ProofOfWork(cfg.captcha_max_number)
     requests_bucket = TokenBucket(cfg.request_burst, cfg.request_rate) if cfg.request_burst > 0 else None
@@ -520,6 +546,8 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
     workers: list[asyncio.Task] = []
     guard_state: dict = {"llm": None, "tried": 0.0}
     guard_lock = asyncio.Lock()
+    sample_lock = asyncio.Lock()
+    diagnostics_lock = asyncio.Lock()
     running: dict[str, asyncio.Task] = {}
     hashing = asyncio.Semaphore(4)  # password hashing runs in threads, at most four at once
 
@@ -774,6 +802,7 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
 
     def session_view(user: User | None) -> dict:
         conf = {"signup_open": cfg.signup_open, "captcha": cfg.captcha,
+                "discovery_limit": DISCOVERY_LIMIT, "named_limit": MAX_NAMED_COMPETITORS,
                 "runs_per_user_day": cfg.runs_per_user_day,
                 "chat_per_user_day": cfg.chat_per_user_day, "private_mode": cfg.private_mode,
                 "sample": (sample_report.info(settings.data_dir) or {}).get("target")}
@@ -914,6 +943,27 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
 
     CAPTCHA_MSG = "The automatic check that you are not a bot did not finish. Please try again."
 
+    @app.post("/api/owner/setup")
+    async def owner_setup(request: Request, body: OwnerSetupBody):
+        same_origin(request)
+        secret = os.getenv("RESURGE_OWNER_SETUP_TOKEN", "")
+        if not accounts.owner_email or len(secret) < 32:
+            raise HTTPException(404, "Not found.")
+        ip = client_ip(request)
+        if not limiter.hit(f"owner-setup:{ip}", 8, 600):
+            return fail("Too many attempts. Try again later.", 429)
+        if not hmac.compare_digest(secret.encode(), body.token.encode()):
+            return fail("Check the setup token.", 403)
+        if cfg.pwned_check and len(body.password) >= 10 and await pwned_count(body.password) > 0:
+            return fail("That password appears in a known data breach. Please choose another.")
+        digest = hashlib.sha256(secret.encode()).hexdigest()
+        try:
+            async with hashing:
+                await run_in_threadpool(accounts.set_owner_password, body.password, setup_digest=digest, ip=ip)
+        except AccountError as exc:
+            return fail(str(exc))
+        return reply({"ok": True})
+
     @app.post("/api/signup")
     async def signup(request: Request, body: SignupBody):
         same_origin(request)
@@ -1024,7 +1074,7 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
         jobs = []
         for j in accounts.jobs_for(user.id):
             view = job_view(j)
-            if j["status"] == "running":  # which of the seven steps it is on
+            if j["status"] == "running":  # which of the research steps it is on
                 prog = summarize(storage.get_events(j["run_id"], after_id=0, limit=5000), "running")
                 if prog["current"] is not None:
                     view["step"], view["steps"] = prog["current"] + 1, len(PHASES)
@@ -1042,6 +1092,14 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
         try:
             site = website_input(body.company)  # "linear.app" -> ("Linear", "https://linear.app")
             name, comps, qs = screen_brief_inputs(site[0] if site else body.company, body.competitors, body.questions)
+            region = body.region.strip() or "global"
+            focus = [part.strip() for part in body.focus.split(",") if part.strip()]
+            if len(focus) > 8 or any(len(part) > 80 for part in focus):
+                raise InputRejected("Enter up to eight focus areas of 80 characters each.")
+            industry = body.industry.strip()
+            audience = body.audience.strip() or "executive team"
+            if any(looks_like_injection(part) for part in [region, audience, industry, *focus]):
+                raise InputRejected("Use plain text for industry, audience, region and focus areas.", suspicious=True)
         except InputRejected as e:
             accounts.audit("input_blocked" if e.suspicious else "input_rejected", user_id=user.id, email=user.email,
                            ip=ip, detail=str(e)[:120])
@@ -1050,7 +1108,9 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
 
         try:
             brief = untrusted_brief(target=name, target_url=site[1] if site else None, competitors=comps,
-                                    competitor_urls=parse_competitors(body.competitors)[1], questions=qs)
+                                    competitor_urls=parse_competitors(body.competitors)[1], questions=qs,
+                                    region=region, focus_areas=focus, industry=industry or None, audience=audience,
+                                    max_competitors=body.max_competitors)
         except ValueError:
             return fail("Enter the name of a company, product or market.")
         run_id = new_run_id(brief.target)
@@ -1068,7 +1128,12 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
                          "queue": "The queue is full right now. Please try again in an hour."}[held], 429)
         # model guardrails run last, so requests refused by the cheap checks above cost no model calls
         try:
-            verdict = await G.Guardrails(await guard_llm(), settings.guardrails).check(G.request_text(name, comps, qs))
+            text = G.request_text(name, comps, qs)
+            if region != "global" or focus:
+                text += f"\nRegion: {region}\nFocus areas: {', '.join(focus)}"
+            if industry or audience != "executive team":
+                text += f"\nIndustry: {industry}\nAudience: {audience}"
+            verdict = await G.Guardrails(await guard_llm(), settings.guardrails).check(text)
         except BaseException:
             accounts.drop_job(run_id)
             raise
@@ -1111,6 +1176,7 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
             raise HTTPException(404, "Not found.")
         old = ResearchBrief.model_validate_json(job["brief"])
         body = AnalysisBody(company=old.target_url or old.target,
+                            max_competitors=min(old.max_competitors, DISCOVERY_LIMIT),
                             competitors=", ".join(old.competitor_urls.get(c, c) for c in old.competitors),
                             questions="\n".join(old.questions))
         return await new_analysis(request, body)
@@ -1128,6 +1194,7 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
             return fail("Enter the company's website, for example acme.com.")
         old = ResearchBrief.model_validate_json(job["brief"])
         res = await new_analysis(request, AnalysisBody(company=body.website,
+                                                       max_competitors=min(old.max_competitors, DISCOVERY_LIMIT),
                                                        competitors=", ".join(old.competitor_urls.get(c, c) for c in old.competitors),
                                                        questions="\n".join(old.questions)))
         if res.status_code == 201:
@@ -1201,7 +1268,7 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
             current = prog["current"]
             out["status_text"] = prog["phases"][current]["step"] if current is not None else "Getting started"
         out["now"], out["typical"], out["slow_after_s"] = time.time(), prog["typical"], prog["slow_after_s"]
-        out["progress"] = {"phases": prog["phases"], "counts": prog["counts"]}
+        out["progress"] = {key: prog[key] for key in ("phases", "counts", "companies")}
         out["events"] = prog["feed"][-60:]
         out["summary"], out["files"], out["missing"] = None, [], False
         out["feedback"], out["tailored"] = None, []
@@ -1256,7 +1323,11 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
         # an allowlist of file types (the comparison is case-insensitive, like macOS's file system)
         if base not in path.parents or not path.is_file() or path.suffix.lower() not in SERVABLE_SUFFIXES:
             raise HTTPException(404, "Not found.")
-        resp = FileResponse(path)
+        resp: Response
+        if path.name in ("report.html", "ask.html") and is_previous_report(path):
+            resp = Response(upgrade_report(path.read_bytes()), media_type="text/html")
+        else:
+            resp = FileResponse(path)
         resp.headers["Cache-Control"] = "private, no-store"
         if path.suffix.lower() in (".pdf", ".pptx"):  # save with a readable name
             stem = re.sub(r"[^A-Za-z0-9]+", "-", (accounts.job(run_id) or {}).get("target", "report")).strip("-")[:60]
@@ -1425,6 +1496,46 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
                                                      for k, v in sorted(counts.items(), key=lambda x: -x[1])]},
         })
 
+    @app.get("/api/admin/sample")
+    def sample_choices(request: Request):
+        require_admin(request)
+        return reply({"current": sample_report.info(settings.data_dir), "runs": accounts.finished_run_ids()})
+
+    @app.post("/api/admin/sample")
+    async def set_sample(request: Request, body: SampleBody):
+        user = require_admin(request)
+        same_origin(request)
+        async with sample_lock:
+            if body.run_id is None:
+                await run_in_threadpool(sample_report.remove, settings.data_dir)
+            else:
+                directory = settings.reports_dir / body.run_id
+                if directory.is_symlink() or any((directory / f).is_symlink() for f in sample_report.FILES):
+                    return fail("Invalid report.", 400)
+                job = accounts.job(body.run_id)
+                if not job or not job["user_id"] or job["status"] != "done" or not (directory / "report.html").is_file():
+                    return fail("Choose a finished analysis.", 404)
+                await run_in_threadpool(sample_report.publish, settings.data_dir, directory, job["target"], body.run_id)
+            accounts.audit("sample_updated", user_id=user.id, email=user.email, detail=body.run_id or "removed")
+        return reply({"current": sample_report.info(settings.data_dir)})
+
+    @app.post("/api/admin/diagnostics")
+    async def diagnostics(request: Request, ping: bool = False):
+        user = require_admin(request)
+        same_origin(request)
+        if diagnostics_lock.locked() or not limiter.hit("provider-check", 1, 60):
+            return fail("A provider check is running or was just requested. Try again in a minute.", 429)
+        from ..llm.doctor import run_doctor
+        from ..tools import SearchRouter
+
+        async with diagnostics_lock:
+            accounts.audit("provider_check", user_id=user.id, email=user.email)
+            rows = await run_doctor(Registry.load(settings.models_file), settings, storage, ping=ping)
+            router = SearchRouter()
+            backends = {kind: [b.name for b in router.available_backends(kind)]
+                        for kind in ("web", "news", "community", "reference", "code")}
+            return reply({"providers": rows, "search": backends})
+
     @app.post("/api/admin/users/{user_id}/{action}")
     async def admin_user(request: Request, user_id: int, action: str):
         user = require_admin(request)  # first: to anyone else this address doesn't exist
@@ -1463,13 +1574,18 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
         return plain(llms_txt(site_origin(request), cfg, sample and sample["target"]), "text/markdown; charset=utf-8")
 
     # ------------------------------------------------------- public sample report
+    @app.get("/api/sample/excerpts")
+    def public_excerpts(summary: bool = False):
+        preview = sample_report.preview(settings.data_dir)
+        return JSONResponse(preview if summary else preview["excerpts"], headers=NO_STORE)
+
     def sample_file(request: Request, name: str) -> Response:
         about = sample_report.info(settings.data_dir)
         path = sample_report.folder(settings.data_dir) / name
         if not about or not path.is_file():
             return frontend.not_found(origin=site_origin(request))
         if name == "report.html":  # the report with the sample banner; report text comes from the web: same CSP
-            resp: Response = Response(sample_report.page(settings.data_dir), media_type="text/html; charset=utf-8")
+            resp: Response = Response(upgrade_report(sample_report.page(settings.data_dir)), media_type="text/html; charset=utf-8")
             resp.headers["Content-Security-Policy"] = report_csp
         else:
             resp = FileResponse(path)
@@ -1508,7 +1624,7 @@ def create_hosted_app(config: HostedConfig | None = None, settings=None) -> Fast
                 for n in sample_report.DOWNLOADS if (d / n).is_file())
             banner = sample_report.SHARED_BANNER.replace("{downloads}", links if "href" in links else "")
             page = sample_report.with_banner((d / name).read_text(encoding="utf-8"), banner)
-            resp: Response = Response(page.encode(), media_type="text/html; charset=utf-8")
+            resp: Response = Response(upgrade_report(page.encode()), media_type="text/html; charset=utf-8")
             resp.headers["Content-Security-Policy"] = report_csp
         else:
             resp = FileResponse(d / name)

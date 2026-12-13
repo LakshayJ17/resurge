@@ -304,7 +304,7 @@ def test_admin_can_disable_an_account_and_others_cannot(make_client):
         victim = app.state.accounts.list_users()[0]["id"]
         assert client.post(f"/api/admin/users/{victim}/disable", headers=ORIGIN).status_code == 404  # not an admin
         boss = TestClient(app)
-        app.state.accounts.make_admin("boss@example.com", PW)  # admins are made from the command line
+        app.state.accounts.set_owner_password(PW)
         login(boss, "boss@example.com")
         assert boss.post(f"/api/admin/users/{victim}/disable", headers=ORIGIN).status_code == 200
         assert me(client) is None  # her session was revoked
@@ -595,7 +595,7 @@ def test_admin_actions_are_logged_with_who_did_what(make_client):
         wait_done(app, run_id)
         victim = app.state.accounts.list_users()[0]["id"]
         boss = TestClient(app)
-        app.state.accounts.make_admin("boss@example.com", PW)
+        app.state.accounts.set_owner_password(PW)
         login(boss, "boss@example.com")
         boss.get("/api/admin")
         boss.get("/api/admin")  # opened twice in a row: logged once
@@ -637,7 +637,7 @@ def test_the_admin_page_is_a_404_for_everyone_but_admins(make_client, tmp_path):
         signup(client)
         assert client.get("/admin").status_code == 404  # a normal account
         boss = TestClient(app)
-        app.state.accounts.make_admin("boss@example.com", PW)
+        app.state.accounts.set_owner_password(PW)
         login(boss, "boss@example.com")
         r = boss.get("/admin")
         assert r.status_code == 200 and "Admin panel" in r.text
@@ -681,7 +681,7 @@ def test_the_dashboard_cannot_even_be_confirmed_to_exist(make_client, tmp_path):
             same_as_missing(client, path)  # an ordinary account
         assert "admin_url" in me(client) and me(client)["admin_url"] is None
         boss = TestClient(app)
-        app.state.accounts.make_admin("boss@example.com", PW)
+        app.state.accounts.set_owner_password(PW)
         login(boss, "boss@example.com")
         assert boss.get("/api/session").json()["user"]["admin_url"] == "/admin"
         r = boss.get("/_next/static/chunks/dash.js")
@@ -703,7 +703,7 @@ def test_admin_data_needs_a_recent_log_in(make_client):
         signup(client, "ana@example.com")
         ana = acc.authenticate("ana@example.com", PW).id
         client.post("/api/logout", headers=ORIGIN)
-        acc.make_admin("boss@example.com", PW)
+        acc.set_owner_password(PW)
         login(client, "boss@example.com")
         assert client.get("/api/admin").status_code == 200
         acc._exec("UPDATE sessions SET created_at=created_at-?", (ADMIN_FRESH_S + 60,))  # log-in 12 h + 1 min ago
@@ -818,7 +818,7 @@ def test_a_log_in_racing_a_password_change_gets_no_session(make_client, monkeypa
 
 
 def test_signing_up_with_the_admin_address_costs_the_same_hashing_work(make_client, monkeypatch):
-    client, _ = make_client()  # admin_emails={"boss@example.com"}
+    client, _ = make_client()  # owner_email="boss@example.com"
     calls = []
     real = acc_mod.hash_password
     monkeypatch.setattr(acc_mod, "hash_password", lambda pw: calls.append(pw) or real(pw))
@@ -1069,27 +1069,42 @@ def test_nobody_can_claim_the_admin_address_through_sign_up(make_client):
         for email in ("boss@example.com", "BOSS@Example.com", "boss+x@example.com"):
             r = signup(client, email)
             assert r.status_code == 400 and "user" not in r.json(), email
-        app.state.accounts.make_admin("boss@example.com", PW)
+        app.state.accounts.set_owner_password(PW)
         assert login(client, "boss@example.com").status_code == 200 and me(client)["is_admin"] is True
+
+
+def test_fresh_install_reserves_one_configured_owner(tmp_path, monkeypatch):
+    from resurge.web.hosted import HostedConfig
+
+    monkeypatch.setenv("RESURGE_OWNER_EMAIL", "owner@example.com,other@example.com")
+    with pytest.raises(ValueError, match="single email"):
+        Accounts(tmp_path / "accounts.db", HostedConfig().owner_email)
+    monkeypatch.setenv("RESURGE_OWNER_EMAIL", "Owner@Example.com")
+    accounts = Accounts(tmp_path / "accounts.db", HostedConfig().owner_email)
+    assert not accounts.create_user("first@example.com", PW).is_admin
+    with pytest.raises(AccountError):
+        accounts.create_user("owner+alias@example.com", PW)
+    assert accounts.set_owner_password(PW).email == "owner@example.com"
+    assert accounts.authenticate("owner@example.com", PW).is_admin
 
 
 def test_admin_rights_end_when_the_address_leaves_the_config(tmp_path):
     from resurge.web.accounts import Accounts
 
-    acc = Accounts(tmp_path / "a.db", {"boss@example.com"})
-    acc.make_admin("boss@example.com", PW)
+    acc = Accounts(tmp_path / "a.db", "boss@example.com")
+    acc.set_owner_password(PW)
     assert acc.authenticate("boss@example.com", PW).is_admin
-    assert not Accounts(tmp_path / "a.db", set()).authenticate("boss@example.com", PW).is_admin
+    assert not Accounts(tmp_path / "a.db").authenticate("boss@example.com", PW).is_admin
 
 
-def test_make_admin_takes_over_a_squatted_alias(tmp_path):
+def test_owner_setup_recovers_a_previously_registered_alias(tmp_path):
     from resurge.web.accounts import AccountError, Accounts
 
-    acc = Accounts(tmp_path / "a.db", set())
+    acc = Accounts(tmp_path / "a.db")
     acc.create_user("boss+x@example.com", "squatter's password")
     token = acc.create_session(acc.list_users()[0]["id"])
-    acc = Accounts(tmp_path / "a.db", {"boss@example.com"})
-    acc.make_admin("boss@example.com", PW)
+    acc = Accounts(tmp_path / "a.db", "boss@example.com")
+    acc.set_owner_password(PW)
     assert acc.session_user(token) is None  # the squatter is logged out
     with pytest.raises(AccountError):
         acc.authenticate("boss+x@example.com", "squatter's password")
@@ -1228,7 +1243,7 @@ def test_run_folders_serve_only_report_file_types(make_client):
 def test_admin_actions_reject_ids_sqlite_cannot_hold(make_client):
     client, app = make_client()
     with client:
-        app.state.accounts.make_admin("boss@example.com", PW)
+        app.state.accounts.set_owner_password(PW)
         login(client, "boss@example.com")
         assert client.post(f"/api/admin/users/{2 ** 70}/disable", headers=ORIGIN).status_code == 404
 
@@ -1471,16 +1486,22 @@ def test_live_feed_never_shows_server_paths():
     assert clean_message("Reading https://example.com/pricing/plans") == "Reading https://example.com/pricing/plans"
 
 
-def test_cli_admin_command(tmp_path, monkeypatch):
-    from typer.testing import CliRunner
-
-    from resurge import cli
-    from resurge.config import Settings
-    from resurge.web.accounts import Accounts
-
-    monkeypatch.setattr(cli, "_settings", lambda *a, **k: Settings(home=tmp_path))
-    monkeypatch.setenv("RESURGE_ADMIN_EMAILS", "boss@example.com")
-    res = CliRunner().invoke(cli.app, ["admin", "boss@example.com", "--password-stdin"], input=PW + "\n")
-    assert res.exit_code == 0, res.output
-    acc = Accounts(Path(tmp_path) / "data" / "accounts.db", {"boss@example.com"})
-    assert acc.authenticate("boss@example.com", PW).is_admin
+def test_owner_setup_and_recovery_use_each_secret_once(make_client, monkeypatch):
+    client, app = make_client()
+    token = "owner-test-token-" * 3
+    url = "/api/owner/setup"
+    body = {"password": PW, "token": token}
+    with client:
+        monkeypatch.delenv("RESURGE_OWNER_SETUP_TOKEN", raising=False)
+        assert client.post(url, json=body, headers=ORIGIN).status_code == 404
+        monkeypatch.setenv("RESURGE_OWNER_SETUP_TOKEN", token)
+        assert client.post(url, json={**body, "email": "other@example.com"}, headers=ORIGIN).status_code == 400
+        assert client.post(url, json={**body, "token": "wrong"}, headers=ORIGIN).status_code == 403
+        assert client.post(url, json=body, headers=ORIGIN).status_code == 200
+        assert login(client, "boss@example.com").json()["user"]["is_admin"]
+        assert client.post(url, json=body, headers=ORIGIN).status_code == 400
+        fresh = token + "2"
+        monkeypatch.setenv("RESURGE_OWNER_SETUP_TOKEN", fresh)
+        assert client.post(url, json={**body, "token": fresh, "password": PW + "2"}, headers=ORIGIN).status_code == 200
+        assert me(client) is None
+        assert login(client, "boss@example.com", PW + "2").json()["user"]["is_admin"]

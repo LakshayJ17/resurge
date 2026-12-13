@@ -1,4 +1,4 @@
-"""`resurge doctor` - the Model Router's infrastructure check.
+"""Model and provider diagnostics for the admin dashboard.
 
 For every provider: is a key configured, does the key work (GET /models), which
 configured models really exist (missing ones are disabled for 24h so runs don't

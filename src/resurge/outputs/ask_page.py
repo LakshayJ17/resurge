@@ -1,7 +1,7 @@
 """The "Ask the research" page: one standalone chat page (``ask.html``) next to the report.
 
 It talks only to the same origin (``/api/runs/<run_id>/chat``), so it works when the hosted app serves the run;
-opened as a file it explains how to ask from the terminal instead.
+opened as a file it explains how to open chat on the website.
 
 Security: the target and suggested questions come from web pages via LLMs, so Jinja autoescaping is on, CSS is
 inline, and the page carries a strict Content-Security-Policy; its one script is allowed by its SHA-256 hash.

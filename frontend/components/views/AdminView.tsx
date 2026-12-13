@@ -7,6 +7,7 @@ import { api, ApiError, post } from "@/lib/api";
 import { clock, duration, stopwatch, when } from "@/lib/format";
 import type { AdminData, JobStatus } from "@/lib/types";
 import { Bars, DailyChart, Delta, pct, QualityChart, Quota, Stat } from "../AdminCharts";
+import { ProviderChecks, SampleControls } from "../AdminOperations";
 import { Loading } from "../Loading";
 import { Problem, RequireUser } from "../RequireUser";
 
@@ -108,7 +109,7 @@ function Admin() {
         <div>
           <p className="eyebrow">Admin</p>
           <h1>Dashboard</h1>
-          <p className="meta">{data.now.users} accounts. Updated {clock(loadedAt)}, refreshes every 30 seconds.</p>
+          <p className="meta">{data.now.users} {data.now.users === 1 ? "account" : "accounts"} · Updated {clock(loadedAt)} · Refreshes every 30 seconds</p>
         </div>
         <div className="admin-tools">
           <div className="seg" role="group" aria-label="Period">
@@ -143,10 +144,10 @@ function Admin() {
       </div>
       <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} className="tab-panel">
         {tab === "overview" && <Overview data={data} />}
-        {tab === "analyses" && <Analyses jobs={data.jobs} />}
+        {tab === "analyses" && <><SampleControls /><Analyses jobs={data.jobs} /></>}
         {tab === "people" && <People users={data.users} onToggle={toggle} />}
         {tab === "feedback" && <FeedbackTab usage={data.usage} />}
-        {tab === "models" && <Models models={data.models} />}
+        {tab === "models" && <><ProviderChecks /><Models models={data.models} /></>}
         {tab === "security" && <Security security={data.security} />}
       </div>
     </div>

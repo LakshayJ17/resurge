@@ -5,7 +5,7 @@
 # /chat/completions endpoint, so one lean client serves all of them. Limits are conservative defaults taken
 # from provider docs / community reports; the router ALSO learns live from
 # 429s and x-ratelimit headers, auto-disables models that 404/403, and
-# `resurge doctor` lists what your keys can really reach. Edit freely.
+# The admin dashboard lists what your keys can really reach. Edit freely.
 #
 # Fields
 #   family           model lineage - used for cross-family verification
@@ -91,7 +91,7 @@ roles:
   brief_writer:      {prefer: [groq/openai/gpt-oss-20b, gemini/gemini-3.1-flash-lite, gemini/gemma-4-26b-a4b-it], tags: [fast], max_tokens: 1200}
   competitor_finder:        {prefer: [groq/openai/gpt-oss-120b, gemini/gemini-3.5-flash-lite, groq/qwen/qwen3.8-27b], tags: [reasoning, analysis], max_tokens: 2500}
   research_agent:   {prefer: [groq/openai/gpt-oss-120b, groq/qwen/qwen3.8-27b, gemini/gemini-3.5-flash-lite], tags: [reasoning], max_tokens: 1500}
-  fact_extractor:      {prefer: [gemini/gemini-3.5-flash-lite, gemini/gemma-4-31b-it, groq/openai/gpt-oss-20b], tags: [extraction], max_tokens: 3000}
+  fact_extractor:      {prefer: [gemini/gemini-3.5-flash-lite, groq/openai/gpt-oss-20b, gemini/gemma-4-31b-it], tags: [extraction], max_tokens: 3000}
   # Qwen first: a family no extractor uses, so cross-family checking keeps its first choice. Gemma has 1.5K RPD; OpenRouter's 50/day shared pool is a late fallback.
   fact_checker:        {prefer: [groq/qwen/qwen3.8-27b, gemini/gemma-4-31b-it, openrouter/nvidia/nemotron-3-ultra-550b-a55b:free], tags: [verifier], max_tokens: 2500, cross_family: true}
   reviewer:         {prefer: [openrouter/nvidia/nemotron-3-ultra-550b-a55b:free, groq/openai/gpt-oss-120b, gemini/gemini-3.6-flash], tags: [verifier, reasoning], max_tokens: 2000, cross_family: true}
@@ -103,7 +103,7 @@ roles:
   security_screener:      {prefer: [groq/meta-llama/llama-prompt-guard-2-86m], tags: [guard], max_tokens: 8, fallback: false}
   # Input guardrails: policy check of what people type (gpt-oss-safeguard first; small general models apply the same policy when it is busy)
   guardrail:           {prefer: [groq/openai/gpt-oss-safeguard-20b, groq/openai/gpt-oss-20b, gemini/gemini-3.5-flash-lite, groq/qwen/qwen3.8-27b, gemini/gemini-3.1-flash-lite, gemini/gemma-4-26b-a4b-it, groq/openai/gpt-oss-120b], tags: [guardrail], max_tokens: 800, fallback: false}
-  # RAG chat over finished runs (resurge chat / web app): fast, strong, generous daily quota
+  # RAG chat over finished runs (web app): fast, strong, generous daily quota
   rag_answerer:        {prefer: [groq/openai/gpt-oss-120b, gemini/gemini-3.5-flash-lite, gemini/gemma-4-31b-it], tags: [writer, analysis], max_tokens: 1200}
   # Non-reasoning models first: with max_tokens 200 a reasoning model can spend the budget thinking and return nothing.
   rag_condenser:       {prefer: [gemini/gemini-3.1-flash-lite, gemini/gemma-4-26b-a4b-it, groq/openai/gpt-oss-20b], tags: [fast], max_tokens: 200}

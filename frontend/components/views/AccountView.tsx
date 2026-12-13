@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PasswordInput } from "@/components/PasswordInput";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { post } from "@/lib/api";
@@ -73,8 +74,9 @@ function Account({ user, onDeleted }: { user: User; onDeleted: (message: string)
   };
 
   return (
-    <div className="wrap page reveal">
+    <div className="wrap page reveal account">
       <header className="page-head">
+        <span className="initial" aria-hidden="true">{user.email.charAt(0).toUpperCase()}</span>
         <h1>Your account</h1>
         <p className="meta">{user.email}</p>
       </header>
@@ -86,13 +88,13 @@ function Account({ user, onDeleted }: { user: User; onDeleted: (message: string)
         <form onSubmit={changePassword} className="measure">
           <div className="field">
             <label htmlFor="cur">Current password</label>
-            <input id="cur" type="password" required maxLength={200} autoComplete="current-password" value={current}
+            <PasswordInput id="cur" fieldName="current password" required maxLength={200} autoComplete="current-password" value={current}
               onChange={(e) => setCurrent(e.target.value)} />
           </div>
           <div className="field">
             <label htmlFor="new">New password</label>
             <p className="hint">At least 10 characters. Changing it logs you out on every other device.</p>
-            <input id="new" type="password" required minLength={10} maxLength={200} autoComplete="new-password"
+            <PasswordInput id="new" fieldName="new password" required minLength={10} maxLength={200} autoComplete="new-password"
               value={next} onChange={(e) => setNext(e.target.value)} />
           </div>
           <button className="btn" type="submit" disabled={busy}>Change password</button>
@@ -106,21 +108,23 @@ function Account({ user, onDeleted }: { user: User; onDeleted: (message: string)
       </section>
 
       <section aria-labelledby="del">
-        <h2 id="del">Delete account</h2>
-        <p className="measure">Deletes your account, your analyses and their reports. This cannot be undone.</p>
-        <form onSubmit={remove} className="measure">
-          <div className="field">
-            <label htmlFor="delpw">Password</label>
-            <input id="delpw" type="password" required maxLength={200} autoComplete="current-password"
-              value={delPassword} onChange={(e) => setDelPassword(e.target.value)} />
-          </div>
-          <div className="field">
-            <label htmlFor="confirm">Type DELETE to confirm</label>
-            <input id="confirm" type="text" required maxLength={10} autoComplete="off" value={confirm}
-              onChange={(e) => setConfirm(e.target.value)} />
-          </div>
-          <button className="btn danger" type="submit" disabled={busy}>Delete my account</button>
-        </form>
+        <details>
+          <summary id="del">Delete account</summary>
+          <p className="measure">Deletes your account, your analyses and their reports. This cannot be undone.</p>
+          <form onSubmit={remove} className="measure">
+            <div className="field">
+              <label htmlFor="delpw">Password</label>
+              <PasswordInput id="delpw" required maxLength={200} autoComplete="current-password"
+                value={delPassword} onChange={(e) => setDelPassword(e.target.value)} />
+            </div>
+            <div className="field">
+              <label htmlFor="confirm">Type DELETE to confirm</label>
+              <input id="confirm" type="text" required maxLength={10} autoComplete="off" value={confirm}
+                onChange={(e) => setConfirm(e.target.value)} />
+            </div>
+            <button className="btn danger" type="submit" disabled={busy}>Delete my account</button>
+          </form>
+        </details>
       </section>
     </div>
   );

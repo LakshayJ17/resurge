@@ -66,12 +66,11 @@ def test_intake_keeps_only_results_about_the_stated_site():
 
 def test_a_website_target_gets_the_sites_own_name_and_self_description():
     from resurge.agents.brief_writer import BriefWriter
-    from resurge.cli import _site_target
+    from resurge.input_guard import website_input
     from resurge.tools.fetch import extract_html, site_about
 
-    # the command line reads a website like the web app does
-    assert _site_target("https://www.fix-it.ai", None) == {"target": "Fix-it", "target_url": "https://fix-it.ai"}
-    assert _site_target("Notion", None) == {"target": "Notion", "target_url": None}
+    assert website_input("https://www.fix-it.ai") == ("Fix-it", "https://fix-it.ai")
+    assert website_input("Notion") is None
     # only a name guessed from the address may be replaced by the one the site uses
     assert BriefWriter._named_from_domain("Fix-it", "fix-it.ai")
     assert BriefWriter._named_from_domain("Linear", "linear.app")

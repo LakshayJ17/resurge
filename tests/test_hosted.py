@@ -68,7 +68,7 @@ def make_client(tmp_path, monkeypatch):
     site = fake_website(tmp_path / "site")
 
     def build(**overrides):
-        cfg = HostedConfig(signup_open=True, admin_emails={"boss@example.com"}, runs_per_user_day=2, runs_per_ip_day=50,
+        cfg = HostedConfig(signup_open=True, owner_email="boss@example.com", runs_per_user_day=2, runs_per_ip_day=50,
                            runs_total_day=50, max_concurrent=1, max_queue=10, chat_per_user_day=2,
                            public_url="", trust_proxy=False, private_mode=False, pwned_check=False,
                            frontend_dir=str(site), extra_origins=set(), allowed_hosts={"testserver"},
@@ -111,6 +111,26 @@ def start_analysis(client, company="Nimbus Notes"):
 
 
 # --------------------------------------------------------------------------- accounts & sessions
+def test_startup_upgrades_jobs_before_indexing_share_tokens(tmp_path):
+    path = tmp_path / "accounts.db"
+    with sqlite3.connect(path) as db:
+        db.executescript("""
+            CREATE TABLE jobs(
+                run_id TEXT PRIMARY KEY, user_id INTEGER, target TEXT, brief TEXT, status TEXT,
+                created_at REAL, started_at REAL, finished_at REAL, error TEXT, ip TEXT,
+                owner_key TEXT, restarts INTEGER DEFAULT 0);
+            INSERT INTO jobs(run_id, user_id, target, brief, status)
+            VALUES('original', 1, 'Notion', '{}', 'done');
+        """)
+    accounts = Accounts(path)
+    job = accounts.job("original")
+    assert job["target"] == "Notion" and job["choices"] is None and job["share_token"] is None
+    token = accounts.set_share(1, "original", True)
+    assert Accounts(path).shared_job(token)["run_id"] == "original"
+    with sqlite3.connect(path) as db:
+        assert [row[2] for row in db.execute("PRAGMA index_info(idx_jobs_share)")] == ["share_token"]
+
+
 def test_passwords_are_salted_scrypt_and_tokens_are_stored_hashed(tmp_path):
     h1, h2 = hash_password("same password"), hash_password("same password")
     assert h1 != h2 and h1.startswith("scrypt$") and verify_password("same password", h1)
@@ -291,6 +311,28 @@ def test_analysis_runs_and_only_its_owner_can_see_it(make_client):
         assert client.post(f"/api/runs/{run_id}/chat", json={"question": "Hi?"}, headers=ORIGIN).status_code == 404
 
 
+def test_web_pages_share_the_palette_and_leave_archived_files_unchanged(make_client, tmp_path):
+    client, app = make_client()
+    with client:
+        signup(client)
+        run_id = start_analysis(client)
+        assert wait_done(app, run_id)["status"] == "done"
+        for name in ("report.html", "ask.html"):
+            path = tmp_path / "reports" / run_id / name
+            url = f"/a/{run_id}/{name}"
+            page = client.get(url).content
+            assert page == path.read_bytes() and b"--accent: #00644e" in page
+            # Simulate a saved page predating the shared palette.
+            archived = re.sub(rb"/\* Resurge report palette \*/.*?(?=:root \{\s+--sans:)",
+                              b":root {--bg: #fff; --accent: #1f4e8c;}", page, count=1, flags=re.S)
+            assert b"--accent: #00644e" not in archived
+            path.write_bytes(archived)
+            served = client.get(url).content
+            assert b"--accent: #00644e" in served and b"--accent: #94dfbd" in served
+            assert served.split(b"</style>", 1)[1] == archived.split(b"</style>", 1)[1]
+            assert path.read_bytes() == archived
+
+
 def test_a_website_can_be_typed_instead_of_a_name(make_client):
     client, app = make_client()
     with client:
@@ -423,7 +465,7 @@ def test_admin_api_is_admin_only(make_client):
         signup(client)
         assert client.get("/api/admin").status_code == 404
         client.post("/api/logout", headers=ORIGIN)
-        app.state.accounts.make_admin("boss@example.com", PW)  # admins are made from the command line
+        app.state.accounts.set_owner_password(PW)
         login(client, "boss@example.com")
         assert me(client)["is_admin"] is True and me(client)["remaining"] is None
         data = client.get("/api/admin").json()
@@ -569,7 +611,7 @@ def test_feedback_is_saved_screened_and_shapes_the_next_run(make_client, monkeyp
         signup(client, "bo@example.com")
         assert client.post(url, json={"rating": 1}, headers=ORIGIN).status_code == 404
         client.post("/api/logout", headers=ORIGIN)
-        app.state.accounts.make_admin("boss@example.com", PW)
+        app.state.accounts.set_owner_password(PW)
         login(client, "boss@example.com")
         assert client.get(f"/api/analyses/{first}").json()["can_rate"] is False
         usage = client.get("/api/admin").json()["usage"]
@@ -736,7 +778,7 @@ def test_refreshing_an_analysis_repeats_it_and_compares_with_the_persons_own_las
     with client:
         signup(client)
         r = client.post("/api/analyses", json={"company": "Nimbus Notes", "competitors": "Atlas Docs",
-                                               "questions": "What does Atlas charge?"}, headers=ORIGIN)
+                                               "questions": "What does Atlas charge?", "max_competitors": 2}, headers=ORIGIN)
         first = r.json()["run_id"]
         wait_done(app, first)
         assert seen[0][0].compare_with == "" and "reuse_days" not in seen[0][1]  # nothing of theirs to compare with
@@ -745,6 +787,7 @@ def test_refreshing_an_analysis_repeats_it_and_compares_with_the_persons_own_las
         second = r.json()["run_id"]
         wait_done(app, second)
         brief, kw = seen[1]
+        assert brief.max_competitors == 2
         assert second != first and (brief.target, brief.competitors, brief.questions) == (
             "Nimbus Notes", ["Atlas Docs"], ["What does Atlas charge?"])
         assert brief.compare_with == first and kw["reuse_days"] == 0  # researched afresh, against their last report
@@ -816,10 +859,65 @@ def test_admin_sees_how_the_free_models_are_doing(make_client, tmp_path):
                            tokens_in=10, tokens_out=5, latency_ms=2000, ok=ok, cached=False, error=err)
     st.set_disabled("gemini/gemini-3.8-flash", time.time() + 3600, "daily quota used up")
     with client:
-        app.state.accounts.make_admin("boss@example.com", PW)
+        app.state.accounts.set_owner_password(PW)
         login(client, "boss@example.com")
         models = client.get("/api/admin").json()["models"]
     m = next(x for x in models["models"] if x["model"] == "groq/openai/gpt-oss-120b")
     assert (m["calls"], m["failed"], m["seconds"]) == (3, 1, 2.0) and "429" in m["last_error"]
     assert next(p for p in models["providers"] if p["name"] == "groq")["failed"] == 1
     assert [d["model"] for d in models["disabled"]] == ["gemini/gemini-3.8-flash"]
+
+
+def test_dashboard_keeps_region_and_focus(make_client):
+    client, app = make_client()
+    with client:
+        signup(client)
+        response = client.post("/api/analyses", headers=ORIGIN,
+                               json={"company": "Nimbus", "region": "India", "focus": "Pricing, integrations",
+                                     "industry": "Software", "audience": "Sales", "max_competitors": 2})
+        assert response.status_code == 201
+        brief = json.loads(app.state.accounts.job(response.json()["run_id"])["brief"])
+        assert (brief["industry"], brief["audience"], brief["max_competitors"]) == ("Software", "Sales", 2)
+        assert brief["region"] == "India" and brief["focus_areas"] == ["Pricing", "integrations"]
+
+
+def test_live_diagnostics_require_admin_and_run_on_demand(make_client, monkeypatch):
+    from resurge.llm import doctor
+
+    calls = []
+
+    async def fake_check(registry, settings, storage, ping=False):
+        calls.append(ping)
+        return [{"provider": "example", "status": "ok"}]
+
+    monkeypatch.setattr(doctor, "run_doctor", fake_check)
+    client, app = make_client()
+    with client:
+        url = "/api/admin/diagnostics?ping=true"
+        assert client.post(url, headers=ORIGIN).status_code == 404
+        app.state.accounts.set_owner_password(PW)
+        login(client, "boss@example.com")
+        assert client.post(url, headers=ORIGIN).json()["providers"][0]["status"] == "ok"
+        assert client.post(url, headers=ORIGIN).status_code == 429
+        assert calls == [True]
+
+def test_web_competitor_limits_match_pipeline(make_client):
+    from resurge.budget import Budget
+
+    client, app = make_client()
+    with client:
+        signup(client)
+        conf = client.get("/api/session").json()["config"]
+        assert conf["discovery_limit"] == Budget().limits.competitors == 3
+        assert conf["named_limit"] == 6
+        for n in (4, 6):
+            bad = client.post("/api/analyses", headers=ORIGIN, json={"company": "Nimbus", "max_competitors": n})
+            assert bad.status_code == 400
+        names = "Atlas, Quill, Sprout, Linear, Notion, Coda"
+        bad = client.post("/api/analyses", headers=ORIGIN, json={"company": "Nimbus", "competitors": names + ", Slack"})
+        assert bad.status_code == 400
+        ok = client.post("/api/analyses", headers=ORIGIN, json={"company": "Nimbus", "competitors": names})
+        assert ok.status_code == 201
+        saved = json.loads(app.state.accounts.job(ok.json()["run_id"])["brief"])
+        assert saved["competitors"] == names.split(", ")
+        assert saved["max_competitors"] == 3

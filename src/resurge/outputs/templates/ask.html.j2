@@ -7,23 +7,9 @@
 <meta name="referrer" content="no-referrer">
 <title>Ask the research | {{ target }} research report</title>
 <style>
+{% include "theme.css" %}
 :root {
-  color-scheme: light;
-  --bg: #fbfaf7; --ink: #1c1b18; --ink-2: #3d3b36; --muted: #6b6862;
-  --rule: rgba(28, 27, 24, .13); --rule-2: rgba(28, 27, 24, .26); --tint: rgba(28, 27, 24, .035);
-  --bar: #5f5c56; --bar-2: rgba(95, 92, 86, .42); --bar-3: rgba(28, 27, 24, .09);
-  --accent: #1f4e8c;
-  --serif: "Iowan Old Style", "Charter", "Sitka Text", Cambria, Georgia, "Times New Roman", serif;
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --bg: #151514; --ink: #ecebe6; --ink-2: #cfcdc6; --muted: #9e9b93;
-    --rule: rgba(236, 235, 230, .14); --rule-2: rgba(236, 235, 230, .28); --tint: rgba(236, 235, 230, .05);
-    --bar: #bdbab2; --bar-2: rgba(189, 186, 178, .45); --bar-3: rgba(236, 235, 230, .1);
-    --accent: #8fb5e8;
-  }
 }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
@@ -32,7 +18,7 @@ a { color: var(--ink); text-decoration: underline; text-decoration-color: var(--
 a:hover { text-decoration-color: var(--ink); }
 a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 h1, h2, h3, h4 { margin: 0; color: var(--ink); }
-h1 { font: 600 38px/1.15 var(--serif); letter-spacing: -.01em; max-width: 30ch; }
+h1 { font: 400 46px/1.15 Georgia, serif; letter-spacing: -.01em; max-width: 30ch; }
 code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; }
 pre.code { margin: 8px 0 12px; padding: 10px 0; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
 .muted { color: var(--muted); }
@@ -41,24 +27,37 @@ pre.code { margin: 8px 0 12px; padding: 10px 0; border-top: 1px solid var(--rule
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .lede { font-size: 19px; line-height: 1.55; color: var(--ink-2); max-width: 64ch; }
 .ask-log { margin: 0 0 20px; }
-.msg { padding: 16px 0; border-top: 1px solid var(--rule); max-width: 72ch; }
+.msg { padding: 16px 20px; border: 1px solid var(--rule); border-radius: 14px; margin-bottom: 16px; }
 .msg-user .msg-body { font-weight: 600; }
 .msg-body { white-space: pre-wrap; }
 .msg-meta { font-size: 13px; color: var(--muted); margin-top: 6px; }
 .msg-cites { font-size: 14px; color: var(--ink-2); margin: 8px 0 4px; }
-.ask-form { display: flex; gap: 8px; max-width: 72ch; }
-.ask-form input { flex: 1; font: inherit; padding: 10px 12px; border: 1px solid var(--rule-2); border-radius: 6px; background: transparent; color: var(--ink); min-height: 44px; }
-.btn { font: inherit; font-weight: 600; min-height: 44px; padding: 0 20px; border-radius: 6px; border: 1px solid var(--ink); background: var(--ink); color: var(--bg); cursor: pointer; }
+.ask-form { display: flex; gap: 8px; width: 100%; }
+.ask-form input { flex: 1; min-width: 0; font: inherit; padding: 10px 12px; border: 1px solid var(--rule-2); border-radius: 9px; background: transparent; color: var(--ink); min-height: 50px; }
+.btn { font: inherit; font-weight: 600; min-height: 50px; padding: 0 20px; border-radius: 9px; border: 1px solid var(--accent); background: var(--accent); color: var(--bg); cursor: pointer; }
 .btn:hover { opacity: .88; }
 .btn:disabled { opacity: .5; cursor: progress; }
 .suggest { margin-top: 16px; font-size: 14px; color: var(--muted); }
-.suggest button { display: block; font: inherit; font-size: 15px; color: var(--ink); background: none; border: 0; padding: 4px 0; cursor: pointer; text-align: left; text-decoration: underline; text-decoration-color: var(--rule-2); text-underline-offset: 3px; }
-.suggest button:hover { text-decoration-color: var(--ink); }
-.main { padding: 48px 64px 96px; max-width: 1080px; }
+.suggest button { display: block; color: var(--ink); font: inherit; font-size: 15px; background: none; cursor: pointer; margin: 10px 0; border: 1px solid var(--rule); border-radius: 10px; padding: 10px 16px; text-align: left; }
+.suggest button:hover { background: var(--tint); border-color: var(--rule-2); }
+.main { margin: auto; padding: 56px 36px 96px; max-width: 840px; overflow-wrap: anywhere; }
 .back { font-size: 14px; }
 [hidden] { display: none !important; }
-h1 { margin: 12px 0 16px; }
+h1 { margin: 32px 0 16px; }
+h1::before { content: ""; display: block; width: 36px; height: 3px; background: var(--accent); margin-bottom: 18px; }
+.ask { margin-top: 32px; }
+.ask-log:empty { display: none; }
+.msg-user { margin-left: auto; max-width: 85%; background: var(--tint); }
+.msg-cites { padding-left: 20px; }
+.msg-cites li { margin-bottom: 10px; }
 @media (max-width: 860px) { .main { padding: 28px 16px 64px; } h1 { font-size: 30px; } .lede { font-size: 17px; } .ask-form { flex-direction: column; } }
+.ask-form input { background: var(--tint); }
+.msg-bot { background: var(--tint); }
+.msg-user { background: transparent; border-color: var(--accent); }
+@media (prefers-reduced-motion: no-preference) {
+  .msg { animation: message-in .22s ease-out; }
+  @keyframes message-in { from { opacity: 0; transform: translateY(5px); } }
+}
 </style>
 </head>
 <body>

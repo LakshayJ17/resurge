@@ -1,7 +1,14 @@
+"use client";
+
+import { usePathname } from "next/navigation";
 import Link from "next/link";
 
+import { useSession } from "./SessionProvider";
+import { Logo } from "./Logo";
+
 export function SiteFooter() {
-  return (
+  const { session } = useSession();
+  if (usePathname() === "/") return (
     <footer className="site-foot">
       <div className="wrap">
         <p>
@@ -11,6 +18,21 @@ export function SiteFooter() {
         </p>
         <nav aria-label="Footer">
           <Link href="/#how">How it works</Link>
+          <Link href="/privacy">Privacy</Link>
+        </nav>
+      </div>
+    </footer>
+  );
+
+  return (
+    <footer className="site-foot">
+      <div className="wrap">
+        <Link href="/" className="brand"><Logo />Resurge</Link>
+        <p>AI can misread a source. Check the original before relying on a finding.</p>
+        <nav aria-label="Footer">
+          <Link href="/#how">How it works</Link>
+          {session?.config.sample && <a href="/sample">Sample report</a>}
+          <Link href="/#faq">FAQ</Link>
           <Link href="/privacy">Privacy</Link>
         </nav>
       </div>

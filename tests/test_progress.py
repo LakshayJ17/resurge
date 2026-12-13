@@ -100,3 +100,16 @@ def test_every_step_has_an_expected_time():
 
 def test_clean_message_keeps_prices_and_ratios():
     assert clean_message("▶ Pricing at $10/user/month and 8/9 usable") == "Pricing at $10/user/month and 8/9 usable"
+
+
+def test_per_company_counts_follow_real_fetches_and_latest_verdict():
+    events = RUN + [
+        ev(16, "done", "Swiggy: 0 verified facts (2 searches, 6 pages)"),
+        ev(17, "info", "Swiggy: fetched 1/2 pages, 5 evidence chunks (pricing)"),
+        ev(18, "done", "Swiggy: 3 verified facts (3 searches, 8 pages)"),
+    ]
+    assert summarize(events[:-2], "running")["companies"][1]["facts"] == 0
+    assert summarize(events, "running")["companies"] == [
+        {"name": "Zomato", "pages": 4, "facts": None},
+        {"name": "Swiggy", "pages": 6, "facts": 3},
+    ]

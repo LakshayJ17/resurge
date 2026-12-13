@@ -1,6 +1,6 @@
 """Edge cases found in the post-build audit: multilingual grounding, number integrity, currencies, duplicate and
 self-referencing competitors, cancellation, stale runs, empty web, fair search budgets, watch-mode noise,
-untrusted briefs, CLI separators."""
+untrusted briefs, competitor separators."""
 
 from __future__ import annotations
 
@@ -68,11 +68,11 @@ def test_untrusted_briefs_are_cleaned_or_rejected():
     assert (len(capped.target), len(capped.competitors), len(capped.questions[0]), capped.max_competitors) == (160, 10, 300, 10)
 
 
-def test_cli_list_separators():
-    from resurge.cli import _split
+def test_web_list_separators():
+    from resurge.input_guard import parse_competitors
 
-    assert _split("Coda, ClickUp") == ["Coda", "ClickUp"]
-    assert _split("Acme, Inc.;Beta Corp") == ["Acme, Inc.", "Beta Corp"]
+    assert parse_competitors("Coda, ClickUp")[0] == ["Coda", "ClickUp"]
+    assert parse_competitors("Acme (US, UK);Beta Corp")[0] == ["Acme (US, UK)", "Beta Corp"]
 
 
 def test_company_name_keys_and_run_ids():

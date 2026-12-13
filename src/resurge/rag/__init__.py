@@ -184,7 +184,7 @@ async def make_gateway(settings: Settings, run_id: str):
     gw = await free_gateway(settings, f"chat:{run_id}")
     if gw is None:
         raise RagUnavailable("No LLM provider is available to answer (add a free key to .env or start Ollama; "
-                             "check with `resurge doctor`).")
+                             "check providers in the admin dashboard).")
     return gw
 
 

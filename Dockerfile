@@ -21,6 +21,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     MALLOC_ARENA_MAX=2 \
+    HOST=0.0.0.0 \
     RESURGE_HOME=/data \
     RESURGE_KEEP_AWAKE=0 \
     RESURGE_FRONTEND_DIR=/app/website \
@@ -34,7 +35,7 @@ COPY src ./src
 # any dependency can't slip into the image; then the app itself without letting pip choose anything else. uv is only
 # mounted for this step and is not left in the image.
 RUN --mount=from=ghcr.io/astral-sh/uv:0.13.6,source=/uv,target=/usr/local/bin/uv \
-    uv export --quiet --frozen --no-dev --extra web --extra rag --no-emit-project --no-header -o /tmp/requirements.txt \
+    uv export --quiet --frozen --no-dev --extra rag --no-emit-project --no-header -o /tmp/requirements.txt \
     && pip install --require-hashes -r /tmp/requirements.txt \
     && pip install --no-deps . \
     && rm /tmp/requirements.txt
@@ -51,6 +52,6 @@ VOLUME ["/data"]
 EXPOSE 8000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
-  CMD python -c "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=4).status == 200 else 1)"
+  CMD python -c "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.getenv('PORT', '8000') + '/healthz', timeout=4)"
 
-CMD ["resurge", "serve", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["python", "-m", "resurge.web.server"]

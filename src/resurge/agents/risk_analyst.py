@@ -138,8 +138,8 @@ class RiskAnalyst(Agent):
                         description="Public web sources only, robots.txt respected, no personal data collected; web content "
                                     "is treated as untrusted (prompt-injection guard: quote grounding + cross-model checks). "
                                     + (f"Free tiers used ({', '.join(used_training)}) may use prompts for training - "
-                                       "don't submit confidential briefs; use --private." if used_training else
+                                       "don't submit confidential briefs; enable private mode." if used_training else
                                        "No training-on-data providers were used in this run."),
                         likelihood=2 if used_training else 1, impact=3, owner="Leadership",
-                        mitigation="Run with --private for sensitive work; verify source terms before republishing content."))
+                        mitigation="Enable private mode for sensitive work; verify source terms before republishing content."))
         return out

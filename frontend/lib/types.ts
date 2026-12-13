@@ -9,6 +9,8 @@ export type User = {
 
 export type SiteConfig = {
   signup_open: boolean;
+  discovery_limit: number;
+  named_limit: number;
   /** the sign-up and log-in forms must send a solved proof-of-work puzzle (lib/pow.ts) */
   captcha?: boolean;
   runs_per_user_day: number;
@@ -60,7 +62,7 @@ export type AnalysisDetail = Job & {
   now?: number; // server clock, to correct the viewer's
   typical?: string;
   slow_after_s?: number;
-  progress?: { phases: Phase[]; counts: { pages: number; facts: number; ai_calls: number } };
+  progress?: { companies?: {name: string; pages: number; facts: number | null}[]; phases: Phase[]; counts: { pages: number; facts: number; ai_calls: number } };
   events: FeedEvent[];
   summary: { headline: string; summary: string; competitors: string[]; facts: number; quality: number } | null;
   files: { label: string; href: string }[];

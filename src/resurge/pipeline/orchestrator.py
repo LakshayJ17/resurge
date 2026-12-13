@@ -54,7 +54,7 @@ class RunResult:
 
 
 class ResurgeCompany:
-    """Facade used by the CLI and the hosted web app."""
+    """Facade used by the hosted web app."""
 
     def __init__(self, settings: Settings | None = None, storage: Storage | None = None) -> None:
         self.settings = settings or load_settings()
@@ -87,7 +87,7 @@ class ResurgeCompany:
         if not llm.has_models():
             await llm.aclose()
             raise RuntimeError("No LLM provider is available. Add at least one free API key to .env (copy .env.example to .env; "
-                               "Groq, Gemini and OpenRouter take a minute). Check with `resurge doctor`.")
+                               "Groq, Gemini and OpenRouter take a minute). Check providers in the admin dashboard.")
         cache = self.storage if self.settings.use_cache else None
         ctx = RunContext(run_id=run_id, brief=brief, settings=self.settings, storage=self.storage, registry=registry,
                          llm=llm, search=self._search_router(), fetcher=PageFetcher(cache=cache), events=events,

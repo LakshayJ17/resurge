@@ -9,8 +9,9 @@ export const metadata: Metadata = {
 
 export default function Privacy() {
   return ( // light only, like the other public pages (.light-only in globals.css)
-    <div className="wrap page light-only">
+    <div className="wrap page light-only privacy">
       <header className="page-head">
+        <p className="eyebrow">Your data</p>
         <h1>Privacy</h1>
         <p className="lede">What Resurge keeps, who else sees it, and how to remove it.</p>
       </header>

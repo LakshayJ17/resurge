@@ -1,0 +1,21 @@
+id	fact	question	expected	source_passage
+01	F-a664e7ca	Across how many funding rounds did Coda raise its reported total, and how much was it?	Four rounds and $240 million.	Total funding: $240M across 4 rounds.
+02	F-60c5ba65	What valuation was reported for Coda in 2021?	$1.4 billion.	Valuation (2021): $1.4B.
+03	F-6abb1ce0	What revenue estimate did the source give Coda for 2024?	$41.1 million, an estimate.	Coda 2024 estimated revenue: $41.1M
+04	F-3cfa0f29	How large was Coda's workforce in July 2024?	292 employees.	Coda had 292 employees (July 2024
+05	F-553e1196	Who founded Coda, and in what year?	Shishir Mehrotra, Rehman Ali and Thomas Schulz in 2014.	Shishir Mehrotra founded Coda in 2014 with Rehman Ali and Thomas Schulz
+06	F-1b97dc6b	Which city is Coda based in according to the report?	Mountain View.	Coda is a Mountain View-based software company
+07	F-4f22f7d3	What are the names of all four Coda plans?	Free, Pro, Team and Enterprise.	There are four pricing plans to select from: Free, Pro, Team, Enterprise.
+08	F-1830ba8d	Which workspace role determines the size of a Coda bill?	Doc Makers.	billed for the workspace based on how many Doc Makers
+09	F-788ac665	Do Coda editors and viewers need paid seats?	No. Both roles are free.	Editors and viewers are entirely free!
+10	F-ae1f8a36	What billing frequencies does Coda offer when upgrading?	Annual or monthly.	you have the choice of paying annually or monthly
+11	F-7a8aabe9	Which Coda plan is suggested for a solo builder working on large documents?	Pro.	Pro - This plan is ideal if you plan on building large docs
+12	F-566dc7b5	Which Coda tier adds doc protection for a collaborating team?	Team.	You'll get more automations and Packs, and doc protection features
+13	F-f80543b8	Which Coda plan does its billing guide recommend for a multi-department rollout requiring SSO?	Enterprise.	Enterprise - Choose this plan if you're planning on rolling out Coda across multiple teams or departments
+14	F-8cc6e71b	How many teams does Coda say collaborate on its platform?	50,000 or more.	50,000+ teams collaborating on Coda
+15	F-dc80e784	Who does Notion describe as the intended user of its free plan?	Individuals organizing personal projects and tasks.	individuals who want to organize their personal projects and tasks
+16	F-bdea2f99	How many pricing plans does the Notion help page say are available?	Four.	We offer four different pricing plans
+17	F-9237b940	What per-seat price was reported for Notion Plus?	$10 per seat.	Plus $10/seat
+18	F-dc41639a	What per-seat price was reported for Notion Business?	$20 per seat.	Business $20/seat
+19	F-a26fcc9b	Which two external apps are named as searchable from Notion?	Slack and Jira.	Search across Notion, Slack, Jira
+20	F-b25a24c2	How does Notion describe the range of documents its blocks can create?	From a note to a full specification.	block-based docs that flex from a note to a full spec

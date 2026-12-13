@@ -1,0 +1,26 @@
+/* Resurge report palette */
+:root {
+  color-scheme: light;
+  --bg: #f8f8f2; --paper: #eaf1e8; --ink: #102e26; --ink-2: #324f46; --muted: #52665d;
+  --rule: #163c3026; --rule-2: #163c3055; --tint: #1b66450b;
+  --accent: #00644e; --accent-tint: #00644e12;
+  --bar: #00644e; --bar-2: #00644e70; --bar-3: #00644e19;
+  --good: #326729; --good-tint: #32672916;
+  --warn: #84560d; --warn-tint: #b87c001c;
+  --bad: #9b2c2c; --bad-tint: #9b2c2c14;
+}
+@media screen and (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #0d1d19; --paper: #172d26; --ink: #eff6ef; --ink-2: #ccded4; --muted: #a2bbaf;
+    --rule: #d6f4e328; --rule-2: #d6f4e351; --tint: #d6f4e30e;
+    --accent: #94dfbd; --accent-tint: #94dfbd1a;
+    --bar: #94dfbd; --bar-2: #94dfbd70; --bar-3: #94dfbd19;
+    --good: #b6db93; --good-tint: #b6db931a;
+    --warn: #e3bd79; --warn-tint: #e3bd791f;
+    --bad: #f0a0a0; --bad-tint: #f0a0a01a;
+  }
+}
+@media print {
+  :root { --bg: #fff; --paper: #f4f4ef; }
+}

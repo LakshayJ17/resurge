@@ -1,4 +1,4 @@
-// Same-origin JSON calls to `resurge serve`. The session lives in an HttpOnly cookie, so nothing secret is stored in
+// Same-origin JSON calls to the web server. The session lives in an HttpOnly cookie, so nothing secret is stored in
 // the browser; every POST carries the page's Origin header, which the server checks.
 
 export class ApiError extends Error {

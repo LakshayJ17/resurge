@@ -39,12 +39,15 @@ def _suspicious(text: str) -> bool:
     return scan(text).score >= FLAG_AT or bool(_CODEISH.search(folded)) or bool(_OFFTASK.search(folded))
 
 
+MAX_NAMED_COMPETITORS = 6
+
+
 def parse_competitors(text: str) -> tuple[list[str], dict[str, str]]:
     """Competitors typed as names or websites: ``"Coda, clickup.com"`` -> (["Coda", "Clickup"], {"Clickup":
     "https://clickup.com"}). Raises InputRejected for anything else."""
     items = [strip_invisible(c).strip() for c in re.split(r"[;\n]|,(?![^()]*\))", text or "") if c.strip()]
-    if len(items) > 6:
-        raise InputRejected("List at most 6 competitors.")
+    if len(items) > MAX_NAMED_COMPETITORS:
+        raise InputRejected(f"List at most {MAX_NAMED_COMPETITORS} competitors.")
     names: list[str] = []
     sites: dict[str, str] = {}
     for c in items:

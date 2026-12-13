@@ -83,6 +83,64 @@ from resurge.text import slugify
 TEMPLATE_DIR = Path(__file__).parent / "templates"
 TEMPLATE_NAME = "report.html.j2"
 
+EVIDENCE_STYLE = """#evidence-panel { position:fixed; inset:0 0 0 auto; margin:0; width:min(100%,460px); max-width:none;
+  height:100%; max-height:none; padding:clamp(20px,4vw,40px); border:0; border-left:1px solid var(--rule-2);
+  background:var(--bg); color:var(--ink); overflow-wrap:anywhere; overscroll-behavior:contain; }
+#evidence-panel::backdrop { background:rgb(16 46 38 / 32%); }
+#evidence-panel button { float:right; color:var(--accent); background:none; font:inherit; cursor:pointer;
+  border:0; min-height:44px; text-decoration:underline; }
+#evidence-panel h2 { font:600 32px/1.4 Georgia,serif; }
+#evidence-panel h3 { padding-top:14px; border-top:1px solid var(--rule-2); margin:26px 0 10px;
+  color:var(--muted); text-transform:uppercase; letter-spacing:.12em; font-size:12px; }
+#evidence-panel blockquote { margin:20px 0; font:italic 21px/1.45 Georgia,serif; box-shadow:inset 2px 0 var(--accent); }
+#evidence-panel a { text-decoration-color:currentColor; }
+@media (prefers-reduced-motion:no-preference) {
+  #evidence-panel[open] { animation:slide-note .2s ease-out; }
+  @keyframes slide-note { from {transform:translateX(10%); opacity:0} }
+}
+@media print { #evidence-panel {display:none} }
+"""
+EVIDENCE_DIALOG = """<dialog id="evidence-panel" aria-labelledby="evidence-title">
+  <button type="button" autofocus>Close</button>
+  <h2 id="evidence-title">Evidence</h2>
+  <div class="evidence-body"></div>
+</dialog>
+"""
+
+
+PREVIOUS_HASH = b"sha256-aaxda/8jTXq5lA5gc9UQV6YEH2t0rFotPcNM1J4yGg4="
+
+
+_REPORT_THEME = (TEMPLATE_DIR / "theme.css").read_bytes()
+
+
+def _needs_theme(head: bytes) -> bool:
+    return b"--bg:" in head and b"--accent:" in head and b"/* Resurge report palette */" not in head
+
+
+def is_previous_report(path: Path) -> bool:
+    with path.open("rb") as handle:
+        head = handle.read(4096)
+    return PREVIOUS_HASH in head[:2048] or _needs_theme(head)
+
+
+def upgrade_report(page: bytes) -> bytes:
+    """Update older report and Q&A pages in memory, leaving the archive intact."""
+    if _needs_theme(page[:4096]) and _REPORT_THEME not in page:
+        # Limit changes to the first stylesheet. Keep source quotes and scripts verbatim.
+        page = page.replace(b"</style>", _REPORT_THEME + b"</style>", 1)
+    previous = PREVIOUS_HASH
+    if previous not in page[:2048] or b'id="fact-table"' not in page:
+        return page
+    before, marker, tail = page.rpartition(b"<script>")
+    script, end, after = tail.partition(b"</script>")
+    if not marker or not end or b"sha256-" + base64.b64encode(hashlib.sha256(script).digest()) != previous:
+        return page
+    before = before.replace(previous, SCRIPT_HASH.encode(), 1)
+    before = before.replace(b"</style>", EVIDENCE_STYLE.encode() + b"</style>", 1)
+    return before + EVIDENCE_DIALOG.encode() + marker + INLINE_SCRIPT.encode() + end + after
+
+
 # Progressive enhancement only (fact filter, open <details> for deep links and
 # printing); the report is fully readable without it.
 INLINE_SCRIPT = """
@@ -93,6 +151,35 @@ INLINE_SCRIPT = """
     input.addEventListener("input", function () {
       var q = input.value.trim().toLowerCase();
       rows.forEach(function (row) { row.hidden = q !== "" && row.textContent.toLowerCase().indexOf(q) === -1; });
+    });
+  }
+  // Keep the original anchors for deep links, modified clicks and browsers without dialogs.
+  var panel = document.getElementById("evidence-panel");
+  if (panel && panel.showModal) {
+    panel.querySelector("button").onclick = function () { panel.close(); };
+    panel.addEventListener("click", function (event) {
+      if (event.target === panel &&
+          event.clientX < panel.getBoundingClientRect().left) panel.close();
+    });
+    document.addEventListener("click", function (event) {
+      var link = event.target.closest("a.cite");
+      if (!link || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      var row = document.getElementById(link.hash.slice(1));
+      if (!row || !row.matches("#fact-table .fact-row")) return;
+      event.preventDefault();
+      panel.querySelector("h2").textContent = "Evidence " + link.textContent;
+      var body = panel.querySelector(".evidence-body");
+      body.replaceChildren();
+      ["Claim", "Verification", "Sources"].forEach(function (title, i) {
+        var heading = document.createElement("h3");
+        heading.textContent = title;
+        body.appendChild(heading);
+        var block = document.createElement("div");
+        row.cells[i+1].childNodes.forEach(function (node) { block.appendChild(node.cloneNode(true)); });
+        body.appendChild(block);
+      });
+      panel.showModal();
+      panel.scrollTop = 0;
     });
   }
   function openTarget() {
@@ -296,6 +383,8 @@ def _context(report: ResearchReport, charts: Mapping[str, Path | str] | None) ->
     return {
         "csp": Markup(CONTENT_SECURITY_POLICY),
         "inline_script": Markup(INLINE_SCRIPT),
+        "evidence_style": Markup(EVIDENCE_STYLE),
+        "evidence_dialog": Markup(EVIDENCE_DIALOG),
         "r": report,
         "es": es,
         "title": f"{target}: research report",

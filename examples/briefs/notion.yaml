@@ -1,4 +1,3 @@
-# resurge run --brief examples/briefs/notion.yaml
 target: Notion
 target_url: https://www.notion.com
 industry: Collaborative workspace / productivity software

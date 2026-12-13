@@ -8,3 +8,12 @@ export function Logo() {
     </svg>
   );
 }
+
+export function Arrow() {
+  return (
+    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor"
+      strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M2 10h16m-7-7 7 7-7 7" />
+    </svg>
+  );
+}

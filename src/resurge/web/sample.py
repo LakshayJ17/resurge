@@ -1,12 +1,13 @@
 """The public sample report: a copy of one finished analysis that anyone can read at /sample without an account, so
 visitors can see what Resurge makes before they sign up.
 
-Chosen on the server with ``resurge sample RUN_ID`` (``resurge sample --off`` removes it). It is a copy, not a link
+Published or removed from the admin dashboard. It is a copy, not a link
 to the run: the sample stays the same even if the account that ran it is deleted.
 """
 
 from __future__ import annotations
 
+from collections import Counter
 import json
 import re
 import shutil
@@ -19,8 +20,8 @@ DOWNLOADS = ("report.pdf", "report.pptx")
 
 # Shown at the top of the sample, so a visitor who lands on it from a search knows what it is and where to go next.
 # Added when the page is served (see page()), so changing it needs no new sample.
-BANNER = """<style>.resurge-sample{background:#111827;color:#f9fafb;padding:10px 16px;text-align:center;
-font:15px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}.resurge-sample a{color:#93c5fd}
+BANNER = """<style>.resurge-sample{background:#103b30;color:#f8f8f2;padding:10px 16px;text-align:center;
+font:15px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}.resurge-sample a{color:#d2f6aa}
 @media print{.resurge-sample{display:none}}</style>
 <div class="resurge-sample">This is a sample report made by <a href="/">Resurge</a>, a free AI company and competitor
 research tool. <a href="/signup">Make your own for free</a> &middot; Download it as a <a href="/sample/report.pdf">PDF</a> or
@@ -108,3 +109,77 @@ def remove(data_dir: Path) -> bool:
 
 
 __all__ = ["DOWNLOADS", "SHARED_BANNER", "folder", "info", "page", "publish", "remove", "with_banner"]
+
+
+def excerpts(data_dir: Path) -> list[dict[str, str]]:
+    return preview(data_dir)["excerpts"]
+
+
+def preview(data_dir: Path) -> dict:
+    """Only preview material already visible in the administrator's published copy."""
+    from lxml import html
+
+    if not info(data_dir):
+        return {"excerpts": [], "sources": {}}
+    try:
+        doc = html.fromstring(page(data_dir), parser=html.HTMLParser(encoding="utf-8", no_network=True))
+    except (OSError, ValueError):
+        return {"excerpts": [], "sources": {}}
+    rows = []
+    for row in doc.xpath('//tr[@class="fact-row"]'):
+        claim = "".join(row.xpath("./td[2]/text()")).strip()
+        quote = "".join(row.xpath(".//blockquote/text()")).strip()
+        source = "".join(row.xpath("./td[4]/a[1]/text()")).strip()
+        anchor = row.get("id", "")
+        if (not claim or len(claim) > 125 or not quote or len(quote) > 190 or "..." in quote
+                or not source or not re.fullmatch(r"[a-zA-Z0-9_-]+", anchor)):
+            continue
+        rows.append({"claim": claim, "quote": quote, "source": source, "anchor": anchor})
+        if len(rows) == 3:
+            break
+    categories = Counter(label.strip() for label in doc.xpath('//section[@id="sources"]//tbody/tr/td[2]/text()')
+                         if label.strip())
+    result = {"excerpts": rows, "sources": dict(categories.most_common())}
+    # Keep a recommendation together with the supported fact it actually cites.
+    facts = {row.get("id"): row for row in doc.xpath(
+        '//tr[@class="fact-row"][td[3]/span[contains(@class, "st-supported")]]')}
+    for action in doc.xpath('//section[@id="recommendations"]//div[@class="action"]'):
+        title = action.xpath('string(./strong)').strip()
+        step = action.xpath('string(./span[@class="sub"][starts-with(., "First step: ")])').removeprefix("First step: ").strip()
+        if not title or not step or len(title) > 120 or len(step) > 200:
+            continue
+        for href in action.xpath('./sup/a[@class="cite"]/@href'):
+            if not re.fullmatch(r"#[a-zA-Z0-9_-]+", href) or href[1:] not in facts:
+                continue
+            fact = facts[href[1:]]
+            claim = fact.xpath("string(./td[2]/text()[1])").strip()
+            source = fact.xpath("string(./td[4]/a[1])").strip()
+            if claim and len(claim) <= 160 and source:
+                result["action"] = {"title": title, "step": step, "claim": claim, "source": source, "anchor": href[1:]}
+                break
+        if "action" in result:
+            break
+    rivals = []
+    for row in doc.xpath('//section[@id="landscape"]//tbody/tr'):
+        name = row.xpath("string(./td[1]//strong)").strip()
+        kind = row.xpath("string(./td[2])").strip()
+        if name and kind in {"Direct", "Indirect"}:
+            rivals.append({"name": name, "kind": kind})
+    if rivals:
+        result["rivals"] = rivals
+    # Keep the published column order and labels, without citation numbers or icons.
+    tables = doc.xpath('//section[@id="features"]//table[@class="matrix"]')
+    if tables:
+        companies = [cell.text_content().strip() for cell in tables[0].xpath("./thead/tr/th")[1:]]
+        features = []
+        for row in tables[0].xpath("./tbody/tr"):
+            name = row.xpath("string(./th)").strip()
+            labels = [cell.xpath("string(./span[1]/text()[normalize-space()])").strip()
+                      for cell in row.xpath("./td")]
+            if name and len(labels) == len(companies) and all(labels):
+                features.append({"name": name, "labels": labels})
+            if len(features) == 3:
+                break
+        if features and len(companies) >= 2 and all(companies):
+            result["comparison"] = {"companies": companies, "features": features}
+    return result

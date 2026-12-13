@@ -3,7 +3,7 @@
 On macOS a long run (especially with local models) can stall for hours when the Mac idles to sleep; we observed
 this in testing. ``keep_awake()`` holds an *idle*-sleep assertion via the built-in ``caffeinate`` tool:
 
-* tied to this process (``caffeinate -i -w <pid>``) for CLI runs - released automatically when the process exits;
+* tied to this process (``caffeinate -i -w <pid>``) and released automatically when the process exits;
 * or untied (``caffeinate -i``) and released by ``release()`` for runs inside a long-lived server (web UI, MCP).
 
 Lid-close still sleeps a MacBook (macOS policy); other platforms are a no-op.

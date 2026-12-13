@@ -46,6 +46,10 @@ STEP_TEXT = {
 }
 
 _ATTEMPT = re.compile(r"\(attempt (\d+)\)")
+# Only recognise the research agent's structured lines, never a quoted search result.
+_COMPANY = re.compile(r"^(.+?): (?:researching [0-9]+ topics in up to [0-9]+ steps|"
+                      r"fetched ([0-9]+)/[0-9]+ pages, [0-9]+ evidence chunks(?: |$)|"
+                      r"([0-9]+) verified facts [(][0-9]+ searches, [0-9]+ pages[)])")
 _PAGES = re.compile(r"fetched (\d+)/\d+ pages")
 _VERIFIED = re.compile(r"Batch verified: (\d+)/\d+ usable")
 _REUSED = re.compile(r"Reusing (\d+) verified facts")
@@ -102,6 +106,7 @@ def summarize(events: list[dict[str, Any]], status: str) -> dict[str, Any]:
     phases: list[dict[str, Any]] = [{"title": t, "state": "pending", "started": None, "ended": None, "step": "",
                                      "result": "", "expected_s": TYPICAL_S[i]} for i, (t, _) in enumerate(PHASES)]
     counts = {"pages": 0, "facts": 0, "ai_calls": 0}
+    companies: dict[str, dict[str, Any]] = {}
     verified = reused = 0
     handed: int | None = None
     current: int | None = None
@@ -134,6 +139,13 @@ def summarize(events: list[dict[str, Any]], status: str) -> dict[str, Any]:
         for step, pattern, template in _RESULTS:
             if m := pattern.search(message):
                 phases[step]["result"] = _UNKNOWN_INDUSTRY.sub(r"\1", template.format(*m.groups()))[:160]
+        if m := _COMPANY.match(message):
+            name, pages, facts = m.groups()
+            company = companies.setdefault(name, {"name": name, "pages": 0, "facts": None})
+            if pages is not None:
+                company["pages"] += int(pages)
+            if facts is not None:
+                company["facts"] = int(facts)
         if m := _PAGES.search(message):
             counts["pages"] += int(m.group(1))
         if m := _VERIFIED.search(message):
@@ -161,5 +173,5 @@ def summarize(events: list[dict[str, Any]], status: str) -> dict[str, Any]:
     elif status == "queued":
         for ph in phases:
             ph.update(state="pending", started=None, ended=None, step="", result="")
-    return {"phases": phases, "counts": counts, "current": current, "feed": feed,
+    return {"companies": list(companies.values()), "phases": phases, "counts": counts, "current": current, "feed": feed,
             "typical": TYPICAL, "slow_after_s": SLOW_AFTER_S}
