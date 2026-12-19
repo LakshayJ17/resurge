@@ -426,7 +426,7 @@ async def test_a_claim_judged_on_a_cut_off_excerpt_is_checked_again_with_more_of
         return VerificationOutput.model_validate({"verdicts": v}), SimpleNamespace(model_id="m", signature="m")
     fc = object.__new__(FactChecker)
     fc.ctx = SimpleNamespace(budget=Budget(), evidence={ev.id: ev}, fact_producers={}, errors=[],
-                             identity_line=lambda n: n)
+                             identity_line=lambda n: n, subjects=lambda: [])
     fc.ask, fc.emit = ask, lambda *x, **k: None
     monkeypatch.setattr(FactChecker, "title", "Fact Checker")
     await fc.verify([a, b, c])
@@ -434,3 +434,22 @@ async def test_a_claim_judged_on_a_cut_off_excerpt_is_checked_again_with_more_of
     assert a.status == "supported" and "re-checked with more of the page" in a.verification_notes
     assert b.status == "supported" and c.status == "unsupported"  # another company's page: more text can't fix it
 
+
+
+async def test_product_fact_stays_unusable_when_verification_is_skipped():
+    from types import SimpleNamespace
+
+    from resurge.agents.fact_checker import FactChecker
+    from resurge.schemas import Competitor
+
+    fact = _fact("F-0000000a", "Ownly delivers restaurant orders.", status="pending")
+    fact.competitor = "Ownly by Rapido"
+    fact.evidence_ids = ["E-00000001"]
+    company_fact = fact.model_copy(update={"competitor": "Acme"})
+    checker = object.__new__(FactChecker)
+    checker.ctx = SimpleNamespace(budget=SimpleNamespace(llm_pressure=lambda: 0.95),
+                                  subjects=lambda: [Competitor(name=fact.competitor, product_name="Ownly")])
+    checker.emit = lambda *args, **kw: None
+    await checker.verify([fact, company_fact])
+    assert not fact.is_usable and "skipped" in fact.verification_notes
+    assert company_fact.status == "partial"

@@ -196,7 +196,7 @@ def test_citation_validation_drops_unknown_ids_and_links():
     assert out["citations"][0]["claim"] == "Business is $18" and out["citations"][1]["fact_id"] == "F-11111111"
     assert all(set(c) == CITATION_KEYS for c in out["citations"])
     assert "[99]" not in out["answer"] and "[7]" not in out["answer"] and "evil.example" not in out["answer"]
-    assert out["answer"].startswith("Business is $18 [1]") and "Team is $10 [2]" in out["answer"]
+    assert out["answer"].startswith("Business is $18. Team is $10. Bogus. Ignore.")
     assert "click" in out["answer"] and not any("evil" in f for f in out["followups"])
 
 
@@ -206,7 +206,7 @@ def test_covered_answer_without_valid_citation_is_not_grounded():
     assert out == {**out, "answer": A.UNSUPPORTED, "citations": [], "grounded": False, "confidence": "low"}
 
 
-def test_missing_inline_markers_are_attached_and_tiers_cite_their_fact():
+def test_answer_prose_stays_intact_and_pricing_sources_are_returned_separately():
     blocks = [{"kind": "pricing", "fact_ids": ["F-aaaaaaaa"], "claim": "Starter: US$13.49 per user per month",
                "text": "Asana pricing - Starter plan: US$13.49 per user per month.", "quote": "Starter US$13.49",
                "confidence": 0.8},
@@ -214,7 +214,7 @@ def test_missing_inline_markers_are_attached_and_tiers_cite_their_fact():
                "text": "Asana pricing - Advanced plan: US$30.49 per user per month.", "confidence": 0.8}]
     ans = "Billed annually:\n- Starter: 50 x US$13.49 = US$674.50 per month.\n- Advanced: 50 x US$30.49 = US$1,524.50."
     out = A.finalize(A.RagAnswer(answer=ans, citations=[2, 1], confidence="high"), blocks, "x")
-    assert "US$674.50 per month [2]." in out["answer"] and "US$1,524.50 [1]." in out["answer"]
+    assert out["answer"] == ans
     assert out["answer"].startswith("Billed annually:\n") and out["citations"][1]["fact_id"] == "F-aaaaaaaa"
     assert out["citations"][1]["quote"] == "Starter US$13.49"
     dated = [{**b, "dimension": "pricing", "as_of": "2026-11-05"} for b in blocks]
@@ -290,7 +290,7 @@ async def test_ask_lazily_indexes_and_returns_contract(env):
     out = await rag.ask(env, r.run_id, "What does Atlas Docs charge for the Team plan?", llm=llm)
     assert set(out) == CHAT_KEYS and out["grounded"] and out["backend"] == "qdrant-local"
     assert out["citations"] and all(set(c) == CITATION_KEYS for c in out["citations"])
-    assert out["citations"][0]["n"] == 1 and "per month [1]." in out["answer"]
+    assert out["citations"][0]["n"] == 1 and "per month." in out["answer"]
     assert "(Sources as of " in out["answer"]  # prices are dated even when the model forgets
     assert [c["role"] for c in llm.calls] == ["rag_answerer"]  # no history -> no condense call
     assert rag.status(env, r.run_id)["indexed"]

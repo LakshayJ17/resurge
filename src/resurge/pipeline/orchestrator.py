@@ -168,7 +168,7 @@ class ResurgeCompany:
         from ..tools.markets import investor_view
 
         subjects = ([ctx.target_subject] if ctx.target_subject else []) + ctx.competitors
-        view = await investor_view([(s.name, s.website, ctx.is_target(s.name)) for s in subjects],
+        view = await investor_view([(s.name, s.website, ctx.is_target(s.name)) for s in subjects if not s.product_name],
                                    cache=ctx.storage if self.settings.use_cache else None,
                                    alphavantage_key=self.settings.alphavantage_key, show_prices=self.settings.show_prices)
         listed = [f"{c.company} ({c.listings[0].exchange}: {c.listings[0].ticker})" for c in view.listed]

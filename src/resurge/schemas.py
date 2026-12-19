@@ -133,6 +133,7 @@ class ResearchBrief(BaseModel):
 
 class Competitor(BaseModel):
     name: str
+    product_name: str | None = None  # specific offering when only one product competes
     website: str | None = None
     description: str | None = None
     category: Literal["direct", "indirect", "emerging", "substitute"] = "direct"

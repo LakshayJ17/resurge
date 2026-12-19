@@ -55,6 +55,8 @@ EXTRACTION_RULES = """1. Use ONLY the evidence provided. Every fact needs `evide
    Prefer numbers, names and dates. Write the claim as a complete sentence naming the subject.
 3. The claim must be about the SUBJECT, not about other companies mentioned in the text. Sources sometimes describe a
    DIFFERENT organisation that only shares the name (different website or industry) - skip anything about it.
+   For a named product, name that product in the claim. Its parent may have other businesses: only extract
+   evidence about the competing product, and skip complaints or prices attributed to another service.
 4. If the evidence does not answer a question, skip it. Never guess, never use outside knowledge.
 5. `value`: short normalized value when applicable (e.g. "$10/user/month billed annually", "Series C, $100M, 2025").
 6. `as_of`: the date the information refers to if stated (YYYY or YYYY-MM), else null.
@@ -169,6 +171,8 @@ class FactExtractor(Agent):
         qdims = {q.id: q.dimension for q in questions}
         default_dim = questions[0].dimension
         facts: list[Fact] = []
+        product = (re.compile(r"(?<!\w)" + re.escape(subject.product_name) + r"(?!\w)", re.I)
+                   if subject.product_name else None)
         for ef in out.facts[: max_facts + 4]:
             claim = re.sub(r"\s+", " ", ef.claim or "").strip()
             if len(claim) < 8:
@@ -185,16 +189,20 @@ class FactExtractor(Agent):
             grounded = support >= GROUNDING_THRESHOLD and eid in provided
             near = not grounded and support >= NEAR_GROUNDING and eid in provided  # paraphrased quote: verifier decides
             ev = provided.get(eid)
+            status = "pending" if grounded or near else "rejected"
+            note = None
+            if not grounded:
+                note = (f"quote only approximately matches its source (support {support:.2f}); sent to verifier" if near
+                        else f"quote not found in cited source (support {support:.2f})")
+            if product and ev and (not product.search(claim) or not product.search(f"{ev.title or ''} {ev.text}")):
+                status = "rejected"
+                note = f"Claim or cited passage does not identify the competing product {subject.product_name}"
             facts.append(Fact(
                 id=f"F-{short_hash(subject.name.lower(), claim.lower())}", competitor=subject.name, dimension=dim,
                 claim=claim, value=(ef.value or None), quote=(ef.quote or "").strip()[:600],
                 **ef.model_dump(include=set(FactTags.model_fields)),
                 evidence_ids=[eid] if ev else [], source_urls=[ev.url] if ev else [], as_of=ef.as_of or (ev.published if ev else None),
-                extracted_by=f"{self.title}@{resp.model_id}", status="pending" if (grounded or near) else "rejected",
-                grounded=grounded,
-                verification_notes=None if grounded else (
-                    f"quote only approximately matches its source (support {support:.2f}); sent to verifier" if near
-                    else f"quote not found in cited source (support {support:.2f})"),
+                extracted_by=f"{self.title}@{resp.model_id}", status=status, grounded=grounded, verification_notes=note,
             ))
             # the first producer keeps attribution (later duplicates merge into it)
             ctx.fact_producers.setdefault(facts[-1].id, (self.profile.role or "", resp.model_id, resp.family))

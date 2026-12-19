@@ -394,7 +394,8 @@ ol.feed-list li.fresh { animation: enter .6s cubic-bezier(.2, .8, .2, 1) both, f
   background: var(--bg); border: 1px solid var(--rule-2); border-radius: 8px; }
 .search input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .check { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; }
-.status { white-space: nowrap; }
+.workspace .status { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.workspace .status .pulse { flex-shrink: 0; }
 .status.s-failed { color: var(--danger); }
 .status.s-running, .status.s-queued { color: var(--warn); }
 .delta { font-size: 13px; }

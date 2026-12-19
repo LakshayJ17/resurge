@@ -587,49 +587,47 @@ async def test_a_weak_competitor_is_replaced_and_researched(company, monkeypatch
 
 
 async def test_a_focused_round_goes_back_for_the_gaps_that_matter(company, monkeypatch):
-    """After research, a code rule picks the empty cells that matter to the reader; only those are researched again,
-    by an agent told why."""
-    from resurge.pipeline import graph
-
-    prompts: list[str] = []
-
+    """The agent proposes a lead for a partly answered question, even with pricing facts already present."""
+    prompts = []
     async def watch(self, *a, **k):
+        obj, resp = await fake_complete_json(self, *a, **k)
         if k["schema"].__name__ == "AgentStep":
-            prompts.append(k["user"])
-        return await fake_complete_json(self, *a, **k)
+            prompt = k["user"]
+            prompts.append(prompt)
+            question = re.search(r"(Q-[0-9a-f]+): Which Atlas users need a paid seat", prompt)
+            if question and "Company: Atlas Docs," in prompt:
+                from resurge.agents.research_agent import ResearchLead
+                obj.followup_leads = [ResearchLead(question_id=question[1], missing="Which roles need a paid seat?",
+                                                   query="Atlas Docs billable roles FAQ")]
+        return obj, resp
 
-    monkeypatch.setattr(graph.Engagement, "gaps", lambda self: [("Atlas Docs", "pricing", "your questions ask about it")])
     monkeypatch.setattr(LLMGateway, "complete_json", watch)
-    brief = ResearchBrief(target="Nimbus Notes", competitors=["Atlas Docs"], questions=["How much does Atlas cost?"])
+    brief = ResearchBrief(target="Nimbus Notes", competitors=["Atlas Docs"], questions=["Which Atlas users need a paid seat?"])
     r = (await company.run(brief, formats={"json"}, reuse_days=0)).report
-    events = [(e["kind"], e["message"]) for e in company.storage.get_events(r.run_id)]
-    assert any(m.startswith("Next: research again: Atlas Docs pricing (your questions ask about it)") for _k, m in events)
-    assert any(k == "stage" and "Focused research" in m for k, m in events)
-    focused = [p for p in prompts if "focused round" in p]
-    assert focused and all("pricing: your questions ask about it" in p for p in focused)
-    assert all("- recent_news:" not in p.split("Topics (verified facts so far):")[1].split("\n\n")[0] for p in focused)
+    events = [e["message"] for e in company.storage.get_events(r.run_id)]
+    retries = [m for m in events if m.startswith("Next: research again:")]
+    assert len(retries) == 1 and "Which roles need a paid seat?" in retries[0]
+    assert any("focused round" in p and "Atlas Docs billable roles FAQ" in p for p in prompts)
 
 
-def test_the_gaps_that_matter_come_first():
-    """A topic no company has, then what the client asked about, then the client, then the core topics."""
-    from types import SimpleNamespace
+async def test_empty_topics_without_fresh_leads_skip_the_focused_round(company, monkeypatch):
+    async def stale_leads(self, **kw):
+        obj, resp = await fake_complete_json(self, **kw)
+        if kw["schema"].__name__ == "AgentStep":
+            from resurge.agents.research_agent import ResearchLead
+            prompt = kw["user"]
+            qid = re.search(r"(Q-[0-9a-f]+): Which Atlas users need a paid seat", prompt)
+            tried = re.search(r"; tried: ([^;\n]+)", prompt)
+            if qid and tried:
+                obj.followup_leads = [ResearchLead(question_id=qid[1], missing="Which users?", query=tried[1])]
+        return obj, resp
 
-    from resurge.pipeline.graph import Engagement
-    from resurge.schemas import ResearchQuestion
-
-    cells = {"Nimbus Notes": {"pricing": 0, "recent_news": 0, "overview": 3, "target_customers": 0},
-             "Atlas Docs": {"pricing": 1, "recent_news": 0, "overview": 0, "target_customers": 2}}
-    plan = SimpleNamespace(questions=[ResearchQuestion(id=f"Q-{c[0]}{d}", competitor=c, dimension=d, question="?")
-                                      for c, row in cells.items() for d in row])
-    eng = object.__new__(Engagement)
-    eng.ctx = SimpleNamespace(plan=plan, coverage=lambda: cells, is_target=lambda c: c == "Nimbus Notes",
-                              brief=SimpleNamespace(questions=["What is their pricing?"], focus_areas=[]))
-    assert eng.gaps() == [("Nimbus Notes", "recent_news", "no company has it yet"),
-                          ("Atlas Docs", "recent_news", "no company has it yet"),
-                          ("Nimbus Notes", "pricing", "your questions ask about it"),
-                          ("Nimbus Notes", "target_customers", "your own company"),
-                          ("Atlas Docs", "overview", "a core topic")]
-
+    monkeypatch.setattr(LLMGateway, "complete_json", stale_leads)
+    brief = ResearchBrief(target="Nimbus Notes", competitors=["Atlas Docs"], questions=["Which Atlas users need a paid seat?"])
+    report = (await company.run(brief, formats={"json"}, reuse_days=0)).report
+    messages = [e["message"] for e in company.storage.get_events(report.run_id)]
+    assert any("nothing found on" in m for m in messages)
+    assert not any(m.startswith("Next: research again:") for m in messages)
 
 
 async def test_six_named_competitors_are_researched_even_with_a_lower_discovery_limit(company, monkeypatch):
@@ -657,3 +655,81 @@ async def test_automatic_discovery_respects_the_run_budget(company, monkeypatch)
     monkeypatch.setattr(CompetitorFinder, "discover", record)
     await company.run(ResearchBrief(target="Nimbus Notes", max_competitors=6), formats={"json"}, reuse_days=0)
     assert requested[0] == Budget().limits.competitors == 3
+
+
+async def test_scoped_competitor_is_researched_as_a_product(company, monkeypatch):
+    from resurge.rag.chunks import build_chunks
+    from resurge.rag.retrieve import detect_competitors
+
+    search = FakeSearch.search
+    fetch = FakeFetcher.fetch_many
+
+    async def results(self, query, **kwargs):
+        if "competitors" in query or "alternatives" in query:
+            return [SearchResult(title="Ownly by Rapido offers food delivery", snippet="Ownly competes for food orders.",
+                                 url="https://example.org/food-delivery", backend="fake")]
+        return await search(self, query, **kwargs)
+
+    async def pages(self, urls):
+        found = await fetch(self, urls)
+        for page in found:
+            if "ownly.example" in page.url:
+                page.title = "Ownly restaurant delivery"
+                page.text = ("Ownly delivers meals from local restaurants to households. "
+                             "Rapido offers bike rides for commuters travelling to work. "
+                             "Customers complained that Uber support was slow to respond. ") * 3
+        return found
+
+    async def models(self, **kw):
+        if kw["schema"].__name__ == "DiscoveryStep" and "No searches yet" not in kw["user"]:
+            obj = kw["schema"](competitors=[
+                {"name": "Ownly", "parent_company": "Rapido", "evidence": ["R1"], "website": "https://ownly.example"},
+                {"name": "Rapido", "evidence": ["R1"]},
+                {"name": "Imaginary service", "parent_company": "Rapido", "evidence": ["R1"]},
+            ])
+            return obj, LLMResponse(text="{}", model_id="fake/model", provider="fake", family="fake")
+        return await fake_complete_json(self, **kw)
+
+    monkeypatch.setattr(FakeSearch, "search", results)
+    monkeypatch.setattr(FakeFetcher, "fetch_many", pages)
+    monkeypatch.setattr(LLMGateway, "complete_json", models)
+    monkeypatch.setitem(COMPANIES, "Ownly by Rapido", "ownly.example")
+    res = await company.run(ResearchBrief(target="Swiggy", max_competitors=3), formats={"json", "html"}, reuse_days=0)
+    report = res.report
+    assert [c.name for c in report.competitors] == ["Ownly by Rapido"]
+    product_facts = [f for f in report.facts if f.competitor == "Ownly by Rapido"]
+    assert any(f.is_usable and "Ownly delivers meals" in f.claim for f in product_facts)
+    unrelated = [f for f in product_facts if "bike rides" in f.claim or "Uber support" in f.claim]
+    assert unrelated and all(not f.is_usable for f in unrelated)
+    assert all(q.competitor != "Rapido" for q in report.plan.questions)
+    assert "Ownly by Rapido" in (res.out_dir / "report.html").read_text()
+    chunks = build_chunks(report)
+    names = {c.competitor for c in chunks if c.competitor}
+    assert detect_competitors("What does Ownly offer?", names) == ["Ownly by Rapido"]
+    assert not any(f.id in c.fact_ids for c in chunks for f in unrelated)
+
+
+def test_router_prefers_explicit_questions_and_ignores_unknown_ids():
+    from types import SimpleNamespace
+
+    from resurge.agents.research_agent import ResearchLead
+    from resurge.pipeline.graph import Engagement, Snapshot
+    from resurge.schemas import Competitor, ResearchPlan, ResearchQuestion
+
+    company = Competitor(name="Ownly by Rapido", product_name="Ownly")
+    explicit = "What commission does Ownly charge restaurants?"
+    brief = ResearchBrief(target="Swiggy", questions=[explicit])
+    questions = [
+        ResearchQuestion(id="default", competitor=company.name, dimension="pricing", question="What are its fees?"),
+        ResearchQuestion(id="fees", competitor=company.name, dimension="pricing", question=explicit),
+        ResearchQuestion(id="news", competitor=company.name, dimension="recent_news", question="What launched?"),
+    ]
+    leads = [ResearchLead(question_id=qid, missing="A specific missing detail", query=f"Ownly {qid}")
+             for qid in ["unknown", "news", "default", "fees"]]
+    eng = object.__new__(Engagement)
+    eng.ctx = SimpleNamespace(brief=brief, plan=ResearchPlan(competitors=[company], questions=questions,
+                                                            dimensions=["pricing", "recent_news"]),
+                              subjects=lambda: [company])
+    snapshot = Snapshot(brief=brief, today="2026-12-19", t_start=0, leads={company.name: leads})
+    eng.work = Snapshot.model_validate_json(snapshot.model_dump_json())
+    assert [lead.question_id for _, _, lead in eng.gaps()] == ["fees", "news"]

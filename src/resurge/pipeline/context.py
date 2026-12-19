@@ -94,6 +94,9 @@ class RunContext:
         dom = self.official_domains.get(name)
         ident = self.identities.get(name)
         parts = [f"official site {dom}" if dom else "official site unknown"]
+        subject = next((s for s in self.competitors if s.name == name), None)
+        if subject and subject.product_name:
+            parts.append(f"Compare only the product {subject.product_name}. Exclude unrelated parent-company services.")
         if ident:
             parts.append(f'"{ident}"')
         return " - ".join(parts)

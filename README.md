@@ -25,7 +25,7 @@ For example, enter **Notion** in your workspace and add **Coda, ClickUp, Conflue
   the **Competitor Finder** searches until it can name the rivals; a **Research Agent** per company searches (web,
   news, community, reference or code), reads, extracts facts and decides when to stop. Ten roles are one checked AI
   call each time they run. Plain code does the rest (known facts, the plan, the code checks, the gap rule and the report build) and is not counted as a role. Code sets every limit and makes every routing decision, including
-  which empty topics get a second, focused research round.
+  which unresolved questions have a fresh search worth a second, focused round.
 - **Built for decisions.** Pricing and cost by team size, a feature matrix, head-to-head comparisons, a positioning
   map, a risk register, sales battlecards and an action plan with first steps and owners.
 - **Ready for the meeting.** Pick the meeting and get one page to walk in with: an opener, talking points, numbers
@@ -82,14 +82,13 @@ flowchart LR
 1. **Brief and competitive set.** The Brief Writer turns the request into a brief. A website you give decides
    which business it is: its homepage (including how the site describes itself) is read first, the name it uses for
    itself replaces a name guessed from the address, and results about namesakes are dropped. The Competitor Finder finds
-   the main competitors, or resolves the websites of the ones you name; if there are none, the report covers the
+   the main competitors and names the specific product when one offering competes. It resolves the websites of the ones you name; if there are none, the report covers the
    company alone.
 2. **Research.** One Research Agent per company works from a to-do list of topics with suggested searches: it
    searches, reads the results it picks (fetched politely), asks the Fact Extractor for facts with a verbatim quote
    from the source, sees what is verified, and chases the empty topics until done. A competitor with almost no public
-   information is replaced. Then a code rule picks the empty topics that matter most (a topic no company has yet,
-   then your questions and focus areas, then your own company, then the core topics) and sends those Research Agents
-   back for one focused round.
+   information may be replaced. A focused round requires a planned question, a missing detail, an untried query,
+   and enough budget. The router prioritizes your questions, then focus areas and core topics.
 3. **Verification.** The Security Screener removes hidden instructions from every page, code checks reject
    any quote that isn't on the page, and a Fact Checker from a different model family
    re-reads the source, and each surviving fact gets a confidence score.

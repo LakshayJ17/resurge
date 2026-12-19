@@ -106,6 +106,9 @@ def _norm(s: str) -> str:
 def aliases(name: str) -> set[str]:
     n = _norm(name)
     out = {n, n.replace(" ", "")} if n else set()
+    product, sep, owner = name.casefold().rpartition(" by ")
+    if sep and owner:
+        out.add(_norm(product))
     for suffix in (" com", " io", " ai", " app", " so", " inc", " hq"):
         if n.endswith(suffix) and len(n) - len(suffix) >= 3:
             out.add(n[: -len(suffix)])

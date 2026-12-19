@@ -205,11 +205,14 @@ class ResearchTools:
                 ctx.facts[f.id] = f
                 added[f.id] = f
                 continue
-            if f.grounded and (not existing.grounded or (f.field and not existing.field)):
+            if f.status == "rejected" and existing.status != "rejected":
+                continue
+            if f.grounded and (not existing.grounded or (f.field and not existing.field)
+                               or (existing.status == "rejected" and f.status == "pending")):
                 # Keep the tag with its own claim and quote, and send this representative to the verifier.
                 f.id = existing.id
                 ctx.facts[f.id] = added[f.id] = f
-                if not existing.grounded:
+                if not existing.grounded or existing.status == "rejected":
                     continue
                 existing, f = f, existing
             for eid in f.evidence_ids:
@@ -236,9 +239,16 @@ class AgentAction(ToolCall):  # tool: search | read | extract | finish
     topics: list[str] = []  # for extract
 
 
+class ResearchLead(LLMModel):
+    question_id: str
+    missing: str
+    query: str
+
+
 class AgentStep(LLMModel):
     thought: str = ""
     actions: list[AgentAction] = []
+    followup_leads: list[ResearchLead] = []
 
 
 RULES = """You run the research on one company, one step at a time. Each step, return a short `thought` (what is
@@ -257,7 +267,11 @@ How to work:
    for what customers say, news for funding and launches. Skip results marked "namesake": another organisation.
 3. Extract once a few topics have useful pages, then check which topics are still at 0 and go after those with
    different words (product names, the official domain, site:g2.com, site:crunchbase.com, the year).
-4. Give up on a topic after two attempts that found nothing. Finish early rather than waste the budget."""
+4. Give up after repeated unsuccessful searches. Finish early when the questions have usable answers.
+5. When finishing or on your last decision, optionally return followup_leads. Each must name a listed question_id,
+   the specific detail still missing, and a new targeted search query likely to find it. Consider existing facts
+   across ALL topics for the same product. Prioritize the reader's explicit questions. An empty topic, spare
+   budget, or a detail only the reader can supply is insufficient. Return an empty list when no useful lead remains."""
 
 
 @dataclass
@@ -371,8 +385,16 @@ class ResearchAgent(Agent):
         last = ("This is your LAST step: finish (what you read is extracted for you).\n" if step == sh.steps else "")
         asks = "".join(f"\n- ({q.dimension}) {clean_snippet(q.question, 200)}" for q in self.extra_questions)
         asks = f"\n\nThe client's own questions (answer them through the topic shown):{asks}" if asks else ""
+        if step > 1 and not self.focus:
+            questions = [*self.questions.values(), *self.extra_questions]
+            asks += "\n\nQuestions eligible for a follow-up lead:\n" + "\n".join(
+                f"{q.id}: {clean_snippet(q.question, 300)}" for q in questions)
+            facts = "\n".join(f"{f.id} {truncate(f.claim, 180)}" for f in ctx.usable_facts(self.name))
+            if facts:
+                asks += "\n" + fenced("FACTS", "claims", "existing evidence across topics",
+                                     truncate(facts, 6000), make_nonce())
         if self.focus:
-            asks += ("\n\nYou are back for a focused round on these topics, which earlier research left empty. Try new "
+            asks += ("\n\nYou are back for a focused round on these topics, with an unresolved question. Try new "
                      "angles, not the searches already tried:" + "".join(f"\n- {t}: {clean_snippet(w, 160)}"
                                                                         for t, w in self.focus.items()))
         return (f"Company: {self.name}, {who}. {ctx.identity_line(self.name)}"
@@ -381,9 +403,16 @@ class ResearchAgent(Agent):
                   f"Pages left: {sh.pages - sh.used_pages}.\n{last}\nWhat you did so far:\n"
                 + ("\n".join(self.history[-8:]) or "(nothing yet)") + f"\n\n{results}")
 
+    def _scoped_query(self, query: str) -> str:
+        query = " ".join(query.split())
+        product = self.subject.product_name
+        if query and product and product.casefold() not in query.casefold():
+            query = f"{product} {query}"
+        return query[:120]
+
     async def _search(self, topic: str, query: str, kind: str = "") -> str:
         sh = self.share
-        query = " ".join((query or "").split())[:120]
+        query = self._scoped_query(query)
         if not query:
             return "search skipped: empty query"
         kind = kind if kind in SEARCH_KINDS else (DIMENSIONS[topic].kinds or ("web",))[0]
@@ -504,9 +533,9 @@ class ResearchAgent(Agent):
         self.say("info", f"extracting facts on {', '.join(topics)}")
         return await self._extract(topics)
 
-    async def run(self) -> None:
+    async def run(self) -> list[ResearchLead]:
         if not self.questions:
-            return
+            return []
         self._seed_official()
         self.say("start", f"researching {len(self.questions)} topics in up to {self.share.steps} steps")
         failed = []
@@ -517,17 +546,32 @@ class ResearchAgent(Agent):
             failed.append(n)
             self.say("info", "no model free to decide; following the plan for this step")
             return await self._planned_step()
-        await self.run_agent(step=AgentStep, prompt=lambda n, last: self._prompt(n),
+        decision = await self.run_agent(step=AgentStep, prompt=lambda n, last: self._prompt(n),
                              tools={"search": self.tool_search, "read": self.tool_read, "extract": self.tool_extract},
                              max_steps=self.share.steps, rules=RULES + "\n" + spotlight_rules("SEARCH_RESULTS"),
                              check=self._check, max_calls=MAX_ACTIONS, after=("extract",), stop=self._out_of_budget,
                              no_model=no_model)
-        if self.unextracted:  # nothing the agent read is wasted
+        needs_final_extraction = bool(self.unextracted)
+        if needs_final_extraction:  # nothing the agent read is wasted
             self.history.append(await self._extract(sorted(self.unextracted)))
         verified = self.verified()
         empty = [d for d, n in verified.items() if n == 0]
         self.say("done", f"{sum(verified.values())} verified facts ({self.share.used_searches} searches, "
                          f"{self.share.used_pages} pages)" + (f"; nothing found on {', '.join(empty)}" if empty else ""))
+
+        if not decision or self.focus or needs_final_extraction:
+            return []
+        known_ids = {q.id for q in [*self.questions.values(), *self.extra_questions]}
+        tried = {query.split(" (")[0].casefold() for queries in self.ws.tried.values() for query in queries}
+        leads = []
+        for lead in decision[0].followup_leads:
+            query = self._scoped_query(clean_snippet(lead.query, 120))
+            missing = clean_snippet(lead.missing, 180)
+            if (lead.question_id in known_ids and query and missing and query.casefold() not in tried
+                    and "[removed" not in (query + missing)):
+                leads.append(ResearchLead(question_id=lead.question_id, missing=missing, query=query))
+                tried.add(query.casefold())
+        return leads
 
 
 QUERIES_PER_TOPIC = 2

@@ -20,6 +20,8 @@ from resurge.schemas import ResearchReport
 
 TEMPLATE_DIR = Path(__file__).parent / "templates"
 
+PREVIOUS_ASK_HASH = b"sha256-Js41q8JclkOiVBIsjfSQJHbPdxZjjS3gMeLfuW9cYd4="
+
 ASK_SCRIPT = r"""
 (function () {
   var root = document.getElementById("ask");
@@ -33,9 +35,58 @@ ASK_SCRIPT = r"""
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }
   function safeHref(u) { try { var x = new URL(u); return (x.protocol === "https:" || x.protocol === "http:") ? x.href : null; } catch (e) { return null; } }
   function addMsg(role, text) { var m = el("div", "msg msg-" + role); m.appendChild(el("div", "msg-body", text)); log.appendChild(m); log.scrollTop = log.scrollHeight; return m; }
+  function plainAnswer(text) {
+    return text.replace(/^ {0,3}(?:`{3,}|~{3,}).*$/gm, "")
+      .replace(/^ {0,3}#{1,6}[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/gm, "$1")
+      .replace(/^ {0,3}(?:-{3,}|\*{3,}|_{3,})[ \t]*$/gm, "")
+      .replace(/^ {0,3}>[ \t]?/gm, "")
+      .replace(/^([ \t]*)[-*+][ \t]+/gm, "$1")
+      .replace(/\[([^\]\n]+)\]\(https?:\/\/[^)\n]+\)/g, "$1")
+      .replace(/(`+)([^\n]+?)\1/g, "$2")
+      .replace(/(\*{1,3}|~~)(?=\S)(.+?)(?<=\S)\1/g, "$2")
+      .replace(/(?<!\w)(_{1,3})(?=\S)(.+?)(?<=\S)\1(?!\w)/g, "$2")
+      .replace(/\n{3,}/g, "\n\n").trim();
+  }
+  function addCopyButton(meta, answer) {
+    var button = el("button", "copy-answer", "⧉");
+    button.type = "button";
+    button.title = "Copy answer";
+    button.setAttribute("aria-label", "Copy answer");
+    var feedback = el("span", "copy-feedback");
+    feedback.setAttribute("role", "status");
+    button.addEventListener("click", async function () {
+      var text = plainAnswer(answer);
+      try {
+        await navigator.clipboard.writeText(text);
+        feedback.textContent = "Copied";
+      } catch (error) {
+        var field = el("textarea");
+        field.setAttribute("aria-label", "Answer to copy");
+        field.readOnly = true;
+        field.value = text;
+        meta.appendChild(field);
+        field.select();
+        try {
+          if (!document.execCommand("copy")) throw new Error("Copy unavailable");
+          feedback.textContent = "Copied";
+        } catch (unavailable) {
+          feedback.textContent = "Select and copy the text.";
+          field.focus();
+          field.select();
+          field.addEventListener("blur", function () { field.remove(); }, { once: true });
+          return;
+        }
+        field.remove();
+        button.focus();
+      }
+    });
+    meta.appendChild(button);
+    meta.appendChild(feedback);
+  }
   function addAnswer(data) {
     var m = addMsg("bot", data.answer || "No answer.");
     var meta = el("div", "msg-meta", "Confidence: " + (data.confidence || "low") + (data.grounded ? "" : " (not covered by the research)"));
+    if (data.answer) addCopyButton(meta, data.answer);
     m.appendChild(meta);
     if (data.citations && data.citations.length) {
       var ol = el("ol", "msg-cites");

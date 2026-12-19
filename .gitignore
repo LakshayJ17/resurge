@@ -39,8 +39,32 @@ reports/
 *.db
 *.db-shm
 *.db-wal
+*.db-journal
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.sqlite-journal
 *.sqlite3
+*.sqlite3-shm
+*.sqlite3-wal
+*.sqlite3-journal
 *.log
+
+# Local working materials and machine-specific tools
+/.kb/
+/.claude/
+/CLAUDE.md
+/INTERVIEW_PREP.md
+/INTERVIEW_PREP.html
+/RESURGE_MAP.html
+/Updated_Contract_And_Process_Master_Contract.pdf
+/deploy/oracle-retry.sh
+
+# Backup archives and the private upload link used by deploy/backup.sh
+/backups/
+resurge-????-??-??.tar.gz
+resurge-day-??.tar.gz
+resurge-backup-url
 
 # Editors and OS
 .vscode/

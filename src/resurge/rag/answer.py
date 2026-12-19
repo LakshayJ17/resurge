@@ -2,8 +2,8 @@
 
 * Retrieved text is untrusted web data: every block is fenced with a per-call random nonce (``security.fenced``)
   and the system prompt carries ``spotlight_rules``. The answering model is tool-less: it can only return JSON.
-* Output validation: citations must map to a block that was actually shown; unknown numbers are dropped; markers
-  are renumbered 1..n in reading order; URLs/HTML are stripped from the answer (sources are returned separately);
+* Output validation: citations must map to a block that was actually shown; unknown numbers are dropped; inline
+  markers are removed and sources are returned in a separate numbered list; URLs/HTML are stripped from the answer (sources are returned separately);
   an answer that still looks like an injection is replaced.
 * Honesty: if nothing is retrieved, or the model says the sources don't cover the question, or a "covered" answer
   ends up with no valid citation, the user gets an honest "the research doesn't cover that" - never a guess.
@@ -33,7 +33,6 @@ from .chunks import DIMENSION_LABELS
 
 NOT_COVERED = "The research doesn't cover that."
 UNSUPPORTED = "I couldn't find support for that in this run's verified research, so I won't guess."
-MAX_WORDS = 260
 _BLOCK_CHARS = 900
 _LEVELS = {"low": 0, "medium": 1, "high": 2}
 
@@ -87,11 +86,11 @@ engagement for {target} (competitors researched: {comps}). "We", "us" and "our" 
 Answer ONLY from the numbered SOURCE blocks in the user message: verified facts (with verbatim quotes and dates) and \
 analysis built from those facts. Never use outside knowledge, even if you are sure of it. If the blocks do not \
 contain the answer, set "covered": false and answer "{NOT_COVERED}" - optionally followed by one sentence on the \
-closest thing the blocks do say (cited).
+closest thing the blocks do say (include its block number in "citations").
 
 Rules:
-- Cite every sentence or bullet with the numbers of the blocks it relies on, like [2] or [1][4]. Only use numbers of \
-blocks that are shown. "citations" lists every number you cited.
+- Answer every part supported by the blocks. Write natural prose without citation markers or a sources section.
+- Put the supporting block numbers in the separate "citations" field, once each in order of use.
 - Prefer "fact" blocks and higher confidence. Other kinds (battlecard, recommendation, finding, risk, profile ...) \
 are analyst judgement built on facts. If blocks disagree, say so.
 - Prices, funding, headcount and news change: always state the block's "as of" date (e.g. "as of 2026-11-05").
@@ -100,7 +99,7 @@ or which stock is better to own. For listed companies give only the facts in the
 results, filings) with their dates; asked what to invest in, say you cannot give investment advice.
 - Simple arithmetic on cited numbers is fine (e.g. 50 seats x $13.49 = $674.50 per month, billed annually): show it \
 and state assumptions (billing period, list price, no discounts).
-- At most 180 words. Plain language with concrete numbers, names and dates. Short "- " bullet lists are fine. \
+- Use plain language with concrete numbers, names and dates. Short "- " bullet lists are fine. \
 No headings, no URLs, no links.
 - confidence: "high" = stated directly by high-confidence facts; "medium" = partly supported or relies on analysis; \
 "low" = weak, old or conflicting support.
@@ -123,7 +122,6 @@ _FID_MARKER = re.compile(r"\[\s*(F-[0-9a-f]{6,12}(?:\s*[,;]\s*F-[0-9a-f]{6,12})*
 _MD_LINK = re.compile(r"\[([^\]\n]{1,200})\]\([^)\s]*\)")  # any target: answers cite [n], they never link
 _URL = re.compile(r"(?:https?://|www\.)[^\s)\]>\"']+", re.I)
 _HTML = re.compile(r"</?[a-zA-Z][^<>]{0,200}>")
-_PLACEHOLDER = re.compile(r"⟦(\d+)⟧")
 
 
 def _as_int(x: Any) -> int | None:
@@ -151,15 +149,6 @@ def _clean_text(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
-def _cap_words(text: str, limit: int = MAX_WORDS) -> str:
-    words = text.split(" ")
-    if len(words) <= limit:
-        return text
-    cut = " ".join(words[:limit])
-    end = max(cut.rfind(". "), cut.rfind(".\n"), cut.rfind("\n- "))
-    return (cut[: end + 1] if end > len(cut) * 0.6 else cut).rstrip() + " ..."
-
-
 _RESTATES_FACT = {"fact", "pricing", "feature"}  # pricing tiers / matrix cells restate one verified fact
 
 
@@ -181,53 +170,6 @@ def _add_dates(text: str, cited: list[dict]) -> str:
         return text
     when = f"as of {dates[0]}" if len(dates) == 1 else f"dated {dates[0]} to {dates[-1]}"
     return f"{text}\n(Sources {when}.)"
-
-
-def _attach_markers(text: str, cited: list[tuple[int, dict]]) -> str:
-    """The model listed citations but put no [n] in the prose: attach each to its best-matching sentence/bullet."""
-    from .retrieve import bm25_text
-
-    def toks(s: str) -> set[str]:
-        return set(bm25_text(s).split())
-
-    units: list[list[str]] = []  # per line: sentences (bullets stay whole)
-    for line in text.split("\n"):
-        is_bullet = line.lstrip().startswith(("-", "*", "\u2022")) or re.match(r"\s*\d+[.)]\s", line)
-        units.append([line] if is_bullet else re.split(r"(?<=[.!?])\s+", line))
-    block_toks = {n: toks(f"{c.get('claim', '')} {c.get('text', '')}") for n, c in cited}
-    shared = set.intersection(*block_toks.values()) if len(block_toks) > 1 else set()
-    marks: dict[tuple[int, int], list[int]] = {}
-    used: set[int] = set()
-    for li, sentences in enumerate(units):
-        for si, sent in enumerate(sentences):
-            st = toks(sent) - shared  # only words that tell the cited blocks apart
-            if not st or len(block_toks) < 2:
-                continue
-            best, best_score = None, 0.0
-            for n, bt in block_toks.items():
-                score = sum(3.0 if any(ch.isdigit() for ch in w) else 1.0 for w in st & bt)
-                if score > best_score:
-                    best, best_score = n, score
-            if best is not None and best_score >= 3:
-                marks.setdefault((li, si), []).append(best)
-                used.add(best)
-    rest = [n for n, _ in cited if n not in used]
-    if rest:
-        last = max((li, len(s) - 1) for li, s in enumerate(units) if any(x.strip() for x in s))
-        marks.setdefault(last, []).extend(rest)
-    out_lines = []
-    for li, sentences in enumerate(units):
-        parts = []
-        for si, sent in enumerate(sentences):
-            ns = marks.get((li, si))
-            if ns:
-                tag = "".join(f"[{n}]" for n in dict.fromkeys(ns))
-                m = re.search(r"([.!?:;]*)\s*$", sent)
-                end = m.start() if m else len(sent)
-                sent = f"{sent[:end].rstrip()} {tag}{sent[end:]}"
-            parts.append(sent)
-        out_lines.append(" ".join(parts))
-    return "\n".join(out_lines)
 
 
 def _cap_confidence(level: str, cited: list[dict]) -> str:
@@ -264,7 +206,7 @@ def finalize(obj: RagAnswer, blocks: list[dict], backend: str, canary: str | Non
         for n in valid:
             if n not in order:
                 order.append(n)
-        return "".join(f"⟦{n}⟧" for n in dict.fromkeys(valid))
+        return ""
 
     text = _clean_text(obj.answer)
     text = _ODD_MARKER.sub(lambda m: _keep([int(m.group(1))]), text)
@@ -276,12 +218,8 @@ def finalize(obj: RagAnswer, blocks: list[dict], backend: str, canary: str | Non
         if n is not None and 1 <= n <= k and n not in order:
             order.append(n)
     renum = {old: new for new, old in enumerate(order, 1)}
-    had_markers = bool(_PLACEHOLDER.search(text))
-    text = _PLACEHOLDER.sub(lambda m: f"[{renum[int(m.group(1))]}]", text)
-    text = re.sub(r"[ \t]+([.,;:])", r"\1", text).strip()
-    if order and not had_markers and obj.covered:
-        text = _attach_markers(text, [(renum[n], blocks[n - 1]) for n in order])
-    text = _cap_words(text)
+    text = re.sub(r"[ \t]+([.,;:!?])", r"\1", text)
+    text = re.sub(r"[ \t]{2,}", " ", text).strip()
     guarded = check_output(text, canary=canary, fingerprints=PROMPT_FINGERPRINTS)
     if guarded.blocked:
         return {"answer": LEAK_REPLY, "citations": [], "confidence": "low", "followups": [], "grounded": False,
@@ -374,8 +312,8 @@ async def generate(llm, question: str, blocks: list[dict], *, target: str, compe
 
     def validator(obj: RagAnswer) -> list[str]:
         if obj.covered and not cited_numbers(obj, k):
-            return [f"covered is true but no valid citation: cite the SOURCE block numbers (1-{k}) you used, "
-                    "like [1], or set covered to false"]
+            return [f"covered is true but no valid citation: list the SOURCE block numbers (1-{k}) in the citations field, "
+                    "or set covered to false"]
         return []
 
     obj, _ = await llm.complete_json(role="rag_answerer", system=system, user=user, schema=RagAnswer,

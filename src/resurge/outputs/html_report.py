@@ -23,6 +23,7 @@ from typing import Any
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from markupsafe import Markup
 
+from resurge.outputs.ask_page import ASK_HASH, ASK_SCRIPT, PREVIOUS_ASK_HASH
 from resurge.outputs.charts import (
     CELL_STATUS,
     CHART_TITLES,
@@ -121,7 +122,7 @@ def _needs_theme(head: bytes) -> bool:
 def is_previous_report(path: Path) -> bool:
     with path.open("rb") as handle:
         head = handle.read(4096)
-    return PREVIOUS_HASH in head[:2048] or _needs_theme(head)
+    return PREVIOUS_HASH in head[:2048] or PREVIOUS_ASK_HASH in head[:2048] or _needs_theme(head)
 
 
 def upgrade_report(page: bytes) -> bytes:
@@ -129,6 +130,11 @@ def upgrade_report(page: bytes) -> bytes:
     if _needs_theme(page[:4096]) and _REPORT_THEME not in page:
         # Limit changes to the first stylesheet. Keep source quotes and scripts verbatim.
         page = page.replace(b"</style>", _REPORT_THEME + b"</style>", 1)
+    if PREVIOUS_ASK_HASH in page[:2048]:
+        before, marker, tail = page.rpartition(b"<script>")
+        script, end, after = tail.partition(b"</script>")
+        if marker and end and b"sha256-" + base64.b64encode(hashlib.sha256(script).digest()) == PREVIOUS_ASK_HASH:
+            return before.replace(PREVIOUS_ASK_HASH, ASK_HASH.encode(), 1) + marker + ASK_SCRIPT.encode() + end + after
     previous = PREVIOUS_HASH
     if previous not in page[:2048] or b'id="fact-table"' not in page:
         return page

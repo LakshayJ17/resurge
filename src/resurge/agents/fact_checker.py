@@ -40,6 +40,8 @@ VERIFY_RULES = """For each item decide, using ONLY the source excerpt:
 - unsupported: the excerpt does not establish the claim, or it is about a different company - including a DIFFERENT
   organisation that merely shares the subject's name (compare the source domain and industry with the subject's identity).
 - contradicted: the excerpt says something different (e.g. another price or date).
+For a product within a parent company, check who the excerpt attributes the fact to. A parent-company metric,
+another service's price, or a complaint about a rival is unsupported for this product, even if both names appear.
 If a small edit would make the claim fully supported, give `corrected_claim`. If the fact is filed under the wrong
 dimension, give the right one in `dimension`. Keep `note` under 20 words.
 Return one verdict per item, using the exact fact IDs."""
@@ -71,24 +73,31 @@ class FactChecker(Agent):
         if not todo:
             return
         self.emit("start", f"Verifying {len(todo)} grounded claims against their sources")
+        scoped = {s.name for s in ctx.subjects() if s.product_name}
+
+        def unverified(fact: Fact, reason: str) -> None:
+            # A grounded parent-company quote alone cannot establish product attribution.
+            fact.status = "pending" if fact.competitor in scoped else "partial"
+            fact.verification_notes = reason
+
         wider: list[Fact] = []  # judged on an excerpt that was cut short: checked once more with more of the page
         for batch in [todo[i: i + batch_size] for i in range(0, len(todo), batch_size)]:
             if ctx.budget.llm_pressure() > 0.92:
                 for f in batch:  # honest degradation: grounded but not LLM-verified
-                    f.status, f.verification_notes = "partial", "quote grounded; LLM verification skipped (budget)"
+                    unverified(f, "quote grounded; LLM verification skipped (budget)")
                 continue
             try:
                 verdicts, resp = await self._judge(batch, EXCERPT_WIDTH)
             except Exception as e:  # noqa: BLE001
                 ctx.errors.append(f"fact check batch: {e}")
                 for f in batch:
-                    f.status, f.verification_notes = "partial", "quote grounded; verifier unavailable"
+                    unverified(f, "quote grounded; verifier unavailable")
                 continue
             for f in batch:
                 v = verdicts.get(f.id)
                 f.verified_by = f"{self.title}@{resp.model_id}"
                 if v is None:
-                    f.status, f.verification_notes = "partial", "verifier returned no verdict"
+                    unverified(f, "verifier returned no verdict")
                     continue
                 self._apply(f, v)
                 if self._cut_short(f, v):
@@ -129,6 +138,7 @@ class FactChecker(Agent):
         if v.verdict in ("supported", "partial") and OTHER_ENTITY.search(v.note or ""):
             f.status = "unsupported"  # the verifier's own note says the source is about another entity
             f.verification_notes = ((v.note or "") + " (overridden: source concerns another entity)").strip()
+            return
         new_dim = match_dimension(v.dimension or "")
         if new_dim and new_dim != f.dimension and v.verdict in ("supported", "partial"):
             f.verification_notes = ((f.verification_notes or "") + f" (re-filed from {f.dimension})").strip()

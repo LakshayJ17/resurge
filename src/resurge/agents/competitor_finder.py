@@ -18,6 +18,7 @@ from .org import NOT_COMPETITORS
 
 class CandidateOut(LLMModel):
     name: str
+    parent_company: str | None = None
     website: str | None = None
     category: str = "direct"
     rationale: str = ""
@@ -85,7 +86,10 @@ class CompetitorFinder(Agent):
             f"Industry: {b.industry or 'unknown'}. Region: {b.region}.\n\n"
             f"Identify the {n + 3} most relevant competitors of {b.target}"
             f"{' (companies in this market)' if ctx.target_kind == 'market' else ''}. For each give the company/product "
-            "name, official website if visible in the results, category (direct = same buyers & job-to-be-done; "
+            "name. When only one product of a broader business competes, give the product alone in name and its "
+            "owner in parent_company. Cite a result identifying the product and owner together. Explain which "
+            "customer need overlaps in rationale. For whole-company rivals leave parent_company null. Give the "
+            "official website if visible in the results, category (direct = same buyers & job-to-be-done; "
             "indirect = different approach to the same need; emerging = newer/smaller fast mover; substitute), "
             "a one-sentence rationale, and the result IDs (e.g. R3) that mention it. Order by competitive relevance. "
             f"Set namesake_rival=true for a company that competes with a different business named {b.target}, not "
@@ -133,30 +137,48 @@ class CompetitorFinder(Agent):
         blob = " ".join(f"{r.title} {r.snippet}".lower() for r in results)
         candidates: list[tuple[float, Competitor]] = []
         names_seen: set[str] = set()
+        scoped_parents: set[str] = set()
         target_toks = set(name_tokens(b.target))
         for rank, c in enumerate(out.competitors):
             name = _clean_name(c.name)
+            parent = _clean_name(c.parent_company or "")
+            if not parent and " by " in name:
+                name, _, parent = name.rpartition(" by ")
+            cited = []
+            for rid in c.evidence:
+                match = re.fullmatch(r"\[?R?(\d+)\]?", str(rid).strip(), re.I)
+                if match and 0 < int(match[1]) <= len(results):
+                    cited.append(results[int(match[1]) - 1])
+            product = None
+            if parent and parent.casefold() != name.casefold():
+                product = name.removesuffix(f" by {parent}").strip()
+                # Require a cited result that mentions both names before creating a product-owner label.
+                cited = [r for r in cited if all(re.search(r"(?<!\w)" + re.escape(term) + r"(?!\w)",
+                         f"{r.title} {r.snippet}", re.I) for term in (product, parent))]
+                if not product or not cited or parent.casefold() == b.target.casefold():
+                    continue
+                name = f"{product} by {parent}"
             key = name.lower()
-            if not name or key in names_seen or key in NOT_COMPETITORS or set(name_tokens(name)) == target_toks:
+            if not name or key in names_seen or key in NOT_COMPETITORS or set(name_tokens(product or name)) == target_toks:
                 continue
             if c.namesake_rival or any(bad in key for bad in ("alternative", "competitor", "best ", "top ")):
                 continue
+            mentions = blob.count((product or name).lower())
+            if mentions == 0 and not cited:
+                continue
             names_seen.add(key)
-            mentions = blob.count(key)
-            if mentions == 0 and not c.evidence:
-                continue  # hallucination guard: must be grounded in the results
+            if product:
+                scoped_parents.add(parent.casefold())
             cat = c.category if c.category in ("direct", "indirect", "emerging", "substitute") else "direct"
-            src = []
-            for rid in c.evidence:
-                m = re.search(r"(\d+)", str(rid))
-                if m and 0 < int(m.group(1)) <= len(results):
-                    src.append(results[int(m.group(1)) - 1].url)
+            src = list(dict.fromkeys(r.url for r in cited))
             # mentions are capped so a namesake's rivals can't swamp the model's own order
             score = min(mentions, 3) + len(src) * 0.5 - rank * 0.35 + (0.5 if cat == "direct" else 0)
-            candidates.append((score, Competitor(name=name, website=c.website, category=cat, rationale=c.rationale,
-                                                 source_urls=src[:3])))
+            comp = Competitor(name=name, product_name=product, website=c.website, category=cat,
+                              rationale=c.rationale, source_urls=src[:3])
+            candidates.append((score, comp))
         candidates.sort(key=lambda x: -x[0])
-        chosen = [c for _, c in candidates if c.name.lower() not in exclude][:n]
+        chosen = [c for _, c in candidates if c.name.lower() not in exclude
+                  and c.name.casefold() not in scoped_parents][:n]
         for comp in chosen:
             await self.resolve_website(comp)
         self.emit("done", f"Competitive set: {', '.join(c.name for c in chosen) or '(none)'}", model=resp.signature)
